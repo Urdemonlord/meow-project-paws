@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { ArrowLeft, Calendar, User } from "lucide-react";
+import ProjectChat from "@/components/project/ProjectChat";
 
 interface Project {
   id: string;
@@ -185,6 +186,10 @@ const ProjectDetail = () => {
               )}
             </CardContent>
           </Card>
+        </div>
+
+        <div className="mt-6">
+          <ProjectChat projectId={id!} />
         </div>
       </div>
     </DashboardLayout>
