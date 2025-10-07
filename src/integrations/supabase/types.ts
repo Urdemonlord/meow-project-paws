@@ -14,6 +14,86 @@ export type Database = {
   }
   public: {
     Tables: {
+      cleaning_logs: {
+        Row: {
+          cleaned_file_path: string | null
+          created_at: string
+          dataset_id: string
+          id: string
+          issues_found: Json | null
+          rows_cleaned: number
+          rows_removed: number
+          rules_applied: Json
+        }
+        Insert: {
+          cleaned_file_path?: string | null
+          created_at?: string
+          dataset_id: string
+          id?: string
+          issues_found?: Json | null
+          rows_cleaned?: number
+          rows_removed?: number
+          rules_applied: Json
+        }
+        Update: {
+          cleaned_file_path?: string | null
+          created_at?: string
+          dataset_id?: string
+          id?: string
+          issues_found?: Json | null
+          rows_cleaned?: number
+          rows_removed?: number
+          rules_applied?: Json
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cleaning_logs_dataset_id_fkey"
+            columns: ["dataset_id"]
+            isOneToOne: false
+            referencedRelation: "datasets"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      datasets: {
+        Row: {
+          created_at: string
+          file_name: string
+          file_size: number
+          file_type: string
+          id: string
+          row_count: number
+          status: string
+          storage_path: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          file_name: string
+          file_size: number
+          file_type: string
+          id?: string
+          row_count: number
+          status?: string
+          storage_path?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          file_name?: string
+          file_size?: number
+          file_type?: string
+          id?: string
+          row_count?: number
+          status?: string
+          storage_path?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       guest_book: {
         Row: {
           created_at: string | null
@@ -317,6 +397,41 @@ export type Database = {
           },
         ]
       }
+      project_messages: {
+        Row: {
+          content: string
+          created_at: string
+          id: string
+          project_id: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          content: string
+          created_at?: string
+          id?: string
+          project_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          content?: string
+          created_at?: string
+          id?: string
+          project_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "project_messages_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       projects: {
         Row: {
           client_name: string | null
@@ -377,6 +492,95 @@ export type Database = {
           kehadiran?: string
           nama?: string
           pesan?: string | null
+        }
+        Relationships: []
+      }
+      showcase_projects: {
+        Row: {
+          ai_summary: string | null
+          created_at: string
+          description: string | null
+          github_url: string | null
+          id: string
+          image: string | null
+          image_upload_path: string | null
+          key_features: string[] | null
+          language_preference: string
+          repo_stars: number | null
+          screenshot_url: string | null
+          tags: string[] | null
+          title: string | null
+          url: string
+          user_id: string
+          website_url: string | null
+        }
+        Insert: {
+          ai_summary?: string | null
+          created_at?: string
+          description?: string | null
+          github_url?: string | null
+          id?: string
+          image?: string | null
+          image_upload_path?: string | null
+          key_features?: string[] | null
+          language_preference?: string
+          repo_stars?: number | null
+          screenshot_url?: string | null
+          tags?: string[] | null
+          title?: string | null
+          url: string
+          user_id: string
+          website_url?: string | null
+        }
+        Update: {
+          ai_summary?: string | null
+          created_at?: string
+          description?: string | null
+          github_url?: string | null
+          id?: string
+          image?: string | null
+          image_upload_path?: string | null
+          key_features?: string[] | null
+          language_preference?: string
+          repo_stars?: number | null
+          screenshot_url?: string | null
+          tags?: string[] | null
+          title?: string | null
+          url?: string
+          user_id?: string
+          website_url?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "showcase_projects_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "showcase_users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      showcase_users: {
+        Row: {
+          created_at: string
+          email: string
+          id: string
+          name: string
+          username: string
+        }
+        Insert: {
+          created_at?: string
+          email: string
+          id?: string
+          name: string
+          username: string
+        }
+        Update: {
+          created_at?: string
+          email?: string
+          id?: string
+          name?: string
+          username?: string
         }
         Relationships: []
       }
@@ -465,6 +669,30 @@ export type Database = {
           },
         ]
       }
+      user_roles: {
+        Row: {
+          created_at: string
+          id: string
+          plan: Database["public"]["Enums"]["user_plan"]
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          plan?: Database["public"]["Enums"]["user_plan"]
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          plan?: Database["public"]["Enums"]["user_plan"]
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
@@ -477,9 +705,17 @@ export type Database = {
           total_reviews: number
         }[]
       }
+      is_project_admin: {
+        Args: { _project_id: string; _user_id: string }
+        Returns: boolean
+      }
+      is_project_member: {
+        Args: { _project_id: string; _user_id: string }
+        Returns: boolean
+      }
     }
     Enums: {
-      [_ in never]: never
+      user_plan: "free" | "pro"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -606,6 +842,8 @@ export type CompositeTypes<
 
 export const Constants = {
   public: {
-    Enums: {},
+    Enums: {
+      user_plan: ["free", "pro"],
+    },
   },
 } as const
