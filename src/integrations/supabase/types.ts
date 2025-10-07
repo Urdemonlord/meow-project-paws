@@ -365,26 +365,70 @@ export type Database = {
         }
         Relationships: []
       }
+      project_assets: {
+        Row: {
+          created_at: string
+          description: string | null
+          file_name: string
+          file_path: string
+          file_size: number
+          file_type: string
+          id: string
+          project_id: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          description?: string | null
+          file_name: string
+          file_path: string
+          file_size: number
+          file_type: string
+          id?: string
+          project_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          description?: string | null
+          file_name?: string
+          file_path?: string
+          file_size?: number
+          file_type?: string
+          id?: string
+          project_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "project_assets_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       project_members: {
         Row: {
           id: string
           joined_at: string
           project_id: string
-          role: string
+          role: Database["public"]["Enums"]["team_role"]
           user_id: string
         }
         Insert: {
           id?: string
           joined_at?: string
           project_id: string
-          role?: string
+          role?: Database["public"]["Enums"]["team_role"]
           user_id: string
         }
         Update: {
           id?: string
           joined_at?: string
           project_id?: string
-          role?: string
+          role?: Database["public"]["Enums"]["team_role"]
           user_id?: string
         }
         Relationships: [
@@ -432,6 +476,44 @@ export type Database = {
           },
         ]
       }
+      project_notes: {
+        Row: {
+          content: string
+          created_at: string
+          id: string
+          project_id: string
+          title: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          content: string
+          created_at?: string
+          id?: string
+          project_id: string
+          title: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          content?: string
+          created_at?: string
+          id?: string
+          project_id?: string
+          title?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "project_notes_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       projects: {
         Row: {
           client_name: string | null
@@ -441,6 +523,7 @@ export type Database = {
           description: string | null
           id: string
           name: string
+          start_date: string | null
           status: string
           updated_at: string
         }
@@ -452,6 +535,7 @@ export type Database = {
           description?: string | null
           id?: string
           name: string
+          start_date?: string | null
           status?: string
           updated_at?: string
         }
@@ -463,6 +547,7 @@ export type Database = {
           description?: string | null
           id?: string
           name?: string
+          start_date?: string | null
           status?: string
           updated_at?: string
         }
@@ -715,6 +800,7 @@ export type Database = {
       }
     }
     Enums: {
+      team_role: "developer" | "designer" | "project_manager" | "member"
       user_plan: "free" | "pro"
     }
     CompositeTypes: {
@@ -843,6 +929,7 @@ export type CompositeTypes<
 export const Constants = {
   public: {
     Enums: {
+      team_role: ["developer", "designer", "project_manager", "member"],
       user_plan: ["free", "pro"],
     },
   },

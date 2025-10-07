@@ -32,6 +32,7 @@ const Projects = () => {
     name: "",
     description: "",
     client_name: "",
+    start_date: "",
     deadline: "",
   });
 
@@ -70,6 +71,7 @@ const Projects = () => {
         name: formData.name,
         description: formData.description || null,
         client_name: formData.client_name || null,
+        start_date: formData.start_date || null,
         deadline: formData.deadline || null,
         created_by: user.id,
         status: "active",
@@ -83,7 +85,7 @@ const Projects = () => {
       });
 
       setIsDialogOpen(false);
-      setFormData({ name: "", description: "", client_name: "", deadline: "" });
+      setFormData({ name: "", description: "", client_name: "", start_date: "", deadline: "" });
       fetchProjects();
     } catch (error: any) {
       toast({
@@ -152,14 +154,25 @@ const Projects = () => {
                     onChange={(e) => setFormData({ ...formData, client_name: e.target.value })}
                   />
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="deadline">Deadline</Label>
-                  <Input
-                    id="deadline"
-                    type="date"
-                    value={formData.deadline}
-                    onChange={(e) => setFormData({ ...formData, deadline: e.target.value })}
-                  />
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="start_date">Start Date</Label>
+                    <Input
+                      id="start_date"
+                      type="date"
+                      value={formData.start_date}
+                      onChange={(e) => setFormData({ ...formData, start_date: e.target.value })}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="deadline">Deadline</Label>
+                    <Input
+                      id="deadline"
+                      type="date"
+                      value={formData.deadline}
+                      onChange={(e) => setFormData({ ...formData, deadline: e.target.value })}
+                    />
+                  </div>
                 </div>
                 <Button type="submit" className="w-full">Create Project</Button>
               </form>

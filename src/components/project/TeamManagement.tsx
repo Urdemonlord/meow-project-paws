@@ -1,0 +1,252 @@
+import { useEffect, useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import { useToast } from "@/hooks/use-toast";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Badge } from "@/components/ui/badge";
+import { Users, Plus, Trash2 } from "lucide-react";
+
+interface TeamMember {
+  id: string;
+  user_id: string;
+  role: string;
+  profiles?: {
+    full_name: string | null;
+    email: string;
+  };
+}
+
+interface TeamManagementProps {
+  projectId: string;
+  isCreator: boolean;
+}
+
+const TeamManagement = ({ projectId, isCreator }: TeamManagementProps) => {
+  const { toast } = useToast();
+  const [members, setMembers] = useState<TeamMember[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState<string>("member");
+
+  useEffect(() => {
+    fetchMembers();
+  }, [projectId]);
+
+  const fetchMembers = async () => {
+    try {
+      const { data, error } = await supabase
+        .from("project_members")
+        .select("*")
+        .eq("project_id", projectId);
+
+      if (error) throw error;
+
+      // Fetch profiles separately
+      if (data && data.length > 0) {
+        const userIds = data.map(m => m.user_id);
+        const { data: profilesData } = await supabase
+          .from("profiles")
+          .select("id, full_name, email")
+          .in("id", userIds);
+
+        const profilesMap = new Map(profilesData?.map(p => [p.id, p]));
+        const membersWithProfiles = data.map(member => ({
+          ...member,
+          profiles: profilesMap.get(member.user_id)
+        }));
+        setMembers(membersWithProfiles);
+      } else {
+        setMembers([]);
+      }
+    } catch (error: any) {
+      toast({
+        variant: "destructive",
+        title: "Error",
+        description: error.message,
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleAddMember = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      // Find user by email
+      const { data: profileData, error: profileError } = await supabase
+        .from("profiles")
+        .select("id")
+        .eq("email", email)
+        .single();
+
+      if (profileError || !profileData) {
+        throw new Error("User not found with that email");
+      }
+
+      const { error } = await supabase.from("project_members").insert([{
+        project_id: projectId,
+        user_id: profileData.id,
+        role: role as "developer" | "designer" | "project_manager" | "member",
+      }]);
+
+      if (error) throw error;
+
+      toast({
+        title: "Success",
+        description: "Member added successfully",
+      });
+
+      setIsDialogOpen(false);
+      setEmail("");
+      setRole("member");
+      fetchMembers();
+    } catch (error: any) {
+      toast({
+        variant: "destructive",
+        title: "Error",
+        description: error.message,
+      });
+    }
+  };
+
+  const handleRemoveMember = async (memberId: string) => {
+    try {
+      const { error } = await supabase
+        .from("project_members")
+        .delete()
+        .eq("id", memberId);
+
+      if (error) throw error;
+
+      toast({
+        title: "Success",
+        description: "Member removed successfully",
+      });
+
+      fetchMembers();
+    } catch (error: any) {
+      toast({
+        variant: "destructive",
+        title: "Error",
+        description: error.message,
+      });
+    }
+  };
+
+  const getRoleBadge = (role: string) => {
+    const roleMap: Record<string, { variant: any; label: string }> = {
+      project_manager: { variant: "default", label: "PM" },
+      developer: { variant: "secondary", label: "Dev" },
+      designer: { variant: "outline", label: "Designer" },
+      member: { variant: "secondary", label: "Member" },
+    };
+    const roleInfo = roleMap[role] || roleMap.member;
+    return <Badge variant={roleInfo.variant}>{roleInfo.label}</Badge>;
+  };
+
+  return (
+    <Card className="glass">
+      <CardHeader>
+        <div className="flex items-center justify-between">
+          <CardTitle className="flex items-center gap-2">
+            <Users className="h-5 w-5" />
+            Team Members
+          </CardTitle>
+          {isCreator && (
+            <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+              <DialogTrigger asChild>
+                <Button size="sm" className="gap-2">
+                  <Plus className="h-4 w-4" />
+                  Add Member
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="glass">
+                <DialogHeader>
+                  <DialogTitle>Add Team Member</DialogTitle>
+                </DialogHeader>
+                <form onSubmit={handleAddMember} className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="email">Email</Label>
+                    <Input
+                      id="email"
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="member@example.com"
+                      required
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="role">Role</Label>
+                    <Select value={role} onValueChange={setRole}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="member">Member</SelectItem>
+                        <SelectItem value="developer">Developer</SelectItem>
+                        <SelectItem value="designer">Designer</SelectItem>
+                        <SelectItem value="project_manager">Project Manager</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <Button type="submit" className="w-full">Add Member</Button>
+                </form>
+              </DialogContent>
+            </Dialog>
+          )}
+        </div>
+      </CardHeader>
+      <CardContent>
+        {isLoading ? (
+          <div className="flex items-center justify-center py-8">
+            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+          </div>
+        ) : members.length === 0 ? (
+          <p className="text-center text-muted-foreground py-4">No team members yet</p>
+        ) : (
+          <div className="space-y-3">
+            {members.map((member) => (
+              <div
+                key={member.id}
+                className="flex items-center justify-between p-3 rounded-lg bg-card/50"
+              >
+                <div className="flex items-center gap-3">
+                  <div>
+                    <p className="font-medium">
+                      {member.profiles?.full_name || member.profiles?.email}
+                    </p>
+                    {member.profiles?.full_name && (
+                      <p className="text-sm text-muted-foreground">
+                        {member.profiles?.email}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  {getRoleBadge(member.role)}
+                  {isCreator && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => handleRemoveMember(member.id)}
+                    >
+                      <Trash2 className="h-4 w-4 text-destructive" />
+                    </Button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+};
+
+export default TeamManagement;

@@ -8,6 +8,10 @@ import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { ArrowLeft, Calendar, User } from "lucide-react";
 import ProjectChat from "@/components/project/ProjectChat";
+import TeamManagement from "@/components/project/TeamManagement";
+import ProjectTimeline from "@/components/project/ProjectTimeline";
+import ProjectNotes from "@/components/project/ProjectNotes";
+import ProjectAssets from "@/components/project/ProjectAssets";
 
 interface Project {
   id: string;
@@ -15,8 +19,10 @@ interface Project {
   description: string | null;
   status: string;
   deadline: string | null;
+  start_date: string | null;
   client_name: string | null;
   created_at: string;
+  created_by: string;
 }
 
 interface Task {
@@ -34,13 +40,20 @@ const ProjectDetail = () => {
   const [project, setProject] = useState<Project | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
 
   useEffect(() => {
     if (id) {
       fetchProjectDetails();
       fetchProjectTasks();
+      getCurrentUser();
     }
   }, [id]);
+
+  const getCurrentUser = async () => {
+    const { data: { user } } = await supabase.auth.getUser();
+    setCurrentUserId(user?.id || null);
+  };
 
   const fetchProjectDetails = async () => {
     try {
@@ -186,6 +199,25 @@ const ProjectDetail = () => {
               )}
             </CardContent>
           </Card>
+        </div>
+
+        <div className="grid gap-6 lg:grid-cols-2 mt-6">
+          <TeamManagement 
+            projectId={id!} 
+            isCreator={project.created_by === currentUserId}
+          />
+          <ProjectTimeline 
+            projectId={id!}
+            startDate={project.start_date}
+            deadline={project.deadline}
+            isCreator={project.created_by === currentUserId}
+            onUpdate={fetchProjectDetails}
+          />
+        </div>
+
+        <div className="grid gap-6 lg:grid-cols-2 mt-6">
+          <ProjectNotes projectId={id!} />
+          <ProjectAssets projectId={id!} />
         </div>
 
         <div className="mt-6">
