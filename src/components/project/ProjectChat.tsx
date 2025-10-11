@@ -188,21 +188,24 @@ const ProjectChat = ({ projectId }: ProjectChatProps) => {
   };
 
   return (
-    <Card className="glass h-[600px] flex flex-col">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
+    <Card className="glass h-[500px] md:h-[600px] flex flex-col">
+      <CardHeader className="pb-3">
+        <CardTitle className="flex items-center gap-2 text-lg">
           💬 Project Chat
         </CardTitle>
       </CardHeader>
-      <CardContent className="flex-1 flex flex-col p-0">
-        <ScrollArea className="flex-1 px-4">
+      <CardContent className="flex-1 flex flex-col p-0 overflow-hidden">
+        <ScrollArea className="flex-1 px-3 md:px-4">
           {isLoading ? (
             <div className="flex items-center justify-center py-8">
               <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
             </div>
           ) : messages.length === 0 ? (
-            <div className="flex items-center justify-center py-8 text-muted-foreground">
-              No messages yet. Start the conversation!
+            <div className="flex flex-col items-center justify-center py-8 px-4 text-center">
+              <div className="text-4xl mb-2">💬</div>
+              <p className="text-sm text-muted-foreground">
+                No messages yet. Start the conversation!
+              </p>
             </div>
           ) : (
             <div className="space-y-4 py-4">
@@ -211,9 +214,9 @@ const ProjectChat = ({ projectId }: ProjectChatProps) => {
                 return (
                   <div
                     key={message.id}
-                    className={`flex gap-3 ${isOwnMessage ? "flex-row-reverse" : ""}`}
+                    className={`flex gap-2 md:gap-3 items-end ${isOwnMessage ? "flex-row-reverse" : ""}`}
                   >
-                    <Avatar className="h-10 w-10">
+                    <Avatar className="h-8 w-8 md:h-10 md:w-10 flex-shrink-0">
                       <AvatarImage
                         src={message.profiles?.avatar_url || undefined}
                         alt={
@@ -229,22 +232,22 @@ const ProjectChat = ({ projectId }: ProjectChatProps) => {
                         )}
                       </AvatarFallback>
                     </Avatar>
-                    <div className={`flex-1 ${isOwnMessage ? "text-right" : ""}`}>
-                      <div className="flex items-center gap-2 mb-1">
-                        <span className="text-sm font-medium">
-                          {message.profiles?.full_name || message.profiles?.email}
+                    <div className={`flex flex-col max-w-[75%] md:max-w-[70%] ${isOwnMessage ? "items-end" : "items-start"}`}>
+                      <div className={`flex items-center gap-2 mb-1 px-1 ${isOwnMessage ? "flex-row-reverse" : ""}`}>
+                        <span className="text-xs md:text-sm font-medium truncate">
+                          {isOwnMessage ? "You" : (message.profiles?.full_name || message.profiles?.email)}
                         </span>
-                        <span className="text-xs text-muted-foreground">
+                        <span className="text-[10px] md:text-xs text-muted-foreground whitespace-nowrap">
                           {formatDistanceToNow(new Date(message.created_at), {
                             addSuffix: true,
                           })}
                         </span>
                       </div>
                       <div
-                        className={`inline-block rounded-lg px-4 py-2 ${
+                        className={`rounded-2xl px-3 md:px-4 py-2 md:py-2.5 text-sm md:text-base break-words ${
                           isOwnMessage
-                            ? "bg-primary text-primary-foreground"
-                            : "bg-muted"
+                            ? "bg-primary text-primary-foreground rounded-br-sm"
+                            : "bg-muted rounded-bl-sm"
                         }`}
                       >
                         {message.content}
@@ -258,15 +261,21 @@ const ProjectChat = ({ projectId }: ProjectChatProps) => {
           )}
         </ScrollArea>
 
-        <form onSubmit={handleSendMessage} className="p-4 border-t">
+        <form onSubmit={handleSendMessage} className="p-3 md:p-4 border-t bg-card/50">
           <div className="flex gap-2">
             <Input
               value={newMessage}
               onChange={(e) => setNewMessage(e.target.value)}
-              placeholder="Type your message..."
-              className="flex-1"
+              placeholder="Type a message..."
+              className="flex-1 text-sm md:text-base"
+              disabled={isLoading}
             />
-            <Button type="submit" size="icon" disabled={!newMessage.trim()}>
+            <Button 
+              type="submit" 
+              size="icon" 
+              disabled={!newMessage.trim() || isLoading}
+              className="flex-shrink-0"
+            >
               <Send className="h-4 w-4" />
             </Button>
           </div>
