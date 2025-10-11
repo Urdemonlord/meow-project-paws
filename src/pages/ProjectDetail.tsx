@@ -12,6 +12,7 @@ import TeamManagement from "@/components/project/TeamManagement";
 import ProjectTimeline from "@/components/project/ProjectTimeline";
 import ProjectNotes from "@/components/project/ProjectNotes";
 import ProjectAssets from "@/components/project/ProjectAssets";
+import ProjectTaskAssignments from "@/components/project/ProjectTaskAssignments";
 import { getErrorMessage } from "@/lib/utils";
 
 interface Project {
@@ -204,16 +205,23 @@ const ProjectDetail = () => {
         </div>
 
         <div className="grid gap-6 lg:grid-cols-2 mt-6">
-          <TeamManagement 
-            projectId={id!} 
+          <TeamManagement
+            projectId={id!}
             isCreator={project.created_by === currentUserId}
           />
-          <ProjectTimeline 
+          <ProjectTimeline
             projectId={id!}
             startDate={project.start_date}
             deadline={project.deadline}
             isCreator={project.created_by === currentUserId}
             onUpdate={fetchProjectDetails}
+          />
+        </div>
+
+        <div className="mt-6">
+          <ProjectTaskAssignments
+            projectId={id!}
+            onAssignmentsChange={fetchProjectTasks}
           />
         </div>
 
