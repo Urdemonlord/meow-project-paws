@@ -60,19 +60,11 @@ const TeamManagement = ({ projectId, isCreator }: TeamManagementProps) => {
           .in("id", userIds);
 
         const profilesMap = new Map(profilesData?.map(p => [p.id, p]));
-        const fallbackProfile = {
-          full_name: null,
-          email: "Unknown",
-          username: null,
-          role: null,
-          role_code: null,
-          avatar_url: null,
-        };
         const membersWithProfiles = data.map(member => ({
           ...member,
-          profiles: profilesMap.get(member.user_id) || fallbackProfile,
+          profiles: profilesMap.get(member.user_id)
         }));
-        setMembers(membersWithProfiles as TeamMember[]);
+        setMembers(membersWithProfiles);
       } else {
         setMembers([]);
       }

@@ -42,22 +42,8 @@ const Team = () => {
 
       if (memberError) throw memberError;
 
-      const safeMemberData = (memberData || []).filter(
-        (member): member is { user_id: string; role: string } => Boolean(member?.user_id)
-      );
-
-      if (safeMemberData.length === 0) {
-        setMembers([]);
-        return;
-      }
-
       // Get unique user IDs
-      const uniqueUserIds = [...new Set(safeMemberData.map(m => m.user_id))];
-
-      if (uniqueUserIds.length === 0) {
-        setMembers([]);
-        return;
-      }
+      const uniqueUserIds = [...new Set(memberData?.map(m => m.user_id) || [])];
 
       // Fetch profiles for these users
       const { data: profileData, error: profileError } = await supabase
@@ -70,21 +56,12 @@ const Team = () => {
       // Combine data
       const combinedData = uniqueUserIds.map(userId => {
         const profile = profileData?.find(p => p.id === userId);
-        const member = safeMemberData.find(m => m.user_id === userId);
-        const fallbackProfile: Profile = {
-          id: userId,
-          email: "Unknown",
-          full_name: null,
-          username: null,
-          role: null,
-          role_code: null,
-          avatar_url: null,
-        };
+        const member = memberData?.find(m => m.user_id === userId);
         return {
           user_id: userId,
           role: member?.role || "member",
           project_id: "", // Not needed for this view
-          profiles: profile || fallbackProfile
+          profiles: profile || { id: userId, email: "Unknown", full_name: null }
         };
       });
 
