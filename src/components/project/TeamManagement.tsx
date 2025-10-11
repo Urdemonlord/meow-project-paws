@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Users, Plus, Trash2 } from "lucide-react";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 
 interface TeamMember {
   id: string;
@@ -20,6 +21,7 @@ interface TeamMember {
     username: string | null;
     role: string | null;
     role_code: string | null;
+    avatar_url: string | null;
   };
 }
 
@@ -54,7 +56,7 @@ const TeamManagement = ({ projectId, isCreator }: TeamManagementProps) => {
         const userIds = data.map(m => m.user_id);
         const { data: profilesData } = await supabase
           .from("profiles")
-          .select("id, full_name, email, username, role, role_code")
+          .select("id, full_name, email, username, role, role_code, avatar_url")
           .in("id", userIds);
 
         const profilesMap = new Map(profilesData?.map(p => [p.id, p]));
@@ -223,6 +225,13 @@ const TeamManagement = ({ projectId, isCreator }: TeamManagementProps) => {
                 className="flex items-center justify-between p-3 rounded-lg bg-card/50"
               >
                 <div className="flex items-center gap-3">
+                  <Avatar className="h-10 w-10">
+                    <AvatarImage src={member.profiles?.avatar_url || ""} />
+                    <AvatarFallback className="bg-primary/10 text-primary">
+                      {member.profiles?.full_name?.slice(0, 2).toUpperCase() || 
+                       member.profiles?.username?.slice(0, 2).toUpperCase() || "U"}
+                    </AvatarFallback>
+                  </Avatar>
                   <div>
                     <p className="font-medium">
                       {member.profiles?.full_name || member.profiles?.username}

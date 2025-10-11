@@ -1,5 +1,5 @@
 import { NavLink } from "react-router-dom";
-import { Home, FolderKanban, Users, LogOut } from "lucide-react";
+import { Home, FolderKanban, Users, UserCircle, LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { useNavigate } from "react-router-dom";
@@ -9,6 +9,7 @@ const navigation = [
   { name: "Dashboard", to: "/dashboard", icon: Home },
   { name: "Projects", to: "/projects", icon: FolderKanban },
   { name: "Team", to: "/team", icon: Users },
+  { name: "Profile", to: "/profile", icon: UserCircle },
 ];
 
 export const Sidebar = () => {

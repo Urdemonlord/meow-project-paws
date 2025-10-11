@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
@@ -14,6 +14,7 @@ interface Profile {
   username: string | null;
   role: string | null;
   role_code: string | null;
+  avatar_url: string | null;
 }
 
 interface ProjectMember {
@@ -47,7 +48,7 @@ const Team = () => {
       // Fetch profiles for these users
       const { data: profileData, error: profileError } = await supabase
         .from("profiles")
-        .select("id, email, full_name, username, role, role_code")
+        .select("id, email, full_name, username, role, role_code, avatar_url")
         .in("id", uniqueUserIds);
 
       if (profileError) throw profileError;
@@ -76,9 +77,12 @@ const Team = () => {
     }
   };
 
-  const getInitials = (name: string | null, email: string) => {
+  const getInitials = (name: string | null, email: string, username: string | null) => {
     if (name) {
       return name.split(" ").map(n => n[0]).join("").toUpperCase().slice(0, 2);
+    }
+    if (username) {
+      return username.slice(0, 2).toUpperCase();
     }
     return email.slice(0, 2).toUpperCase();
   };
@@ -123,8 +127,9 @@ const Team = () => {
                 <CardHeader>
                   <div className="flex items-center gap-4">
                     <Avatar className="h-12 w-12">
+                      <AvatarImage src={member.profiles.avatar_url || ""} />
                       <AvatarFallback className="bg-primary/10 text-primary">
-                        {getInitials(member.profiles.full_name, member.profiles.email)}
+                        {getInitials(member.profiles.full_name, member.profiles.email, member.profiles.username)}
                       </AvatarFallback>
                     </Avatar>
                     <div className="flex-1 min-w-0">
