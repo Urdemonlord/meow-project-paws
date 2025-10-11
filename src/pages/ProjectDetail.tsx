@@ -12,6 +12,7 @@ import TeamManagement from "@/components/project/TeamManagement";
 import ProjectTimeline from "@/components/project/ProjectTimeline";
 import ProjectNotes from "@/components/project/ProjectNotes";
 import ProjectAssets from "@/components/project/ProjectAssets";
+import ProjectTaskAssignments from "@/components/project/ProjectTaskAssignments";
 import { getErrorMessage } from "@/lib/utils";
 
 interface Project {
@@ -172,7 +173,22 @@ const ProjectDetail = () => {
 
           <Card className="glass">
             <CardHeader>
-              <CardTitle>Tasks ({tasks.length})</CardTitle>
+              <div className="flex items-center justify-between gap-4">
+                <CardTitle>Tasks ({tasks.length})</CardTitle>
+                {tasks.length > 0 && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      document
+                        .getElementById("task-assignments")
+                        ?.scrollIntoView({ behavior: "smooth", block: "start" })
+                    }
+                  >
+                    Kelola Penugasan
+                  </Button>
+                )}
+              </div>
             </CardHeader>
             <CardContent className="space-y-3">
               {tasks.length === 0 ? (
@@ -204,16 +220,22 @@ const ProjectDetail = () => {
         </div>
 
         <div className="grid gap-6 lg:grid-cols-2 mt-6">
-          <TeamManagement 
-            projectId={id!} 
+          <TeamManagement
+            projectId={id!}
             isCreator={project.created_by === currentUserId}
           />
-          <ProjectTimeline 
+          <ProjectTimeline
             projectId={id!}
             startDate={project.start_date}
             deadline={project.deadline}
             isCreator={project.created_by === currentUserId}
             onUpdate={fetchProjectDetails}
+          />
+        </div>
+        <div className="mt-6" id="task-assignments">
+          <ProjectTaskAssignments
+            projectId={id!}
+            onAssignmentsChange={fetchProjectTasks}
           />
         </div>
 
