@@ -68,10 +68,9 @@ const ProjectAssets = ({ projectId }: ProjectAssetsProps) => {
           .in("id", userIds);
 
         const profilesMap = new Map(profilesData?.map(p => [p.id, p]));
-        const fallbackProfile = { full_name: null, email: "Unknown" };
         const assetsWithProfiles = data.map(asset => ({
           ...asset,
-          profiles: profilesMap.get(asset.user_id) || fallbackProfile,
+          profiles: profilesMap.get(asset.user_id)
         }));
         setAssets(assetsWithProfiles);
       } else {
