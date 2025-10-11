@@ -6,19 +6,22 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Send } from "lucide-react";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { formatDistanceToNow } from "date-fns";
 import { getErrorMessage } from "@/lib/utils";
+
+interface MessageProfile {
+  full_name: string | null;
+  email: string;
+  avatar_url: string | null;
+}
 
 interface Message {
   id: string;
   content: string;
   created_at: string;
   user_id: string;
-  profiles?: {
-    full_name: string | null;
-    email: string;
-  };
+  profiles?: MessageProfile;
 }
 
 interface ProjectChatProps {
@@ -56,22 +59,38 @@ const ProjectChat = ({ projectId }: ProjectChatProps) => {
 
       // Fetch profiles separately
       if (data && data.length > 0) {
-        const userIds = [...new Set(data.map(m => m.user_id))];
+        const userIds = [...new Set(data.map((m) => m.user_id))];
         const { data: profilesData } = await supabase
           .from("profiles")
-          .select("id, full_name, email")
+          .select("id, full_name, email, avatar_url")
           .in("id", userIds);
 
-        const profilesMap = new Map(profilesData?.map(p => [p.id, p]));
-        const messagesWithProfiles = data.map(msg => ({
+        const profilesMap = new Map<string, MessageProfile>(
+          (profilesData || []).map((p) => [
+            p.id,
+            {
+              full_name: p.full_name,
+              email: p.email,
+              avatar_url: p.avatar_url,
+            },
+          ])
+        );
+
+        const fallbackProfile: MessageProfile = {
+          full_name: null,
+          email: "Unknown",
+          avatar_url: null,
+        };
+
+        const messagesWithProfiles = data.map((msg) => ({
           ...msg,
-          profiles: profilesMap.get(msg.user_id) || { full_name: null, email: "Unknown" }
+          profiles: profilesMap.get(msg.user_id) || fallbackProfile,
         }));
         setMessages(messagesWithProfiles);
       } else {
         setMessages([]);
       }
-      
+
       setTimeout(scrollToBottom, 100);
     } catch (error: unknown) {
       toast({
@@ -98,8 +117,33 @@ const ProjectChat = ({ projectId }: ProjectChatProps) => {
           table: "project_messages",
           filter: `project_id=eq.${projectId}`,
         },
-        (payload) => {
-          setMessages((prev) => [...prev, payload.new as Message]);
+        async (payload) => {
+          const newMessage = payload.new as Message;
+          const { data: profileData } = await supabase
+            .from("profiles")
+            .select("full_name, email, avatar_url")
+            .eq("id", newMessage.user_id)
+            .maybeSingle();
+
+          const fallbackProfile: MessageProfile = {
+            full_name: null,
+            email: "Unknown",
+            avatar_url: null,
+          };
+
+          setMessages((prev) => [
+            ...prev,
+            {
+              ...newMessage,
+              profiles: profileData
+                ? {
+                    full_name: profileData.full_name,
+                    email: profileData.email,
+                    avatar_url: profileData.avatar_url,
+                  }
+                : fallbackProfile,
+            },
+          ]);
           scrollToBottom();
         }
       )
@@ -169,7 +213,15 @@ const ProjectChat = ({ projectId }: ProjectChatProps) => {
                     key={message.id}
                     className={`flex gap-3 ${isOwnMessage ? "flex-row-reverse" : ""}`}
                   >
-                    <Avatar className="h-8 w-8">
+                    <Avatar className="h-10 w-10">
+                      <AvatarImage
+                        src={message.profiles?.avatar_url || undefined}
+                        alt={
+                          message.profiles?.full_name ||
+                          message.profiles?.email ||
+                          "User avatar"
+                        }
+                      />
                       <AvatarFallback className="bg-primary/20 text-primary text-xs">
                         {getInitials(
                           message.profiles?.full_name || null,
