@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,6 +12,7 @@ import TeamManagement from "@/components/project/TeamManagement";
 import ProjectTimeline from "@/components/project/ProjectTimeline";
 import ProjectNotes from "@/components/project/ProjectNotes";
 import ProjectAssets from "@/components/project/ProjectAssets";
+import { getErrorMessage } from "@/lib/utils";
 
 interface Project {
   id: string;
@@ -42,20 +43,12 @@ const ProjectDetail = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (id) {
-      fetchProjectDetails();
-      fetchProjectTasks();
-      getCurrentUser();
-    }
-  }, [id]);
-
-  const getCurrentUser = async () => {
+  const getCurrentUser = useCallback(async () => {
     const { data: { user } } = await supabase.auth.getUser();
     setCurrentUserId(user?.id || null);
-  };
+  }, []);
 
-  const fetchProjectDetails = async () => {
+  const fetchProjectDetails = useCallback(async () => {
     try {
       const { data, error } = await supabase
         .from("projects")
@@ -66,19 +59,19 @@ const ProjectDetail = () => {
       if (error) throw error;
       if (!data) throw new Error("Project not found");
       setProject(data);
-    } catch (error: any) {
+    } catch (error: unknown) {
       toast({
         variant: "destructive",
         title: "Error",
-        description: error.message,
+        description: getErrorMessage(error),
       });
       navigate("/projects");
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [id, navigate, toast]);
 
-  const fetchProjectTasks = async () => {
+  const fetchProjectTasks = useCallback(async () => {
     try {
       const { data, error } = await supabase
         .from("tasks")
@@ -88,14 +81,22 @@ const ProjectDetail = () => {
 
       if (error) throw error;
       setTasks(data || []);
-    } catch (error: any) {
+    } catch (error: unknown) {
       toast({
         variant: "destructive",
         title: "Error",
-        description: error.message,
+        description: getErrorMessage(error),
       });
     }
-  };
+  }, [id, toast]);
+
+  useEffect(() => {
+    if (id) {
+      void fetchProjectDetails();
+      void fetchProjectTasks();
+      void getCurrentUser();
+    }
+  }, [fetchProjectDetails, fetchProjectTasks, getCurrentUser, id]);
 
   const getPriorityColor = (priority: string) => {
     switch (priority) {

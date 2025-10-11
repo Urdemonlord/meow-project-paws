@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { Users } from "lucide-react";
+import { getErrorMessage } from "@/lib/utils";
 
 interface Profile {
   id: string;
@@ -29,11 +30,7 @@ const Team = () => {
   const [members, setMembers] = useState<ProjectMember[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  useEffect(() => {
-    fetchTeamMembers();
-  }, []);
-
-  const fetchTeamMembers = async () => {
+  const fetchTeamMembers = useCallback(async () => {
     try {
       // Fetch unique user IDs from project members
       const { data: memberData, error: memberError } = await supabase
@@ -54,28 +51,43 @@ const Team = () => {
       if (profileError) throw profileError;
 
       // Combine data
-      const combinedData = uniqueUserIds.map(userId => {
-        const profile = profileData?.find(p => p.id === userId);
-        const member = memberData?.find(m => m.user_id === userId);
+      const combinedData: ProjectMember[] = uniqueUserIds.map((userId) => {
+        const profile = profileData?.find((p) => p.id === userId);
+        const member = memberData?.find((m) => m.user_id === userId);
+
+        const fallbackProfile: Profile = {
+          id: userId,
+          email: "Unknown",
+          full_name: null,
+          username: null,
+          role: null,
+          role_code: null,
+          avatar_url: null,
+        };
+
         return {
           user_id: userId,
           role: member?.role || "member",
           project_id: "", // Not needed for this view
-          profiles: profile || { id: userId, email: "Unknown", full_name: null }
+          profiles: profile || fallbackProfile,
         };
       });
 
-      setMembers(combinedData as ProjectMember[]);
-    } catch (error: any) {
+      setMembers(combinedData);
+    } catch (error: unknown) {
       toast({
         variant: "destructive",
         title: "Error",
-        description: error.message,
+        description: getErrorMessage(error),
       });
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [toast]);
+
+  useEffect(() => {
+    void fetchTeamMembers();
+  }, [fetchTeamMembers]);
 
   const getInitials = (name: string | null, email: string, username: string | null) => {
     if (name) {

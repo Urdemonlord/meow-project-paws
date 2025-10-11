@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,6 +10,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Badge } from "@/components/ui/badge";
 import { Users, Plus, Trash2 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { getErrorMessage } from "@/lib/utils";
+import { type BadgeProps } from "@/components/ui/badge";
 
 interface TeamMember {
   id: string;
@@ -38,11 +40,7 @@ const TeamManagement = ({ projectId, isCreator }: TeamManagementProps) => {
   const [username, setUsername] = useState("");
   const [role, setRole] = useState<string>("member");
 
-  useEffect(() => {
-    fetchMembers();
-  }, [projectId]);
-
-  const fetchMembers = async () => {
+  const fetchMembers = useCallback(async () => {
     try {
       const { data, error } = await supabase
         .from("project_members")
@@ -68,16 +66,20 @@ const TeamManagement = ({ projectId, isCreator }: TeamManagementProps) => {
       } else {
         setMembers([]);
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
       toast({
         variant: "destructive",
         title: "Error",
-        description: error.message,
+        description: getErrorMessage(error),
       });
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [projectId, toast]);
+
+  useEffect(() => {
+    void fetchMembers();
+  }, [fetchMembers]);
 
   const handleAddMember = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -109,12 +111,12 @@ const TeamManagement = ({ projectId, isCreator }: TeamManagementProps) => {
       setIsDialogOpen(false);
       setUsername("");
       setRole("member");
-      fetchMembers();
-    } catch (error: any) {
+      await fetchMembers();
+    } catch (error: unknown) {
       toast({
         variant: "destructive",
         title: "Error",
-        description: error.message,
+        description: getErrorMessage(error),
       });
     }
   };
@@ -133,18 +135,18 @@ const TeamManagement = ({ projectId, isCreator }: TeamManagementProps) => {
         description: "Member removed successfully",
       });
 
-      fetchMembers();
-    } catch (error: any) {
+      await fetchMembers();
+    } catch (error: unknown) {
       toast({
         variant: "destructive",
         title: "Error",
-        description: error.message,
+        description: getErrorMessage(error),
       });
     }
   };
 
   const getRoleBadge = (role: string) => {
-    const roleMap: Record<string, { variant: any; label: string }> = {
+    const roleMap: Record<string, { variant: NonNullable<BadgeProps["variant"]>; label: string }> = {
       project_manager: { variant: "default", label: "PM" },
       developer: { variant: "secondary", label: "Dev" },
       designer: { variant: "outline", label: "Designer" },
