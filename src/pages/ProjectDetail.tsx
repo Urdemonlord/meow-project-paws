@@ -173,7 +173,22 @@ const ProjectDetail = () => {
 
           <Card className="glass">
             <CardHeader>
-              <CardTitle>Tasks ({tasks.length})</CardTitle>
+              <div className="flex items-center justify-between gap-4">
+                <CardTitle>Tasks ({tasks.length})</CardTitle>
+                {tasks.length > 0 && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      document
+                        .getElementById("task-assignments")
+                        ?.scrollIntoView({ behavior: "smooth", block: "start" })
+                    }
+                  >
+                    Kelola Penugasan
+                  </Button>
+                )}
+              </div>
             </CardHeader>
             <CardContent className="space-y-3">
               {tasks.length === 0 ? (
@@ -217,8 +232,7 @@ const ProjectDetail = () => {
             onUpdate={fetchProjectDetails}
           />
         </div>
-
-        <div className="mt-6">
+        <div className="mt-6" id="task-assignments">
           <ProjectTaskAssignments
             projectId={id!}
             onAssignmentsChange={fetchProjectTasks}
