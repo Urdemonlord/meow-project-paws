@@ -11,6 +11,9 @@ interface Profile {
   id: string;
   email: string;
   full_name: string | null;
+  username: string | null;
+  role: string | null;
+  role_code: string | null;
 }
 
 interface ProjectMember {
@@ -44,7 +47,7 @@ const Team = () => {
       // Fetch profiles for these users
       const { data: profileData, error: profileError } = await supabase
         .from("profiles")
-        .select("id, email, full_name")
+        .select("id, email, full_name, username, role, role_code")
         .in("id", uniqueUserIds);
 
       if (profileError) throw profileError;
@@ -126,11 +129,16 @@ const Team = () => {
                     </Avatar>
                     <div className="flex-1 min-w-0">
                       <CardTitle className="text-base truncate">
-                        {member.profiles.full_name || "No Name"}
+                        {member.profiles.full_name || member.profiles.username || "No Name"}
                       </CardTitle>
                       <p className="text-sm text-muted-foreground truncate">
-                        {member.profiles.email}
+                        @{member.profiles.username}
                       </p>
+                      {member.profiles.role && (
+                        <p className="text-xs text-muted-foreground truncate">
+                          {member.profiles.role}
+                        </p>
+                      )}
                     </div>
                   </div>
                 </CardHeader>

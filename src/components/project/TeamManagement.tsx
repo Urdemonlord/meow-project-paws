@@ -17,6 +17,9 @@ interface TeamMember {
   profiles?: {
     full_name: string | null;
     email: string;
+    username: string | null;
+    role: string | null;
+    role_code: string | null;
   };
 }
 
@@ -30,7 +33,7 @@ const TeamManagement = ({ projectId, isCreator }: TeamManagementProps) => {
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
-  const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
   const [role, setRole] = useState<string>("member");
 
   useEffect(() => {
@@ -51,7 +54,7 @@ const TeamManagement = ({ projectId, isCreator }: TeamManagementProps) => {
         const userIds = data.map(m => m.user_id);
         const { data: profilesData } = await supabase
           .from("profiles")
-          .select("id, full_name, email")
+          .select("id, full_name, email, username, role, role_code")
           .in("id", userIds);
 
         const profilesMap = new Map(profilesData?.map(p => [p.id, p]));
@@ -77,15 +80,15 @@ const TeamManagement = ({ projectId, isCreator }: TeamManagementProps) => {
   const handleAddMember = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      // Find user by email
+      // Find user by username
       const { data: profileData, error: profileError } = await supabase
         .from("profiles")
         .select("id")
-        .eq("email", email)
+        .eq("username", username.toLowerCase())
         .single();
 
       if (profileError || !profileData) {
-        throw new Error("User not found with that email");
+        throw new Error("User not found with that username");
       }
 
       const { error } = await supabase.from("project_members").insert([{
@@ -102,7 +105,7 @@ const TeamManagement = ({ projectId, isCreator }: TeamManagementProps) => {
       });
 
       setIsDialogOpen(false);
-      setEmail("");
+      setUsername("");
       setRole("member");
       fetchMembers();
     } catch (error: any) {
@@ -171,15 +174,18 @@ const TeamManagement = ({ projectId, isCreator }: TeamManagementProps) => {
                 </DialogHeader>
                 <form onSubmit={handleAddMember} className="space-y-4">
                   <div className="space-y-2">
-                    <Label htmlFor="email">Email</Label>
+                    <Label htmlFor="username">Username</Label>
                     <Input
-                      id="email"
-                      type="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="member@example.com"
+                      id="username"
+                      type="text"
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value.toLowerCase())}
+                      placeholder="fdn-arya atau dev-john"
                       required
                     />
+                    <p className="text-xs text-muted-foreground">
+                      Format: rolecode-nama (contoh: fdn-arya, pm-john)
+                    </p>
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="role">Role</Label>
@@ -219,11 +225,14 @@ const TeamManagement = ({ projectId, isCreator }: TeamManagementProps) => {
                 <div className="flex items-center gap-3">
                   <div>
                     <p className="font-medium">
-                      {member.profiles?.full_name || member.profiles?.email}
+                      {member.profiles?.full_name || member.profiles?.username}
                     </p>
-                    {member.profiles?.full_name && (
-                      <p className="text-sm text-muted-foreground">
-                        {member.profiles?.email}
+                    <p className="text-sm text-muted-foreground">
+                      @{member.profiles?.username}
+                    </p>
+                    {member.profiles?.role && (
+                      <p className="text-xs text-muted-foreground">
+                        {member.profiles?.role}
                       </p>
                     )}
                   </div>
