@@ -29,51 +29,85 @@ const Team = () => {
   const { toast } = useToast();
   const [members, setMembers] = useState<ProjectMember[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [canViewAllUsers, setCanViewAllUsers] = useState(false);
 
   const fetchTeamMembers = useCallback(async () => {
+    setIsLoading(true);
     try {
-      // Fetch unique user IDs from project members
-      const { data: memberData, error: memberError } = await supabase
-        .from("project_members")
-        .select("user_id, role");
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) throw new Error("No user found");
 
-      if (memberError) throw memberError;
-
-      // Get unique user IDs
-      const uniqueUserIds = [...new Set(memberData?.map(m => m.user_id) || [])];
-
-      // Fetch profiles for these users
-      const { data: profileData, error: profileError } = await supabase
+      const { data: currentProfile, error: currentProfileError } = await supabase
         .from("profiles")
-        .select("id, email, full_name, username, role, role_code, avatar_url")
-        .in("id", uniqueUserIds);
+        .select("role, role_code")
+        .eq("id", user.id)
+        .maybeSingle();
 
-      if (profileError) throw profileError;
+      if (currentProfileError) throw currentProfileError;
 
-      // Combine data
-      const combinedData: ProjectMember[] = uniqueUserIds.map((userId) => {
-        const profile = profileData?.find((p) => p.id === userId);
-        const member = memberData?.find((m) => m.user_id === userId);
+      const hasFoundationAccess = [currentProfile?.role, currentProfile?.role_code]
+        .filter((value): value is string => Boolean(value))
+        .some((value) => value.toLowerCase() === "fdn");
 
-        const fallbackProfile: Profile = {
-          id: userId,
-          email: "Unknown",
-          full_name: null,
-          username: null,
-          role: null,
-          role_code: null,
-          avatar_url: null,
-        };
+      let combinedData: ProjectMember[] = [];
 
-        return {
-          user_id: userId,
-          role: member?.role || "member",
-          project_id: "", // Not needed for this view
-          profiles: profile || fallbackProfile,
-        };
-      });
+      if (hasFoundationAccess) {
+        const { data: allProfiles, error: allProfilesError } = await supabase
+          .from("profiles")
+          .select("id, email, full_name, username, role, role_code, avatar_url");
+
+        if (allProfilesError) throw allProfilesError;
+
+        combinedData = (allProfiles || []).map((profile) => ({
+          user_id: profile.id,
+          role: profile.role || profile.role_code || "member",
+          project_id: "",
+          profiles: profile,
+        }));
+      } else {
+        // Fetch unique user IDs from project members
+        const { data: memberData, error: memberError } = await supabase
+          .from("project_members")
+          .select("user_id, role");
+
+        if (memberError) throw memberError;
+
+        const uniqueUserIds = [...new Set(memberData?.map((m) => m.user_id) || [])];
+
+        if (uniqueUserIds.length > 0) {
+          const { data: profileData, error: profileError } = await supabase
+            .from("profiles")
+            .select("id, email, full_name, username, role, role_code, avatar_url")
+            .in("id", uniqueUserIds);
+
+          if (profileError) throw profileError;
+
+          combinedData = uniqueUserIds.map((userId) => {
+            const profile = profileData?.find((p) => p.id === userId);
+            const member = memberData?.find((m) => m.user_id === userId);
+
+            const fallbackProfile: Profile = {
+              id: userId,
+              email: "Unknown",
+              full_name: null,
+              username: null,
+              role: null,
+              role_code: null,
+              avatar_url: null,
+            };
+
+            return {
+              user_id: userId,
+              role: member?.role || "member",
+              project_id: "",
+              profiles: profile || fallbackProfile,
+            };
+          });
+        }
+      }
 
       setMembers(combinedData);
+      setCanViewAllUsers(hasFoundationAccess);
     } catch (error: unknown) {
       toast({
         variant: "destructive",
@@ -100,13 +134,16 @@ const Team = () => {
   };
 
   const getRoleBadgeVariant = (role: string) => {
-    switch (role) {
+    const normalizedRole = role.toLowerCase();
+
+    switch (normalizedRole) {
       case "admin":
+      case "fdn":
         return "default";
       case "member":
         return "secondary";
       default:
-        return "secondary";
+        return "outline";
     }
   };
 
@@ -116,6 +153,11 @@ const Team = () => {
         <div>
           <h1 className="text-3xl font-bold glow-text">Team</h1>
           <p className="text-muted-foreground">Manage your team members</p>
+          {canViewAllUsers && (
+            <p className="text-sm text-primary mt-2">
+              You have foundation access and can view every user in the workspace.
+            </p>
+          )}
         </div>
 
         {isLoading ? (
@@ -149,7 +191,7 @@ const Team = () => {
                         {member.profiles.full_name || member.profiles.username || "No Name"}
                       </CardTitle>
                       <p className="text-sm text-muted-foreground truncate">
-                        @{member.profiles.username}
+                        {member.profiles.username ? `@${member.profiles.username}` : member.profiles.email}
                       </p>
                       {member.profiles.role && (
                         <p className="text-xs text-muted-foreground truncate">
