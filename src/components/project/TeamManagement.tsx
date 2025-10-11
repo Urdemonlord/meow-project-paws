@@ -87,7 +87,7 @@ const TeamManagement = ({ projectId, isCreator }: TeamManagementProps) => {
         .from("profiles")
         .select("id")
         .eq("username", username.toLowerCase())
-        .single();
+        .maybeSingle();
 
       if (profileError || !profileData) {
         throw new Error("User not found with that username");

@@ -61,9 +61,10 @@ const ProjectDetail = () => {
         .from("projects")
         .select("*")
         .eq("id", id)
-        .single();
+        .maybeSingle();
 
       if (error) throw error;
+      if (!data) throw new Error("Project not found");
       setProject(data);
     } catch (error: any) {
       toast({

@@ -45,9 +45,10 @@ const Profile = () => {
         .from("profiles")
         .select("*")
         .eq("id", user.id)
-        .single();
+        .maybeSingle();
 
       if (error) throw error;
+      if (!data) throw new Error("Profile not found");
 
       setProfile(data);
       setFormData({
@@ -142,12 +143,19 @@ const Profile = () => {
 
       if (error) throw error;
 
+      // Update local state immediately with form data
+      setProfile({
+        ...profile!,
+        full_name: formData.full_name,
+        username: formData.username.toLowerCase(),
+        role: formData.role,
+        role_code: formData.role_code,
+      });
+
       toast({
         title: "Success",
         description: "Profile updated successfully",
       });
-      
-      fetchProfile();
     } catch (error: any) {
       toast({
         variant: "destructive",
