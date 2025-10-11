@@ -67,9 +67,10 @@ const ProjectNotes = ({ projectId }: ProjectNotesProps) => {
           .in("id", userIds);
 
         const profilesMap = new Map(profilesData?.map(p => [p.id, p]));
+        const fallbackProfile = { full_name: null, email: "Unknown" };
         const notesWithProfiles = data.map(note => ({
           ...note,
-          profiles: profilesMap.get(note.user_id)
+          profiles: profilesMap.get(note.user_id) || fallbackProfile,
         }));
         setNotes(notesWithProfiles);
       } else {
