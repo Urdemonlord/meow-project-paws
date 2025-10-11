@@ -340,8 +340,11 @@ export type Database = {
           full_name: string | null
           id: string
           phone: string | null
+          role: string | null
+          role_code: string | null
           updated_at: string
           user_type: string | null
+          username: string | null
         }
         Insert: {
           avatar_url?: string | null
@@ -350,8 +353,11 @@ export type Database = {
           full_name?: string | null
           id: string
           phone?: string | null
+          role?: string | null
+          role_code?: string | null
           updated_at?: string
           user_type?: string | null
+          username?: string | null
         }
         Update: {
           avatar_url?: string | null
@@ -360,8 +366,11 @@ export type Database = {
           full_name?: string | null
           id?: string
           phone?: string | null
+          role?: string | null
+          role_code?: string | null
           updated_at?: string
           user_type?: string | null
+          username?: string | null
         }
         Relationships: []
       }
@@ -519,6 +528,7 @@ export type Database = {
           client_name: string | null
           created_at: string
           created_by: string
+          creator_id: string | null
           deadline: string | null
           description: string | null
           id: string
@@ -531,6 +541,7 @@ export type Database = {
           client_name?: string | null
           created_at?: string
           created_by: string
+          creator_id?: string | null
           deadline?: string | null
           description?: string | null
           id?: string
@@ -543,6 +554,7 @@ export type Database = {
           client_name?: string | null
           created_at?: string
           created_by?: string
+          creator_id?: string | null
           deadline?: string | null
           description?: string | null
           id?: string
@@ -550,6 +562,21 @@ export type Database = {
           start_date?: string | null
           status?: string
           updated_at?: string
+        }
+        Relationships: []
+      }
+      role_definitions: {
+        Row: {
+          description: string | null
+          role_name: string
+        }
+        Insert: {
+          description?: string | null
+          role_name: string
+        }
+        Update: {
+          description?: string | null
+          role_name?: string
         }
         Relationships: []
       }
@@ -789,6 +816,21 @@ export type Database = {
           avg_rating: number
           total_reviews: number
         }[]
+      }
+      get_user_by_email: {
+        Args: { email_address: string }
+        Returns: {
+          email: string
+          id: string
+        }[]
+      }
+      get_user_id_by_email: {
+        Args: { email_input: string }
+        Returns: string
+      }
+      get_user_id_by_username: {
+        Args: { username_input: string }
+        Returns: string
       }
       is_project_admin: {
         Args: { _project_id: string; _user_id: string }
