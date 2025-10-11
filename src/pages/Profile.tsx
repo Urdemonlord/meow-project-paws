@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { User, Upload, Loader2 } from "lucide-react";
+import { getErrorMessage } from "@/lib/utils";
 
 interface Profile {
   id: string;
@@ -32,11 +33,7 @@ const Profile = () => {
     role_code: "",
   });
 
-  useEffect(() => {
-    fetchProfile();
-  }, []);
-
-  const fetchProfile = async () => {
+  const fetchProfile = useCallback(async () => {
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error("No user found");
@@ -57,16 +54,20 @@ const Profile = () => {
         role: data.role || "",
         role_code: data.role_code || "",
       });
-    } catch (error: any) {
+    } catch (error: unknown) {
       toast({
         variant: "destructive",
         title: "Error",
-        description: error.message,
+        description: getErrorMessage(error),
       });
     } finally {
       setLoading(false);
     }
-  };
+  }, [toast]);
+
+  useEffect(() => {
+    void fetchProfile();
+  }, [fetchProfile]);
 
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     try {
@@ -77,7 +78,7 @@ const Profile = () => {
       }
 
       const file = e.target.files[0];
-      const fileExt = file.name.split('.').pop();
+      const fileExt = file.name.split(".").pop() ?? "";
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error("No user found");
 
@@ -87,7 +88,7 @@ const Profile = () => {
       if (profile?.avatar_url) {
         await supabase.storage
           .from("avatars")
-          .remove([`${user.id}/avatar.${profile.avatar_url.split('.').pop()}`]);
+          .remove([`${user.id}/avatar.${profile.avatar_url.split(".").pop()}`]);
       }
 
       const { error: uploadError } = await supabase.storage
@@ -113,11 +114,11 @@ const Profile = () => {
         title: "Success",
         description: "Avatar updated successfully",
       });
-    } catch (error: any) {
+    } catch (error: unknown) {
       toast({
         variant: "destructive",
         title: "Error",
-        description: error.message,
+        description: getErrorMessage(error),
       });
     } finally {
       setUploading(false);
@@ -156,11 +157,11 @@ const Profile = () => {
         title: "Success",
         description: "Profile updated successfully",
       });
-    } catch (error: any) {
+    } catch (error: unknown) {
       toast({
         variant: "destructive",
         title: "Error",
-        description: error.message,
+        description: getErrorMessage(error),
       });
     } finally {
       setSaving(false);

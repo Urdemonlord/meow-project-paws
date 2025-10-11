@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { FileUp, Download, Trash2, File } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
+import { getErrorMessage } from "@/lib/utils";
 
 interface Asset {
   id: string;
@@ -39,17 +40,12 @@ const ProjectAssets = ({ projectId }: ProjectAssetsProps) => {
   const [file, setFile] = useState<File | null>(null);
   const [description, setDescription] = useState("");
 
-  useEffect(() => {
-    fetchAssets();
-    getCurrentUser();
-  }, [projectId]);
-
-  const getCurrentUser = async () => {
+  const getCurrentUser = useCallback(async () => {
     const { data: { user } } = await supabase.auth.getUser();
     setCurrentUserId(user?.id || null);
-  };
+  }, []);
 
-  const fetchAssets = async () => {
+  const fetchAssets = useCallback(async () => {
     try {
       const { data, error } = await supabase
         .from("project_assets")
@@ -76,16 +72,21 @@ const ProjectAssets = ({ projectId }: ProjectAssetsProps) => {
       } else {
         setAssets([]);
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
       toast({
         variant: "destructive",
         title: "Error",
-        description: error.message,
+        description: getErrorMessage(error),
       });
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [projectId, toast]);
+
+  useEffect(() => {
+    void fetchAssets();
+    void getCurrentUser();
+  }, [fetchAssets, getCurrentUser]);
 
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -125,12 +126,12 @@ const ProjectAssets = ({ projectId }: ProjectAssetsProps) => {
       setIsDialogOpen(false);
       setFile(null);
       setDescription("");
-      fetchAssets();
-    } catch (error: any) {
+      await fetchAssets();
+    } catch (error: unknown) {
       toast({
         variant: "destructive",
         title: "Error",
-        description: error.message,
+        description: getErrorMessage(error),
       });
     } finally {
       setIsUploading(false);
@@ -151,11 +152,11 @@ const ProjectAssets = ({ projectId }: ProjectAssetsProps) => {
       a.download = asset.file_name;
       a.click();
       URL.revokeObjectURL(url);
-    } catch (error: any) {
+    } catch (error: unknown) {
       toast({
         variant: "destructive",
         title: "Error",
-        description: error.message,
+        description: getErrorMessage(error),
       });
     }
   };
@@ -180,12 +181,12 @@ const ProjectAssets = ({ projectId }: ProjectAssetsProps) => {
         description: "File deleted successfully",
       });
 
-      fetchAssets();
-    } catch (error: any) {
+      await fetchAssets();
+    } catch (error: unknown) {
       toast({
         variant: "destructive",
         title: "Error",
-        description: error.message,
+        description: getErrorMessage(error),
       });
     }
   };

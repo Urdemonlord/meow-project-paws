@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { FileText, Plus, Trash2 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
+import { getErrorMessage } from "@/lib/utils";
 
 interface Note {
   id: string;
@@ -38,17 +39,12 @@ const ProjectNotes = ({ projectId }: ProjectNotesProps) => {
     content: "",
   });
 
-  useEffect(() => {
-    fetchNotes();
-    getCurrentUser();
-  }, [projectId]);
-
-  const getCurrentUser = async () => {
+  const getCurrentUser = useCallback(async () => {
     const { data: { user } } = await supabase.auth.getUser();
     setCurrentUserId(user?.id || null);
-  };
+  }, []);
 
-  const fetchNotes = async () => {
+  const fetchNotes = useCallback(async () => {
     try {
       const { data, error } = await supabase
         .from("project_notes")
@@ -75,16 +71,21 @@ const ProjectNotes = ({ projectId }: ProjectNotesProps) => {
       } else {
         setNotes([]);
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
       toast({
         variant: "destructive",
         title: "Error",
-        description: error.message,
+        description: getErrorMessage(error),
       });
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [projectId, toast]);
+
+  useEffect(() => {
+    void fetchNotes();
+    void getCurrentUser();
+  }, [fetchNotes, getCurrentUser]);
 
   const handleCreateNote = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -108,12 +109,12 @@ const ProjectNotes = ({ projectId }: ProjectNotesProps) => {
 
       setIsDialogOpen(false);
       setFormData({ title: "", content: "" });
-      fetchNotes();
-    } catch (error: any) {
+      await fetchNotes();
+    } catch (error: unknown) {
       toast({
         variant: "destructive",
         title: "Error",
-        description: error.message,
+        description: getErrorMessage(error),
       });
     }
   };
@@ -132,12 +133,12 @@ const ProjectNotes = ({ projectId }: ProjectNotesProps) => {
         description: "Note deleted successfully",
       });
 
-      fetchNotes();
-    } catch (error: any) {
+      await fetchNotes();
+    } catch (error: unknown) {
       toast({
         variant: "destructive",
         title: "Error",
-        description: error.message,
+        description: getErrorMessage(error),
       });
     }
   };
