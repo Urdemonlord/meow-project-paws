@@ -35,20 +35,36 @@ const ProjectChat = ({ projectId }: ProjectChatProps) => {
   useEffect(() => {
     fetchMessages();
     getCurrentUser();
-    
+
     // Subscribe to realtime changes
     const channel = supabase
-      .channel('project-messages')
+      .channel(`project-messages-${projectId}`)
       .on(
-        'postgres_changes',
+        "postgres_changes",
         {
-          event: 'INSERT',
-          schema: 'public',
-          table: 'project_messages',
-          filter: `project_id=eq.${projectId}`
+          event: "INSERT",
+          schema: "public",
+          table: "project_messages",
+          filter: `project_id=eq.${projectId}`,
         },
-        (payload) => {
-          setMessages((prev) => [...prev, payload.new as Message]);
+        async (payload) => {
+          const newMessage = payload.new as Message;
+
+          const { data: profileData } = await supabase
+            .from("profiles")
+            .select("full_name, email")
+            .eq("id", newMessage.user_id)
+            .maybeSingle();
+
+          const fallbackProfile = { full_name: null, email: "Unknown" };
+
+          setMessages((prev) => [
+            ...prev,
+            {
+              ...newMessage,
+              profiles: profileData || fallbackProfile,
+            },
+          ]);
           scrollToBottom();
         }
       )
@@ -89,9 +105,10 @@ const ProjectChat = ({ projectId }: ProjectChatProps) => {
           .in("id", userIds);
 
         const profilesMap = new Map(profilesData?.map(p => [p.id, p]));
+        const fallbackProfile = { full_name: null, email: "Unknown" };
         const messagesWithProfiles = data.map(msg => ({
           ...msg,
-          profiles: profilesMap.get(msg.user_id) || { full_name: null, email: "Unknown" }
+          profiles: profilesMap.get(msg.user_id) || fallbackProfile,
         }));
         setMessages(messagesWithProfiles);
       } else {

@@ -77,18 +77,11 @@ const Profile = () => {
       }
 
       const file = e.target.files[0];
-      const fileExt = file.name.split('.').pop();
+      const fileExt = file.name.split(".").pop() || "png";
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error("No user found");
 
       const fileName = `${user.id}/avatar.${fileExt}`;
-
-      // Delete old avatar if exists
-      if (profile?.avatar_url) {
-        await supabase.storage
-          .from("avatars")
-          .remove([`${user.id}/avatar.${profile.avatar_url.split('.').pop()}`]);
-      }
 
       const { error: uploadError } = await supabase.storage
         .from("avatars")
@@ -107,7 +100,7 @@ const Profile = () => {
 
       if (updateError) throw updateError;
 
-      setProfile({ ...profile!, avatar_url: publicUrl });
+      setProfile((current) => (current ? { ...current, avatar_url: publicUrl } : current));
       
       toast({
         title: "Success",
