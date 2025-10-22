@@ -8,13 +8,23 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import {
@@ -352,21 +362,28 @@ export const ProjectKanbanBoard = ({
     }
   };
 
-  const handleDeleteTask = async (task: ProjectTask) => {
-    if (!confirm('Are you sure you want to delete task "' + task.title + '"?')) {
+  const [taskPendingDelete, setTaskPendingDelete] = useState<ProjectTask | null>(null);
+
+  const handleDeleteTaskRequest = (task: ProjectTask) => {
+    setTaskPendingDelete(task);
+  };
+
+  const handleConfirmDeleteTask = async () => {
+    if (!taskPendingDelete) {
       return;
     }
 
     try {
-      const { error } = await supabase.from("tasks").delete().eq("id", task.id);
+      const { error } = await supabase.from("tasks").delete().eq("id", taskPendingDelete.id);
 
       if (error) throw error;
 
       toast({
         title: "Task deleted",
-        description: 'Removed "' + task.title + '" from the board.',
+        description: 'Removed "' + taskPendingDelete.title + '" from the board.',
       });
 
+      setTaskPendingDelete(null);
       await onTasksChange();
     } catch (error: unknown) {
       toast({
@@ -617,7 +634,7 @@ export const ProjectKanbanBoard = ({
               key={task.id}
               task={task}
               columnId={status}
-              onDelete={handleDeleteTask}
+              onDelete={handleDeleteTaskRequest}
             />
           ))}
         </KanbanColumn>
@@ -662,6 +679,35 @@ export const ProjectKanbanBoard = ({
           </div>
         </DndContext>
       </div>
+      <AlertDialog
+        open={Boolean(taskPendingDelete)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setTaskPendingDelete(null);
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete task</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to delete
+              {" "}
+              <span className="font-semibold text-foreground">&ldquo;{taskPendingDelete?.title}&rdquo;</span>?
+              This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className={buttonVariants({ variant: "destructive" })}
+              onClick={handleConfirmDeleteTask}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 };
