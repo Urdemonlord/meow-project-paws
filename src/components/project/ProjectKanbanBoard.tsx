@@ -17,7 +17,16 @@ import { Textarea } from "@/components/ui/textarea";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
-import { Plus, Trash2 } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronUp,
+  Columns,
+  Filter,
+  LayoutGrid,
+  MoreHorizontal,
+  Plus,
+  Trash2,
+} from "lucide-react";
 import { cn, getErrorMessage } from "@/lib/utils";
 
 type TaskStatus = "todo" | "in_progress" | "done";
@@ -115,15 +124,15 @@ const SortableTaskCard = ({
       ref={setNodeRef}
       style={style}
       className={cn(
-        "rounded-xl bg-card/70 p-3 shadow-sm border border-border/40 backdrop-blur-sm transition-all",
-        "hover:border-border hover:shadow-md cursor-grab active:cursor-grabbing",
+        "rounded-xl border border-border/40 bg-white/90 p-3 shadow-sm transition-all dark:bg-slate-950/80",
+        "hover:-translate-y-0.5 hover:border-border/70 hover:shadow-md cursor-grab active:cursor-grabbing",
         isDragging && "ring-2 ring-primary/60 border-primary/60 shadow-lg"
       )}
       {...attributes}
       {...listeners}
     >
       <div className="flex items-start justify-between gap-2">
-        <div className="flex-1 min-w-0">
+        <div className="min-w-0 flex-1 space-y-1">
           <h3 className="text-sm font-semibold leading-tight text-foreground/90">
             {task.title}
           </h3>
@@ -144,7 +153,10 @@ const SortableTaskCard = ({
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-        <Badge variant={getPriorityBadgeVariant(task.priority)} className="uppercase tracking-wide">
+        <Badge
+          variant={getPriorityBadgeVariant(task.priority)}
+          className="rounded-full bg-opacity-90 px-2 py-0.5 uppercase tracking-wide"
+        >
           {task.priority}
         </Badge>
         {task.deadline && (
@@ -174,14 +186,18 @@ const KanbanColumn = ({
   title,
   description,
   accent,
+  count,
   children,
+  footer,
 }: {
   status: TaskStatus;
   tasks: ProjectTask[];
   title: string;
   description: string;
   accent: string;
+  count: number;
   children: ReactNode;
+  footer?: ReactNode;
 }) => {
   const { setNodeRef, isOver } = useDroppable({
     id: status,
@@ -191,24 +207,39 @@ const KanbanColumn = ({
   return (
     <Card
       className={cn(
-        "glass relative flex h-full w-72 min-w-[18rem] flex-shrink-0 flex-col border border-border/60 border-l-4",
-        "shadow-md transition-all hover:border-border",
+        "glass relative flex h-full w-72 min-w-[18rem] flex-shrink-0 flex-col border border-border/40 border-l-4",
+        "bg-white/80 shadow-sm transition-all hover:border-border/60 dark:bg-slate-950/60",
         accent,
         isOver && "ring-2 ring-primary/60"
       )}
     >
-      <CardHeader className="pb-3">
-        <CardTitle className="text-base font-semibold flex flex-col gap-1">
-          <span>{title}</span>
-          <span className="text-xs font-normal text-muted-foreground">{description}</span>
-        </CardTitle>
+      <CardHeader className="space-y-2 pb-3">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex flex-col gap-1">
+            <CardTitle className="flex items-center gap-2 text-base font-semibold">
+              <span>{title}</span>
+              <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                {count}
+              </span>
+            </CardTitle>
+            <span className="text-xs font-normal text-muted-foreground">{description}</span>
+          </div>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8 text-muted-foreground hover:text-foreground"
+          >
+            <MoreHorizontal className="h-4 w-4" />
+          </Button>
+        </div>
       </CardHeader>
-      <CardContent className="flex flex-1 flex-col gap-3 overflow-hidden px-3 pb-4">
+      <CardContent className="flex flex-1 flex-col gap-4 overflow-hidden px-4 pb-4">
         <div ref={setNodeRef} className="flex-1 space-y-3 overflow-y-auto pr-1">
           <SortableContext items={tasks.map((task) => task.id)} strategy={verticalListSortingStrategy}>
             {children}
           </SortableContext>
         </div>
+        {footer && <div>{footer}</div>}
       </CardContent>
     </Card>
   );
@@ -246,6 +277,16 @@ export const ProjectKanbanBoard = ({
     in_progress: false,
     done: false,
   });
+  const [isAddingCard, setIsAddingCard] = useState<Record<TaskStatus, boolean>>({
+    todo: false,
+    in_progress: false,
+    done: false,
+  });
+  const [showAdvancedForm, setShowAdvancedForm] = useState<Record<TaskStatus, boolean>>({
+    todo: false,
+    in_progress: false,
+    done: false,
+  });
 
   useEffect(() => {
     setColumnState({
@@ -260,6 +301,7 @@ export const ProjectKanbanBoard = ({
     setNewTaskDescription((prev) => ({ ...prev, [status]: "" }));
     setNewTaskPriority((prev) => ({ ...prev, [status]: "medium" }));
     setNewTaskDeadline((prev) => ({ ...prev, [status]: "" }));
+    setShowAdvancedForm((prev) => ({ ...prev, [status]: false }));
   };
 
   const handleCreateTask = async (status: TaskStatus) => {
@@ -423,19 +465,148 @@ export const ProjectKanbanBoard = ({
     }
   };
 
+  const renderAddTaskSection = (status: TaskStatus) => {
+    if (!isAddingCard[status]) {
+      return (
+        <Button
+          variant="ghost"
+          className="w-full justify-start gap-2 rounded-lg bg-muted/30 text-sm font-medium text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+          onClick={() =>
+            setIsAddingCard((prev) => ({ ...prev, [status]: true }))
+          }
+        >
+          <Plus className="h-4 w-4" />
+          Add card
+        </Button>
+      );
+    }
+
+    return (
+      <div className="space-y-3 rounded-xl bg-muted/30 p-3 ring-1 ring-border/60">
+        <Textarea
+          value={newTaskTitle[status]}
+          onChange={(event) =>
+            setNewTaskTitle((prev) => ({ ...prev, [status]: event.target.value }))
+          }
+          placeholder="Enter a title for this card"
+          className="min-h-[60px] resize-none text-sm"
+        />
+
+        {showAdvancedForm[status] && (
+          <div className="space-y-3 rounded-lg bg-background/70 p-3 shadow-inner">
+            <div className="space-y-1.5">
+              <Label htmlFor={"new-description-" + status}>Description</Label>
+              <Textarea
+                id={"new-description-" + status}
+                value={newTaskDescription[status]}
+                onChange={(event) =>
+                  setNewTaskDescription((prev) => ({
+                    ...prev,
+                    [status]: event.target.value,
+                  }))
+                }
+                placeholder="Add more context"
+                rows={3}
+                className="resize-none text-sm"
+              />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor={"new-priority-" + status}>Priority</Label>
+                <Select
+                  value={newTaskPriority[status]}
+                  onValueChange={(value) =>
+                    setNewTaskPriority((prev) => ({ ...prev, [status]: value }))
+                  }
+                >
+                  <SelectTrigger id={"new-priority-" + status}>
+                    <SelectValue placeholder="Priority" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="low">Low</SelectItem>
+                    <SelectItem value="medium">Medium</SelectItem>
+                    <SelectItem value="high">High</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor={"new-deadline-" + status}>Deadline</Label>
+                <Input
+                  id={"new-deadline-" + status}
+                  type="date"
+                  value={newTaskDeadline[status]}
+                  onChange={(event) =>
+                    setNewTaskDeadline((prev) => ({
+                      ...prev,
+                      [status]: event.target.value,
+                    }))
+                  }
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            onClick={() => handleCreateTask(status)}
+            disabled={isAdding[status]}
+            className="gap-1"
+          >
+            {isAdding[status] ? "Saving..." : "Add card"}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              resetNewTaskForm(status);
+              setIsAddingCard((prev) => ({ ...prev, [status]: false }));
+            }}
+          >
+            Cancel
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="ml-auto gap-1 text-muted-foreground hover:text-foreground"
+            onClick={() =>
+              setShowAdvancedForm((prev) => ({
+                ...prev,
+                [status]: !prev[status],
+              }))
+            }
+          >
+            {showAdvancedForm[status] ? (
+              <>
+                <ChevronUp className="h-4 w-4" /> Hide options
+              </>
+            ) : (
+              <>
+                <ChevronDown className="h-4 w-4" /> More options
+              </>
+            )}
+          </Button>
+        </div>
+      </div>
+    );
+  };
+
   const renderColumn = (status: TaskStatus) => {
     const { title, description, accent } = COLUMN_META[status];
     const tasksInColumn = columnState[status];
 
     return (
       <div key={status} className="flex flex-col gap-3">
-          <KanbanColumn
-            status={status}
-            tasks={tasksInColumn}
-            title={title + " (" + tasksInColumn.length + ")"}
-            description={description}
-            accent={accent}
-          >
+        <KanbanColumn
+          status={status}
+          tasks={tasksInColumn}
+          title={title}
+          description={description}
+          accent={accent}
+          count={tasksInColumn.length}
+          footer={renderAddTaskSection(status)}
+        >
           {tasksInColumn.length === 0 && (
             <div className="rounded-lg border border-dashed border-border/60 bg-muted/40 p-4 text-center text-sm text-muted-foreground">
               Drop tasks here or create a new one.
@@ -450,77 +621,6 @@ export const ProjectKanbanBoard = ({
             />
           ))}
         </KanbanColumn>
-
-        <div className="rounded-xl border border-dashed border-border/60 bg-card/60 p-4 shadow-sm backdrop-blur-sm">
-          <div className="flex items-center justify-between gap-2">
-            <h4 className="text-sm font-semibold text-foreground/80">Add task</h4>
-            <Button
-              size="sm"
-              className="gap-1"
-              onClick={() => handleCreateTask(status)}
-              disabled={isAdding[status]}
-            >
-              <Plus className="h-4 w-4" />
-              Create
-            </Button>
-          </div>
-          <div className="mt-3 space-y-3">
-            <div className="space-y-1.5">
-              <Label htmlFor={"new-title-" + status}>Title</Label>
-              <Input
-                id={"new-title-" + status}
-                value={newTaskTitle[status]}
-                onChange={(event) =>
-                  setNewTaskTitle((prev) => ({ ...prev, [status]: event.target.value }))
-                }
-                placeholder="Quick task name"
-              />
-            </div>
-              <div className="space-y-1.5">
-                <Label htmlFor={"new-description-" + status}>Description</Label>
-                <Textarea
-                  id={"new-description-" + status}
-                value={newTaskDescription[status]}
-                onChange={(event) =>
-                  setNewTaskDescription((prev) => ({ ...prev, [status]: event.target.value }))
-                }
-                placeholder="Optional details"
-                rows={2}
-              />
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label htmlFor={"new-priority-" + status}>Priority</Label>
-                  <Select
-                    value={newTaskPriority[status]}
-                    onValueChange={(value) =>
-                      setNewTaskPriority((prev) => ({ ...prev, [status]: value }))
-                    }
-                  >
-                    <SelectTrigger id={"new-priority-" + status}>
-                      <SelectValue placeholder="Priority" />
-                    </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="low">Low</SelectItem>
-                    <SelectItem value="medium">Medium</SelectItem>
-                    <SelectItem value="high">High</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor={"new-deadline-" + status}>Deadline</Label>
-                  <Input
-                    id={"new-deadline-" + status}
-                    type="date"
-                    value={newTaskDeadline[status]}
-                  onChange={(event) =>
-                    setNewTaskDeadline((prev) => ({ ...prev, [status]: event.target.value }))
-                  }
-                />
-              </div>
-            </div>
-          </div>
-        </div>
       </div>
     );
   };
@@ -528,18 +628,36 @@ export const ProjectKanbanBoard = ({
   const columns = useMemo(() => Object.keys(COLUMN_META) as TaskStatus[], []);
 
   return (
-    <div className="glass h-full w-full overflow-hidden rounded-3xl border border-border/60">
-      <div className="flex items-center justify-between gap-4 border-b border-border/60 bg-card/60 px-6 py-4 backdrop-blur">
-        <div>
-          <h2 className="text-lg font-semibold">Kanban Board</h2>
+    <div className="glass relative h-full w-full overflow-hidden rounded-3xl border border-border/60 bg-gradient-to-br from-sky-50/80 via-white to-purple-50/60 dark:from-slate-950 dark:via-slate-950 dark:to-slate-900">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border/50 bg-white/60 px-6 py-4 backdrop-blur dark:bg-slate-950/70">
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-primary/80">
+            <span className="rounded-md bg-primary/10 px-2 py-1">Board View</span>
+            <span className="text-muted-foreground">Inspired by Trello</span>
+          </div>
+          <h2 className="text-xl font-semibold text-foreground">Kanban Board</h2>
           <p className="text-sm text-muted-foreground">
-            Drag cards to move them between stages or add new work items per column.
+            Drag cards between columns, add new work items instantly, and keep priorities aligned.
           </p>
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" className="gap-2">
+            <Filter className="h-4 w-4" />
+            Filter
+          </Button>
+          <Button variant="outline" size="sm" className="gap-2">
+            <Columns className="h-4 w-4" />
+            Group by
+          </Button>
+          <Button variant="secondary" size="sm" className="gap-2">
+            <LayoutGrid className="h-4 w-4" />
+            Board settings
+          </Button>
+        </div>
       </div>
-      <div className="h-full overflow-x-auto px-4 pb-6 pt-4">
+      <div className="h-full overflow-x-auto px-4 pb-6 pt-6">
         <DndContext onDragEnd={handleDragEnd}>
-          <div className="flex min-h-[28rem] gap-4 pb-4">
+          <div className="flex min-h-[30rem] gap-6 pb-6">
             {columns.map((column) => renderColumn(column))}
           </div>
         </DndContext>
