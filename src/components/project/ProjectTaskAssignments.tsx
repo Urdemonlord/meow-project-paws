@@ -149,7 +149,9 @@ const ProjectTaskAssignments = ({ projectId, onAssignmentsChange }: ProjectTaskA
       });
 
       await fetchAssignments();
-      onAssignmentsChange?.();
+      if (onAssignmentsChange) {
+        await onAssignmentsChange();
+      }
     } catch (error: unknown) {
       toast({
         variant: "destructive",

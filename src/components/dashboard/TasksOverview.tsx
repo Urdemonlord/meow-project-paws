@@ -1,38 +1,19 @@
-import { useEffect, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Clock } from "lucide-react";
-
-interface Task {
-  id: string;
-  title: string;
-  status: string;
-  priority: string;
-  deadline: string | null;
-}
+import { Skeleton } from "@/components/ui/skeleton";
+import { useProjectTasks } from "@/hooks/useProjectTasks";
+import type { ProjectTask } from "@/hooks/useProjectTasks";
 
 export const TasksOverview = () => {
-  const [tasks, setTasks] = useState<Task[]>([]);
+  const { data: tasks, isLoading } = useProjectTasks({
+    assignedToCurrentUser: true,
+    excludeStatuses: ["done"],
+    limit: 5,
+    orderBy: { column: "deadline", ascending: true, nullsFirst: false },
+  });
 
-  useEffect(() => {
-    const fetchTasks = async () => {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
-
-      const { data } = await supabase
-        .from("tasks")
-        .select("id, title, status, priority, deadline")
-        .or(`assigned_to.eq.${user.id},created_by.eq.${user.id}`)
-        .neq("status", "done")
-        .order("deadline", { ascending: true, nullsFirst: false })
-        .limit(5);
-
-      if (data) setTasks(data);
-    };
-
-    fetchTasks();
-  }, []);
+  const taskList: ProjectTask[] = tasks ?? [];
 
   const getPriorityColor = (priority: string) => {
     switch (priority) {
@@ -51,12 +32,25 @@ export const TasksOverview = () => {
         <CardTitle>My Tasks</CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
-        {tasks.length === 0 ? (
+        {isLoading ? (
+          Array.from({ length: 3 }).map((_, index) => (
+            <div
+              key={`task-skeleton-${index}`}
+              className="flex items-center justify-between p-3 rounded-lg bg-card/50"
+            >
+              <div className="space-y-2 flex-1">
+                <Skeleton className="h-4 w-3/4" />
+                <Skeleton className="h-3 w-1/3" />
+              </div>
+              <Skeleton className="h-6 w-16" />
+            </div>
+          ))
+        ) : taskList.length === 0 ? (
           <div className="text-center py-8 text-muted-foreground">
             <p>No pending tasks. You're all caught up! 🎉</p>
           </div>
         ) : (
-          tasks.map((task) => (
+          taskList.map((task) => (
             <div
               key={task.id}
               className="flex items-center justify-between p-3 rounded-lg bg-card/50 hover:bg-card transition-smooth"

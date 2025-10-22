@@ -1,35 +1,15 @@
-import { useEffect, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Plus, ExternalLink } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
-
-interface Project {
-  id: string;
-  name: string;
-  status: string;
-  deadline: string | null;
-}
+import { Skeleton } from "@/components/ui/skeleton";
+import { useRecentProjects } from "@/hooks/useRecentProjects";
 
 export const RecentProjects = () => {
   const navigate = useNavigate();
-  const [projects, setProjects] = useState<Project[]>([]);
-
-  useEffect(() => {
-    const fetchProjects = async () => {
-      const { data } = await supabase
-        .from("projects")
-        .select("id, name, status, deadline")
-        .order("created_at", { ascending: false })
-        .limit(5);
-
-      if (data) setProjects(data);
-    };
-
-    fetchProjects();
-  }, []);
+  const { data: projects, isLoading } = useRecentProjects();
+  const projectList = projects ?? [];
 
   return (
     <Card className="glass">
@@ -45,12 +25,25 @@ export const RecentProjects = () => {
         </Button>
       </CardHeader>
       <CardContent className="space-y-3">
-        {projects.length === 0 ? (
+        {isLoading ? (
+          Array.from({ length: 3 }).map((_, index) => (
+            <div
+              key={`project-skeleton-${index}`}
+              className="flex items-center justify-between p-3 rounded-lg bg-card/50"
+            >
+              <div className="space-y-2">
+                <Skeleton className="h-4 w-32" />
+                <Skeleton className="h-3 w-24" />
+              </div>
+              <Skeleton className="h-6 w-20" />
+            </div>
+          ))
+        ) : projectList.length === 0 ? (
           <div className="text-center py-8 text-muted-foreground">
             <p>No projects yet. Create your first project!</p>
           </div>
         ) : (
-          projects.map((project) => (
+          projectList.map((project) => (
             <div
               key={project.id}
               className="flex items-center justify-between p-3 rounded-lg bg-card/50 hover:bg-card transition-smooth cursor-pointer"
