@@ -12,6 +12,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { Plus, Calendar, FolderKanban } from "lucide-react";
 import { getErrorMessage } from "@/lib/utils";
+import { useQueryClient } from "@tanstack/react-query";
 
 interface Project {
   id: string;
@@ -26,6 +27,7 @@ interface Project {
 const Projects = () => {
   const navigate = useNavigate();
   const { toast } = useToast();
+  const queryClient = useQueryClient();
   const [projects, setProjects] = useState<Project[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -88,6 +90,7 @@ const Projects = () => {
       setIsDialogOpen(false);
       setFormData({ name: "", description: "", client_name: "", start_date: "", deadline: "" });
       await fetchProjects();
+      await queryClient.invalidateQueries({ queryKey: ["projects"] });
     } catch (error: unknown) {
       toast({
         variant: "destructive",
