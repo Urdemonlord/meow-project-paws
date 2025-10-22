@@ -38,6 +38,10 @@ const Projects = () => {
     start_date: "",
     deadline: "",
   });
+  const isDateRangeInvalid =
+    formData.start_date !== "" &&
+    formData.deadline !== "" &&
+    formData.deadline < formData.start_date;
 
   const fetchProjects = useCallback(async () => {
     try {
@@ -65,7 +69,16 @@ const Projects = () => {
 
   const handleCreateProject = async (e: React.FormEvent) => {
     e.preventDefault();
-    
+
+    if (isDateRangeInvalid) {
+      toast({
+        variant: "destructive",
+        title: "Invalid dates",
+        description: "Deadline must be on or after the start date.",
+      });
+      return;
+    }
+
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error("Not authenticated");
@@ -178,7 +191,14 @@ const Projects = () => {
                     />
                   </div>
                 </div>
-                <Button type="submit" className="w-full">Create Project</Button>
+                {isDateRangeInvalid && (
+                  <p className="text-sm text-destructive">
+                    Deadline must be on or after the start date.
+                  </p>
+                )}
+                <Button type="submit" className="w-full" disabled={isDateRangeInvalid}>
+                  Create Project
+                </Button>
               </form>
             </DialogContent>
           </Dialog>

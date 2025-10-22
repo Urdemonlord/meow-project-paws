@@ -25,8 +25,20 @@ const ProjectTimeline = ({ projectId, startDate, deadline, isCreator, onUpdate }
   const [end, setEnd] = useState<Date | undefined>(
     deadline ? new Date(deadline) : undefined
   );
+  const isDateRangeInvalid = Boolean(
+    start && end && end.getTime() < start.getTime()
+  );
 
   const handleUpdateTimeline = async () => {
+    if (isDateRangeInvalid) {
+      toast({
+        variant: "destructive",
+        title: "Invalid dates",
+        description: "Deadline must be on or after the start date.",
+      });
+      return;
+    }
+
     try {
       const { error } = await supabase
         .from("projects")
@@ -131,7 +143,13 @@ const ProjectTimeline = ({ projectId, startDate, deadline, isCreator, onUpdate }
           </div>
         </div>
 
-        {daysRemaining !== null && (
+        {isDateRangeInvalid && (
+          <p className="text-sm text-destructive">
+            Deadline must be on or after the start date.
+          </p>
+        )}
+
+        {daysRemaining !== null && !isDateRangeInvalid && (
           <div className={cn(
             "p-3 rounded-lg text-center",
             daysRemaining < 0 ? "bg-destructive/10 text-destructive" :
@@ -149,7 +167,11 @@ const ProjectTimeline = ({ projectId, startDate, deadline, isCreator, onUpdate }
         )}
 
         {isCreator && (
-          <Button onClick={handleUpdateTimeline} className="w-full">
+          <Button
+            onClick={handleUpdateTimeline}
+            className="w-full"
+            disabled={isDateRangeInvalid}
+          >
             Update Timeline
           </Button>
         )}
