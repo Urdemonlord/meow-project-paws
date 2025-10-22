@@ -23,7 +23,10 @@
 
     "baseUrl": ".",
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@dnd-kit/core": ["./src/lib/dnd-kit/core"],
+      "@dnd-kit/sortable": ["./src/lib/dnd-kit/sortable"],
+      "@dnd-kit/utilities": ["./src/lib/dnd-kit/utilities"]
     }
   },
   "include": ["src"]

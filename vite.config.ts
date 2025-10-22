@@ -13,6 +13,9 @@ export default defineConfig(({ mode }) => ({
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
+      "@dnd-kit/core": path.resolve(__dirname, "./src/lib/dnd-kit/core"),
+      "@dnd-kit/sortable": path.resolve(__dirname, "./src/lib/dnd-kit/sortable"),
+      "@dnd-kit/utilities": path.resolve(__dirname, "./src/lib/dnd-kit/utilities"),
     },
   },
 }));
