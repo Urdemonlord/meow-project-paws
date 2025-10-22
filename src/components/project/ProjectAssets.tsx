@@ -22,8 +22,8 @@ interface Asset {
   user_id: string;
   profiles?: {
     full_name: string | null;
-    email: string;
-  };
+    email: string | null;
+  } | null;
 }
 
 interface ProjectAssetsProps {
@@ -49,29 +49,13 @@ const ProjectAssets = ({ projectId }: ProjectAssetsProps) => {
     try {
       const { data, error } = await supabase
         .from("project_assets")
-        .select("*")
+        .select("*, profiles(full_name,email)")
         .eq("project_id", projectId)
         .order("created_at", { ascending: false });
 
       if (error) throw error;
 
-      // Fetch profiles separately
-      if (data && data.length > 0) {
-        const userIds = [...new Set(data.map(a => a.user_id))];
-        const { data: profilesData } = await supabase
-          .from("profiles")
-          .select("id, full_name, email")
-          .in("id", userIds);
-
-        const profilesMap = new Map(profilesData?.map(p => [p.id, p]));
-        const assetsWithProfiles = data.map(asset => ({
-          ...asset,
-          profiles: profilesMap.get(asset.user_id)
-        }));
-        setAssets(assetsWithProfiles);
-      } else {
-        setAssets([]);
-      }
+      setAssets((data as Asset[]) || []);
     } catch (error: unknown) {
       toast({
         variant: "destructive",

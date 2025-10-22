@@ -20,8 +20,8 @@ interface Note {
   user_id: string;
   profiles?: {
     full_name: string | null;
-    email: string;
-  };
+    email: string | null;
+  } | null;
 }
 
 interface ProjectNotesProps {
@@ -48,29 +48,13 @@ const ProjectNotes = ({ projectId }: ProjectNotesProps) => {
     try {
       const { data, error } = await supabase
         .from("project_notes")
-        .select("*")
+        .select("*, profiles(full_name,email)")
         .eq("project_id", projectId)
         .order("created_at", { ascending: false });
 
       if (error) throw error;
 
-      // Fetch profiles separately
-      if (data && data.length > 0) {
-        const userIds = [...new Set(data.map(n => n.user_id))];
-        const { data: profilesData } = await supabase
-          .from("profiles")
-          .select("id, full_name, email")
-          .in("id", userIds);
-
-        const profilesMap = new Map(profilesData?.map(p => [p.id, p]));
-        const notesWithProfiles = data.map(note => ({
-          ...note,
-          profiles: profilesMap.get(note.user_id)
-        }));
-        setNotes(notesWithProfiles);
-      } else {
-        setNotes([]);
-      }
+      setNotes((data as Note[]) || []);
     } catch (error: unknown) {
       toast({
         variant: "destructive",
