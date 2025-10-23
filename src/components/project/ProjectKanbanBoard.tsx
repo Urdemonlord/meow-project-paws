@@ -39,17 +39,17 @@ const COLUMN_META: Record<
   todo: {
     title: "To Do",
     description: "Tasks waiting to be picked up",
-    accent: "border-l-blue-500",
+    accent: "border-l-[hsl(var(--primary)/0.85)]",
   },
   in_progress: {
     title: "In Progress",
     description: "Currently being worked on",
-    accent: "border-l-amber-500",
+    accent: "border-l-[hsl(var(--secondary)/0.85)]",
   },
   done: {
     title: "Done",
     description: "Completed tasks",
-    accent: "border-l-emerald-500",
+    accent: "border-l-[hsl(var(--accent)/0.85)]",
   },
 };
 
