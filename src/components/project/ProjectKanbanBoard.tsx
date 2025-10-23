@@ -27,16 +27,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
-import {
-  ChevronDown,
-  ChevronUp,
-  Columns,
-  Filter,
-  LayoutGrid,
-  MoreHorizontal,
-  Plus,
-  Trash2,
-} from "lucide-react";
+import { ChevronDown, ChevronUp, MoreHorizontal, Plus, Trash2 } from "lucide-react";
 import { cn, getErrorMessage } from "@/lib/utils";
 
 type TaskStatus = "todo" | "in_progress" | "done";
@@ -61,6 +52,15 @@ const COLUMN_META: Record<
     accent: "border-l-emerald-500",
   },
 };
+
+const PRIORITY_ORDER = ["high", "medium", "low"] as const;
+
+const toTitleCase = (value: string) =>
+  value
+    .split(/[_\s]/)
+    .filter(Boolean)
+    .map((segment) => segment.charAt(0).toUpperCase() + segment.slice(1))
+    .join(" ");
 
 export interface ProjectTask {
   id: string;
@@ -297,14 +297,108 @@ export const ProjectKanbanBoard = ({
     in_progress: false,
     done: false,
   });
+  const [priorityFilter, setPriorityFilter] = useState<string>("all");
+  const [assigneeFilter, setAssigneeFilter] = useState<string>("all");
+  const [groupingMode, setGroupingMode] = useState<string>("all");
+
+  const priorityOptions = useMemo(() => {
+    const unique = new Set<string>();
+    tasks.forEach((task) => {
+      if (task.priority) {
+        unique.add(task.priority);
+      }
+    });
+
+    const values = Array.from(unique);
+    const knownOrder = Array.from(PRIORITY_ORDER);
+
+    values.sort((a, b) => {
+      const indexA = knownOrder.indexOf(a);
+      const indexB = knownOrder.indexOf(b);
+
+      if (indexA === -1 && indexB === -1) {
+        return a.localeCompare(b);
+      }
+
+      if (indexA === -1) return 1;
+      if (indexB === -1) return -1;
+
+      return indexA - indexB;
+    });
+
+    if (priorityFilter !== "all" && !values.includes(priorityFilter)) {
+      values.push(priorityFilter);
+    }
+
+    return values;
+  }, [tasks, priorityFilter]);
+
+  const assigneeOptions = useMemo(() => {
+    const labels = new Map<string, string>();
+
+    tasks.forEach((task) => {
+      if (task.assigned_to) {
+        const label =
+          task.profiles?.full_name || task.profiles?.username || "Unknown member";
+        if (!labels.has(task.assigned_to)) {
+          labels.set(task.assigned_to, label);
+        }
+      }
+    });
+
+    const options = Array.from(labels.entries()).map(([value, label]) => ({
+      value,
+      label,
+    }));
+
+    options.sort((a, b) => a.label.localeCompare(b.label));
+
+    if (tasks.some((task) => !task.assigned_to) || assigneeFilter === "unassigned") {
+      options.unshift({ value: "unassigned", label: "Unassigned" });
+    }
+
+    return options;
+  }, [tasks, assigneeFilter]);
+
+  const assigneeLabelMap = useMemo(() => {
+    const map: Record<string, string> = {
+      all: "All assignees",
+      unassigned: "Unassigned",
+    };
+
+    assigneeOptions.forEach((option) => {
+      map[option.value] = option.label;
+    });
+
+    return map;
+  }, [assigneeOptions]);
+
+  const filteredTasks = useMemo(() => {
+    return tasks.filter((task) => {
+      const matchesPriority =
+        priorityFilter === "all" || task.priority === priorityFilter;
+      const matchesAssignee =
+        assigneeFilter === "all"
+          ? true
+          : assigneeFilter === "unassigned"
+          ? !task.assigned_to
+          : task.assigned_to === assigneeFilter;
+
+      return matchesPriority && matchesAssignee;
+    });
+  }, [tasks, priorityFilter, assigneeFilter]);
 
   useEffect(() => {
+    if (groupingMode !== "all") {
+      return;
+    }
+
     setColumnState({
-      todo: tasks.filter((task) => task.status === "todo"),
-      in_progress: tasks.filter((task) => task.status === "in_progress"),
-      done: tasks.filter((task) => task.status === "done"),
+      todo: filteredTasks.filter((task) => task.status === "todo"),
+      in_progress: filteredTasks.filter((task) => task.status === "in_progress"),
+      done: filteredTasks.filter((task) => task.status === "done"),
     });
-  }, [tasks]);
+  }, [filteredTasks, groupingMode]);
 
   const resetNewTaskForm = (status: TaskStatus) => {
     setNewTaskTitle((prev) => ({ ...prev, [status]: "" }));
@@ -657,19 +751,88 @@ export const ProjectKanbanBoard = ({
             Drag cards between columns, add new work items instantly, and keep priorities aligned.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" className="gap-2">
-            <Filter className="h-4 w-4" />
-            Filter
-          </Button>
-          <Button variant="outline" size="sm" className="gap-2">
-            <Columns className="h-4 w-4" />
-            Group by
-          </Button>
-          <Button variant="secondary" size="sm" className="gap-2">
-            <LayoutGrid className="h-4 w-4" />
-            Board settings
-          </Button>
+        <div className="flex w-full flex-col gap-3 sm:w-auto sm:items-end">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2">
+              <Label
+                htmlFor="priority-filter"
+                className="text-xs font-medium text-muted-foreground"
+              >
+                Priority
+              </Label>
+              <Select value={priorityFilter} onValueChange={setPriorityFilter}>
+                <SelectTrigger id="priority-filter" className="w-[160px]">
+                  <SelectValue placeholder="All priorities" />
+                </SelectTrigger>
+                <SelectContent align="end">
+                  <SelectItem value="all">All priorities</SelectItem>
+                  {priorityOptions.map((priority) => (
+                    <SelectItem key={priority} value={priority}>
+                      {toTitleCase(priority)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Label
+                htmlFor="assignee-filter"
+                className="text-xs font-medium text-muted-foreground"
+              >
+                Assignee
+              </Label>
+              <Select value={assigneeFilter} onValueChange={setAssigneeFilter}>
+                <SelectTrigger id="assignee-filter" className="w-[180px]">
+                  <SelectValue placeholder="All assignees" />
+                </SelectTrigger>
+                <SelectContent align="end">
+                  <SelectItem value="all">All assignees</SelectItem>
+                  {assigneeOptions.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Label
+                htmlFor="grouping-mode"
+                className="text-xs font-medium text-muted-foreground"
+              >
+                Group by
+              </Label>
+              <Select value={groupingMode} onValueChange={setGroupingMode}>
+                <SelectTrigger id="grouping-mode" className="w-[160px]">
+                  <SelectValue placeholder="Status" />
+                </SelectTrigger>
+                <SelectContent align="end">
+                  <SelectItem value="all">Status</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <span className="font-semibold uppercase tracking-wide">Active filters</span>
+            {priorityFilter !== "all" && (
+              <Badge variant="outline" className="border-primary/40 text-primary">
+                Priority: {toTitleCase(priorityFilter)}
+              </Badge>
+            )}
+            {assigneeFilter !== "all" && (
+              <Badge variant="outline" className="border-primary/40 text-primary">
+                Assignee: {assigneeLabelMap[assigneeFilter] || "Unknown"}
+              </Badge>
+            )}
+            {priorityFilter === "all" && assigneeFilter === "all" && (
+              <Badge variant="secondary" className="bg-muted text-muted-foreground">
+                None
+              </Badge>
+            )}
+          </div>
         </div>
       </div>
       <div className="h-full overflow-x-auto px-4 pb-6 pt-6">
