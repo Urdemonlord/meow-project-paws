@@ -87,12 +87,12 @@ const ProjectDetail = () => {
             </div>
             <Skeleton className="h-6 w-20" />
           </div>
-          <div className="grid gap-4 md:gap-6 lg:grid-cols-[minmax(320px,360px)_minmax(0,1fr)]">
+          <div className="space-y-4 md:space-y-6">
             <Card className="glass h-full">
               <CardHeader className="pb-3 md:pb-6">
                 <Skeleton className="h-6 w-40" />
               </CardHeader>
-              <CardContent className="space-y-3 md:space-y-4">
+              <CardContent className="grid gap-3 md:gap-4 md:grid-cols-2">
                 {Array.from({ length: 4 }).map((_, index) => (
                   <Skeleton key={`project-info-skeleton-${index}`} className="h-4 w-full" />
                 ))}
@@ -132,35 +132,35 @@ const ProjectDetail = () => {
           </Badge>
         </div>
 
-        <div className="grid gap-4 md:gap-6 lg:grid-cols-[minmax(320px,360px)_minmax(0,1fr)]">
+        <div className="space-y-4 md:space-y-6">
           <Card className="glass h-full">
             <CardHeader className="pb-3 md:pb-6">
               <CardTitle className="text-base md:text-lg">Project Information</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-3 md:space-y-4 text-sm md:text-base">
+            <CardContent className="grid gap-3 md:gap-4 text-sm md:text-base md:grid-cols-2">
               {project.description && (
-                <div>
-                  <p className="text-xs md:text-sm text-muted-foreground mb-1">Description</p>
-                  <p className="text-sm md:text-base">{project.description}</p>
+                <div className="space-y-1 md:col-span-2">
+                  <p className="text-xs md:text-sm text-muted-foreground">Description</p>
+                  <p className="text-sm md:text-base leading-relaxed">{project.description}</p>
                 </div>
               )}
               {project.client_name && (
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <User className="h-3 w-3 md:h-4 md:w-4 text-muted-foreground flex-shrink-0" />
                   <span className="text-xs md:text-sm text-muted-foreground">Client:</span>
                   <span className="text-sm md:text-base truncate">{project.client_name}</span>
                 </div>
               )}
               {project.deadline && (
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Calendar className="h-3 w-3 md:h-4 md:w-4 text-muted-foreground flex-shrink-0" />
                   <span className="text-xs md:text-sm text-muted-foreground">Deadline:</span>
                   <span className="text-sm md:text-base">{new Date(project.deadline).toLocaleDateString()}</span>
                 </div>
               )}
-              <div className="text-sm md:text-base">
-                <span className="text-xs md:text-sm text-muted-foreground">Created:</span>{" "}
-                {new Date(project.created_at).toLocaleDateString()}
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs md:text-sm text-muted-foreground">Created:</span>
+                <span className="text-sm md:text-base">{new Date(project.created_at).toLocaleDateString()}</span>
               </div>
             </CardContent>
           </Card>
