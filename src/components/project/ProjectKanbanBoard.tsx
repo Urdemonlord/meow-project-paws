@@ -217,8 +217,8 @@ const KanbanColumn = ({
   return (
     <Card
       className={cn(
-        "glass relative flex h-full w-72 min-w-[18rem] flex-shrink-0 flex-col border border-border/40 border-l-4",
-        "bg-white/80 shadow-sm transition-all hover:border-border/60 dark:bg-slate-950/60",
+        "glass relative flex h-full w-72 min-w-[18rem] flex-shrink-0 flex-col border border-border/50 border-l-4 bg-card",
+        "shadow-sm transition-all hover:border-border/70 hover:shadow-md",
         accent,
         isOver && "ring-2 ring-primary/60"
       )}
@@ -645,11 +645,11 @@ export const ProjectKanbanBoard = ({
   const columns = useMemo(() => Object.keys(COLUMN_META) as TaskStatus[], []);
 
   return (
-    <div className="glass relative h-full w-full overflow-hidden rounded-3xl border border-border/60 bg-gradient-to-br from-sky-50/80 via-white to-purple-50/60 dark:from-slate-950 dark:via-slate-950 dark:to-slate-900">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border/50 bg-white/60 px-6 py-4 backdrop-blur dark:bg-slate-950/70">
+    <div className="glass relative flex h-full w-full flex-col overflow-hidden rounded-3xl border border-border/70 bg-card/80 shadow-[0_24px_60px_-35px_rgba(15,23,42,0.45)] dark:shadow-[0_24px_60px_-35px_rgba(15,23,42,0.7)]">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border/60 bg-card/90 px-6 py-4 backdrop-blur">
         <div className="flex flex-col gap-2">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-primary/80">
-            <span className="rounded-md bg-primary/10 px-2 py-1">Board View</span>
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            <span className="rounded-md bg-primary/10 px-2 py-1 text-foreground">Board View</span>
             <span className="text-muted-foreground">Inspired by Trello</span>
           </div>
           <h2 className="text-xl font-semibold text-foreground">Kanban Board</h2>
