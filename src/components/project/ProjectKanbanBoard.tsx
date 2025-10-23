@@ -134,7 +134,7 @@ const SortableTaskCard = ({
       ref={setNodeRef}
       style={style}
       className={cn(
-        "rounded-xl border border-border/40 bg-white/90 p-3 shadow-sm transition-all dark:bg-slate-950/80",
+        "rounded-xl border border-border/50 bg-card/80 p-3 shadow-sm transition-all",
         "hover:-translate-y-0.5 hover:border-border/70 hover:shadow-md cursor-grab active:cursor-grabbing",
         isDragging && "ring-2 ring-primary/60 border-primary/60 shadow-lg"
       )}
@@ -165,17 +165,17 @@ const SortableTaskCard = ({
       <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
         <Badge
           variant={getPriorityBadgeVariant(task.priority)}
-          className="rounded-full bg-opacity-90 px-2 py-0.5 uppercase tracking-wide"
+          className="rounded-full bg-muted px-2 py-0.5 uppercase tracking-wide text-foreground"
         >
           {task.priority}
         </Badge>
         {task.deadline && (
-          <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+          <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-foreground">
             Due {new Date(task.deadline).toLocaleDateString()}
           </span>
         )}
         {task.profiles && (
-          <span className="flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+          <span className="flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-foreground">
             <Avatar className="h-4 w-4">
               <AvatarImage src={task.profiles.avatar_url || undefined} />
               <AvatarFallback>
