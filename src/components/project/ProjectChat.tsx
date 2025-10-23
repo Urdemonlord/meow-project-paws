@@ -12,7 +12,7 @@ import { getErrorMessage } from "@/lib/utils";
 
 interface MessageProfile {
   full_name: string | null;
-  email: string;
+  email: string | null;
   avatar_url: string | null;
 }
 
@@ -21,7 +21,7 @@ interface Message {
   content: string;
   created_at: string;
   user_id: string;
-  profiles?: MessageProfile;
+  profiles?: MessageProfile | null;
 }
 
 interface ProjectChatProps {
@@ -51,45 +51,13 @@ const ProjectChat = ({ projectId }: ProjectChatProps) => {
     try {
       const { data, error } = await supabase
         .from("project_messages")
-        .select("*")
+        .select("*, profiles(full_name,email,avatar_url)")
         .eq("project_id", projectId)
         .order("created_at", { ascending: true });
 
       if (error) throw error;
 
-      // Fetch profiles separately
-      if (data && data.length > 0) {
-        const userIds = [...new Set(data.map((m) => m.user_id))];
-        const { data: profilesData } = await supabase
-          .from("profiles")
-          .select("id, full_name, email, avatar_url")
-          .in("id", userIds);
-
-        const profilesMap = new Map<string, MessageProfile>(
-          (profilesData || []).map((p) => [
-            p.id,
-            {
-              full_name: p.full_name,
-              email: p.email,
-              avatar_url: p.avatar_url,
-            },
-          ])
-        );
-
-        const fallbackProfile: MessageProfile = {
-          full_name: null,
-          email: "Unknown",
-          avatar_url: null,
-        };
-
-        const messagesWithProfiles = data.map((msg) => ({
-          ...msg,
-          profiles: profilesMap.get(msg.user_id) || fallbackProfile,
-        }));
-        setMessages(messagesWithProfiles);
-      } else {
-        setMessages([]);
-      }
+      setMessages((data as Message[]) || []);
 
       setTimeout(scrollToBottom, 100);
     } catch (error: unknown) {
@@ -118,32 +86,25 @@ const ProjectChat = ({ projectId }: ProjectChatProps) => {
           filter: `project_id=eq.${projectId}`,
         },
         async (payload) => {
-          const newMessage = payload.new as Message;
-          const { data: profileData } = await supabase
-            .from("profiles")
-            .select("full_name, email, avatar_url")
-            .eq("id", newMessage.user_id)
-            .maybeSingle();
+          const newMessagePayload = payload.new as Message;
 
-          const fallbackProfile: MessageProfile = {
-            full_name: null,
-            email: "Unknown",
-            avatar_url: null,
-          };
+          if (newMessagePayload.profiles) {
+            setMessages((prev) => [...prev, newMessagePayload]);
+            scrollToBottom();
+            return;
+          }
 
-          setMessages((prev) => [
-            ...prev,
-            {
-              ...newMessage,
-              profiles: profileData
-                ? {
-                    full_name: profileData.full_name,
-                    email: profileData.email,
-                    avatar_url: profileData.avatar_url,
-                  }
-                : fallbackProfile,
-            },
-          ]);
+          const { data: messageWithProfile, error: messageError } = await supabase
+            .from("project_messages")
+            .select("*, profiles(full_name,email,avatar_url)")
+            .eq("id", newMessagePayload.id)
+            .single();
+
+          if (!messageError && messageWithProfile) {
+            setMessages((prev) => [...prev, messageWithProfile as Message]);
+          } else {
+            setMessages((prev) => [...prev, { ...newMessagePayload, profiles: null }]);
+          }
           scrollToBottom();
         }
       )
