@@ -73,6 +73,8 @@ const ProjectDetail = () => {
     [project?.status]
   );
 
+  const showAssignmentButton = !isTasksLoading && taskList.length > 0;
+
   if (isProjectLoading) {
     return (
       <DashboardLayout>
@@ -85,8 +87,8 @@ const ProjectDetail = () => {
             </div>
             <Skeleton className="h-6 w-20" />
           </div>
-          <div className="grid gap-4 md:gap-6 md:grid-cols-2">
-            <Card className="glass">
+          <div className="grid gap-4 md:gap-6 lg:grid-cols-[minmax(320px,360px)_minmax(0,1fr)]">
+            <Card className="glass h-full">
               <CardHeader className="pb-3 md:pb-6">
                 <Skeleton className="h-6 w-40" />
               </CardHeader>
@@ -96,7 +98,14 @@ const ProjectDetail = () => {
                 ))}
               </CardContent>
             </Card>
-            <Skeleton className="h-72 w-full rounded-xl" />
+            <Card className="glass h-full flex flex-col">
+              <CardHeader className="flex items-center justify-end pb-3 md:pb-6">
+                <Skeleton className="h-8 w-28" />
+              </CardHeader>
+              <CardContent className="flex flex-1 flex-col p-6 pt-0">
+                <Skeleton className="h-full min-h-[24rem] w-full rounded-xl" />
+              </CardContent>
+            </Card>
           </div>
         </div>
       </DashboardLayout>
@@ -123,8 +132,8 @@ const ProjectDetail = () => {
           </Badge>
         </div>
 
-        <div className="grid gap-4 md:gap-6 md:grid-cols-2">
-          <Card className="glass">
+        <div className="grid gap-4 md:gap-6 lg:grid-cols-[minmax(320px,360px)_minmax(0,1fr)]">
+          <Card className="glass h-full">
             <CardHeader className="pb-3 md:pb-6">
               <CardTitle className="text-base md:text-lg">Project Information</CardTitle>
             </CardHeader>
@@ -156,13 +165,13 @@ const ProjectDetail = () => {
             </CardContent>
           </Card>
 
-          <div className="space-y-3 md:space-y-4">
-            {!isTasksLoading && taskList.length > 0 && (
-              <div className="flex justify-end">
+          <Card className="glass h-full flex flex-col">
+            {showAssignmentButton && (
+              <CardHeader className="flex items-center justify-end pb-3 md:pb-6">
                 <Button
                   variant="outline"
                   size="sm"
-                  className="text-xs md:text-sm h-8 md:h-9"
+                  className="h-8 md:h-9 text-xs md:text-sm"
                   onClick={() =>
                     document.getElementById("task-assignments")?.scrollIntoView({
                       behavior: "smooth",
@@ -173,18 +182,22 @@ const ProjectDetail = () => {
                   <span className="hidden sm:inline">Kelola Penugasan</span>
                   <span className="sm:hidden">Assign</span>
                 </Button>
-              </div>
+              </CardHeader>
             )}
-            {isTasksLoading ? (
-              <Skeleton className="h-72 w-full rounded-xl" />
-            ) : (
-              <ProjectKanbanBoard
-                projectId={id!}
-                tasks={taskList}
-                onTasksChange={handleTasksInvalidate}
-              />
-            )}
-          </div>
+            <CardContent className={`flex flex-1 flex-col p-6 ${showAssignmentButton ? "pt-0" : ""}`}>
+              {isTasksLoading ? (
+                <Skeleton className="h-full min-h-[24rem] w-full rounded-xl" />
+              ) : (
+                <div className="flex-1 min-h-[24rem]">
+                  <ProjectKanbanBoard
+                    projectId={id!}
+                    tasks={taskList}
+                    onTasksChange={handleTasksInvalidate}
+                  />
+                </div>
+              )}
+            </CardContent>
+          </Card>
         </div>
 
         <div className="grid gap-4 md:gap-6 lg:grid-cols-2 mt-4 md:mt-6">
