@@ -17,6 +17,7 @@ import ProjectKanbanBoard from "@/components/project/ProjectKanbanBoard";
 import { useProjectDetail } from "@/hooks/useProjectDetail";
 import { useProjectTasks } from "@/hooks/useProjectTasks";
 import type { ProjectTask } from "@/hooks/useProjectTasks";
+import { useProjectMembers } from "@/hooks/useProjectMembers";
 import { useCurrentUserId } from "@/hooks/useCurrentUserId";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useQueryClient } from "@tanstack/react-query";
@@ -43,6 +44,8 @@ const ProjectDetail = () => {
     enabled: Boolean(id),
   });
 
+  const { data: members } = useProjectMembers(id ?? null);
+
   const { data: currentUserId } = useCurrentUserId();
 
   useEffect(() => {
@@ -57,6 +60,7 @@ const ProjectDetail = () => {
   }, [projectError, toast, navigate]);
 
   const taskList: ProjectTask[] = tasks ?? [];
+  const memberList = members ?? [];
 
   const handleTimelineUpdate = () => {
     void queryClient.invalidateQueries({ queryKey: ["projects"] });
@@ -192,6 +196,7 @@ const ProjectDetail = () => {
                   <ProjectKanbanBoard
                     projectId={id!}
                     tasks={taskList}
+                    members={memberList}
                     onTasksChange={handleTasksInvalidate}
                   />
                 </div>
