@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
+import type { ProjectMember } from "@/hooks/useProjectMembers";
 import { ChevronDown, ChevronUp, MoreHorizontal, Plus, Trash2 } from "lucide-react";
 import { cn, getErrorMessage } from "@/lib/utils";
 
@@ -81,6 +82,7 @@ export interface ProjectTask {
 interface ProjectKanbanBoardProps {
   projectId: string;
   tasks: ProjectTask[];
+  members: ProjectMember[];
   onTasksChange: () => Promise<void> | void;
 }
 
@@ -258,6 +260,7 @@ const KanbanColumn = ({
 export const ProjectKanbanBoard = ({
   projectId,
   tasks,
+  members,
   onTasksChange,
 }: ProjectKanbanBoardProps) => {
   const { toast } = useToast();
@@ -336,29 +339,41 @@ export const ProjectKanbanBoard = ({
   const assigneeOptions = useMemo(() => {
     const labels = new Map<string, string>();
 
+    members.forEach((member) => {
+      const label =
+        member.profiles?.full_name || member.profiles?.username || "Unknown member";
+      labels.set(member.user_id, label);
+    });
+
     tasks.forEach((task) => {
-      if (task.assigned_to) {
+      if (!task.assigned_to) {
+        return;
+      }
+
+      if (!labels.has(task.assigned_to)) {
         const label =
           task.profiles?.full_name || task.profiles?.username || "Unknown member";
-        if (!labels.has(task.assigned_to)) {
-          labels.set(task.assigned_to, label);
-        }
+        labels.set(task.assigned_to, label);
       }
     });
 
-    const options = Array.from(labels.entries()).map(([value, label]) => ({
+    if (
+      assigneeFilter !== "all" &&
+      assigneeFilter !== "unassigned" &&
+      !labels.has(assigneeFilter)
+    ) {
+      labels.set(assigneeFilter, "Unknown member");
+    }
+
+    const memberOptions = Array.from(labels.entries()).map(([value, label]) => ({
       value,
       label,
     }));
 
-    options.sort((a, b) => a.label.localeCompare(b.label));
+    memberOptions.sort((a, b) => a.label.localeCompare(b.label));
 
-    if (tasks.some((task) => !task.assigned_to) || assigneeFilter === "unassigned") {
-      options.unshift({ value: "unassigned", label: "Unassigned" });
-    }
-
-    return options;
-  }, [tasks, assigneeFilter]);
+    return [{ value: "unassigned", label: "Unassigned" }, ...memberOptions];
+  }, [members, tasks, assigneeFilter]);
 
   const assigneeLabelMap = useMemo(() => {
     const map: Record<string, string> = {
