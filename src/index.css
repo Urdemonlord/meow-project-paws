@@ -8,56 +8,56 @@ All colors MUST be HSL.
 
 @layer base {
   :root {
-    /* Dark theme base - Meow Labs style */
-    --background: 240 10% 3.9%;
-    --foreground: 0 0% 98%;
+    /* Lightened Meow Labs palette for better contrast */
+    --background: 213 33% 96%;
+    --foreground: 222 47% 11%;
 
-    /* Cards with glassmorphism */
-    --card: 240 6% 10%;
-    --card-foreground: 0 0% 98%;
+    /* Cards with subtle elevation */
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
 
-    --popover: 240 6% 10%;
-    --popover-foreground: 0 0% 98%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 47% 11%;
 
     /* Neon Green primary */
-    --primary: 151 100% 50%;
-    --primary-foreground: 240 10% 3.9%;
+    --primary: 151 100% 37%;
+    --primary-foreground: 144 70% 96%;
 
     /* Electric Purple secondary */
-    --secondary: 276 61% 59%;
-    --secondary-foreground: 0 0% 98%;
+    --secondary: 276 67% 60%;
+    --secondary-foreground: 284 86% 97%;
 
-    --muted: 240 6% 15%;
-    --muted-foreground: 240 5% 64.9%;
+    --muted: 213 33% 92%;
+    --muted-foreground: 215 16% 37%;
 
-    /* Purple accent */
-    --accent: 276 61% 59%;
-    --accent-foreground: 0 0% 98%;
+    /* Accent echoes primary for consistency */
+    --accent: 151 100% 37%;
+    --accent-foreground: 144 70% 96%;
 
-    --destructive: 0 84% 60%;
-    --destructive-foreground: 0 0% 98%;
+    --destructive: 0 78% 49%;
+    --destructive-foreground: 0 0% 100%;
 
-    --border: 240 6% 20%;
-    --input: 240 6% 15%;
-    --ring: 151 100% 50%;
+    --border: 213 27% 84%;
+    --input: 213 27% 84%;
+    --ring: 151 100% 37%;
 
     --radius: 0.75rem;
 
     /* Sidebar styling */
-    --sidebar-background: 240 8% 6%;
-    --sidebar-foreground: 0 0% 98%;
-    --sidebar-primary: 151 100% 50%;
-    --sidebar-primary-foreground: 240 10% 3.9%;
-    --sidebar-accent: 240 6% 12%;
-    --sidebar-accent-foreground: 0 0% 98%;
-    --sidebar-border: 240 6% 15%;
-    --sidebar-ring: 151 100% 50%;
+    --sidebar-background: 0 0% 100%;
+    --sidebar-foreground: 222 47% 11%;
+    --sidebar-primary: 151 100% 37%;
+    --sidebar-primary-foreground: 144 70% 96%;
+    --sidebar-accent: 213 33% 92%;
+    --sidebar-accent-foreground: 222 47% 11%;
+    --sidebar-border: 213 27% 84%;
+    --sidebar-ring: 151 100% 37%;
 
     /* Custom design tokens */
-    --gradient-primary: linear-gradient(135deg, hsl(151 100% 50% / 0.2), hsl(276 61% 59% / 0.2));
-    --gradient-glow: linear-gradient(135deg, hsl(151 100% 50%), hsl(276 61% 59%));
-    --shadow-glow: 0 0 40px hsl(151 100% 50% / 0.3);
-    --shadow-card: 0 4px 20px hsl(240 10% 3.9% / 0.5);
+    --gradient-primary: linear-gradient(135deg, hsl(151 100% 37% / 0.18), hsl(276 67% 60% / 0.18));
+    --gradient-glow: linear-gradient(135deg, hsl(151 100% 37%), hsl(276 67% 60%));
+    --shadow-glow: 0 0 40px hsl(151 100% 37% / 0.22);
+    --shadow-card: 0 20px 45px hsl(215 25% 65% / 0.35);
     --transition-smooth: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
   }
 }
@@ -70,13 +70,18 @@ All colors MUST be HSL.
   body {
     @apply bg-background text-foreground antialiased;
     font-feature-settings: "rlig" 1, "calt" 1;
+    background-image:
+      radial-gradient(circle at 0% 0%, hsl(var(--primary) / 0.2), transparent 55%),
+      radial-gradient(circle at 100% 100%, hsl(var(--secondary) / 0.18), transparent 55%),
+      linear-gradient(180deg, hsl(var(--background)), hsl(var(--background)));
   }
 
   /* Glassmorphism effect */
   .glass {
-    background: hsl(var(--card) / 0.7);
-    backdrop-filter: blur(12px);
-    border: 1px solid hsl(var(--border) / 0.5);
+    background: hsl(var(--card) / 0.85);
+    backdrop-filter: blur(18px);
+    border: 1px solid hsl(var(--border));
+    box-shadow: var(--shadow-card);
   }
 
   /* Glow effects */
