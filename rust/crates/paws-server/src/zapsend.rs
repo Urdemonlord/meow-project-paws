@@ -578,21 +578,44 @@ impl ZapsendClient {
         }
         cmd.stdout(std::process::Stdio::piped());
         cmd.stderr(std::process::Stdio::piped());
-        let output =
-            tokio::time::timeout(std::time::Duration::from_secs(timeout_secs), cmd.output())
+        // Spawn first and keep the handle: `cmd.output()` hides the
+        // child, and dropping it on timeout does NOT kill the
+        // process in tokio, it keeps running orphaned. On timeout
+        // kill the child explicitly, then reap it.
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| ZapsendError::Transient(format!("zapsend tidak bisa dijalankan: {e}")))?;
+        let status =
+            match tokio::time::timeout(std::time::Duration::from_secs(timeout_secs), child.wait())
                 .await
-                .map_err(|_| {
-                    ZapsendError::Transient(format!(
-                        "zapsend tidak menjawab dalam {timeout_secs} detik: {:?}",
-                        args
-                    ))
-                })?
-                .map_err(|e| {
-                    ZapsendError::Transient(format!("zapsend tidak bisa dijalankan: {e}"))
-                })?;
-        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-        Ok((stdout, stderr, output.status.success()))
+            {
+                Ok(Ok(status)) => status,
+                Ok(Err(e)) => {
+                    return Err(ZapsendError::Transient(format!(
+                        "zapsend tidak bisa dijalankan: {e}"
+                    )));
+                }
+                Err(_) => {
+                    let _ = child.kill().await;
+                    let _ = child.wait().await;
+                    return Err(ZapsendError::Transient(format!(
+                        "zapsend tidak menjawab dalam {timeout_secs} detik: {args:?}"
+                    )));
+                }
+            };
+        let mut stdout_bytes = Vec::new();
+        if let Some(mut pipe) = child.stdout.take() {
+            use tokio::io::AsyncReadExt;
+            let _ = pipe.read_to_end(&mut stdout_bytes).await;
+        }
+        let mut stderr_bytes = Vec::new();
+        if let Some(mut pipe) = child.stderr.take() {
+            use tokio::io::AsyncReadExt;
+            let _ = pipe.read_to_end(&mut stderr_bytes).await;
+        }
+        let stdout = String::from_utf8_lossy(&stdout_bytes).into_owned();
+        let stderr = String::from_utf8_lossy(&stderr_bytes).into_owned();
+        Ok((stdout, stderr, status.success()))
     }
 
     /// The binary version, probed once via `zapsend --version`
@@ -615,14 +638,27 @@ impl ZapsendClient {
         cmd.arg("--version");
         cmd.stdout(std::process::Stdio::piped());
         cmd.stderr(std::process::Stdio::piped());
-        let output = tokio::time::timeout(std::time::Duration::from_secs(10), cmd.output()).await;
-        let Ok(Ok(output)) = output else {
-            return None;
-        };
-        if !output.status.success() {
+        // Same as run_cli: keep the handle so a timeout kills the
+        // child instead of orphaning it.
+        let mut child = cmd.spawn().ok()?;
+        let status =
+            match tokio::time::timeout(std::time::Duration::from_secs(10), child.wait()).await {
+                Ok(Ok(status)) => status,
+                _ => {
+                    let _ = child.kill().await;
+                    let _ = child.wait().await;
+                    return None;
+                }
+            };
+        if !status.success() {
             return None;
         }
-        parse_version_output(&String::from_utf8_lossy(&output.stdout))
+        let mut stdout_bytes = Vec::new();
+        if let Some(mut pipe) = child.stdout.take() {
+            use tokio::io::AsyncReadExt;
+            let _ = pipe.read_to_end(&mut stdout_bytes).await;
+        }
+        parse_version_output(&String::from_utf8_lossy(&stdout_bytes))
     }
 
     /// `true` when the binary answered `--version` (cached after

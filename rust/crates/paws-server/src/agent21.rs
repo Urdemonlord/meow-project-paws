@@ -91,9 +91,13 @@ pub async fn probe_connection(conn: &AgentConnection) -> ProbeResult {
     cmd.stdin(std::process::Stdio::null());
     cmd.stdout(std::process::Stdio::piped());
     cmd.stderr(std::process::Stdio::null());
-    let output = match tokio::time::timeout(PROBE_TIMEOUT, cmd.output()).await {
-        Ok(Ok(output)) => output,
-        Ok(Err(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+    // Spawn first and keep the handle: `cmd.output()` hides the
+    // child, and dropping it on timeout does NOT kill the process
+    // in tokio, it keeps running orphaned. On timeout kill the
+    // child explicitly, then reap it.
+    let mut child = match cmd.spawn() {
+        Ok(child) => child,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return ProbeResult {
                 installed: false,
                 version: None,
@@ -101,6 +105,17 @@ pub async fn probe_connection(conn: &AgentConnection) -> ProbeResult {
                 hint: Some(format!("Perintah {cli} tidak ditemukan di PATH.")),
             };
         }
+        Err(e) => {
+            return ProbeResult {
+                installed: false,
+                version: None,
+                status: AgentConnectionStatus::Unknown,
+                hint: Some(format!("Gagal menjalankan {cli}: {e}")),
+            };
+        }
+    };
+    let status = match tokio::time::timeout(PROBE_TIMEOUT, child.wait()).await {
+        Ok(Ok(status)) => status,
         Ok(Err(e)) => {
             return ProbeResult {
                 installed: false,
@@ -110,6 +125,8 @@ pub async fn probe_connection(conn: &AgentConnection) -> ProbeResult {
             };
         }
         Err(_) => {
+            let _ = child.kill().await;
+            let _ = child.wait().await;
             return ProbeResult {
                 installed: false,
                 version: None,
@@ -121,18 +138,24 @@ pub async fn probe_connection(conn: &AgentConnection) -> ProbeResult {
             };
         }
     };
-    if !output.status.success() {
+    let mut stdout_bytes = Vec::new();
+    if let Some(mut pipe) = child.stdout.take() {
+        use tokio::io::AsyncReadExt;
+        let _ = pipe.read_to_end(&mut stdout_bytes).await;
+    }
+    let stdout = String::from_utf8_lossy(&stdout_bytes);
+    if !status.success() {
         return ProbeResult {
             installed: true,
             version: None,
             status: AgentConnectionStatus::Unknown,
             hint: Some(format!(
                 "{cli} --version keluar dengan kode {}.",
-                output.status.code().unwrap_or(-1)
+                status.code().unwrap_or(-1)
             )),
         };
     }
-    let version = short(&String::from_utf8_lossy(&output.stdout));
+    let version = short(&stdout);
     ProbeResult {
         installed: true,
         version: if version.is_empty() {

@@ -45,7 +45,14 @@ pub struct CmdOutput {
 fn truncate(s: String) -> String {
     const LIMIT: usize = 4096;
     if s.len() > LIMIT {
-        format!("{}…[terpotong]", &s[..LIMIT])
+        // Cut at a char boundary, not a byte offset: slicing
+        // `&s[..LIMIT]` panics when byte 4096 lands inside a
+        // multibyte char.
+        let mut end = LIMIT;
+        while !s.is_char_boundary(end) {
+            end -= 1;
+        }
+        format!("{}…[terpotong]", &s[..end])
     } else {
         s
     }

@@ -68,6 +68,20 @@ fn hmac_hex(secret: &[u8], token: &str) -> String {
     hex::encode(mac.finalize().into_bytes())
 }
 
+/// Constant-time string equality: the comparison time does not
+/// depend on where the first difference is, so a timing probe
+/// cannot learn the HMAC one byte at a time. Same shape as
+/// `valid_bearer_token` in a2a.rs.
+fn ct_eq(a: &str, b: &str) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    a.bytes()
+        .zip(b.bytes())
+        .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+        == 0
+}
+
 /// The cookie value for a raw token: `token.hmac`.
 pub fn cookie_value(secret: &[u8], token: &str) -> String {
     format!("{token}.{}", hmac_hex(secret, token))
@@ -78,7 +92,7 @@ pub fn cookie_value(secret: &[u8], token: &str) -> String {
 /// secret.
 pub fn verify_cookie(secret: &[u8], value: &str) -> Option<String> {
     let (token, mac) = value.rsplit_once('.')?;
-    if hmac_hex(secret, token) != mac {
+    if !ct_eq(&hmac_hex(secret, token), mac) {
         return None;
     }
     Some(token.to_string())

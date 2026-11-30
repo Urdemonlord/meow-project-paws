@@ -95,8 +95,9 @@ pub fn redact_secrets(text: &str) -> (String, bool) {
     // token characters that follows it. A short run (under 8
     // chars) is left alone: `sk-` with nothing after it is not
     // a credential.
-    const TOKEN_PREFIXES: [&str; 9] = [
-        "sb_live_", "sk_live_", "sk-", "ghp_", "gho_", "xoxb-", "xoxp-", "AKIA", "hf_",
+    const TOKEN_PREFIXES: [&str; 16] = [
+        "sb_live_", "sk_live_", "sk-", "ghp_", "gho_", "xoxb-", "xoxp-", "AKIA", "hf_", "glpat-",
+        "dop_v1_", "npm_", "pypi-", "AIza", "xoxa-", "xoxr-",
     ];
     for prefix in TOKEN_PREFIXES {
         let mut start = 0;
@@ -206,8 +207,13 @@ fn redact_private_ips(text: &str, redacted: &mut bool) -> String {
             out.push(bytes[i] as char);
             i += 1;
         } else {
-            out.push(bytes[i] as char);
-            i += 1;
+            // Copy one whole char, not one byte: pushing a raw
+            // byte as char corrupts multibyte UTF-8 (mojibake).
+            // `i` is always a char boundary here: the digit branch
+            // only advances over ASCII digits and dots.
+            let ch = text[i..].chars().next().unwrap_or('\u{FFFD}');
+            out.push(ch);
+            i += ch.len_utf8();
         }
     }
     out
