@@ -22,21 +22,28 @@ pub enum AuthState {
     LoggedIn,
 }
 
-/// One auth form: a labelled password input, an error line (local
-/// validation or the server's answer), and a submit button.
-/// `server_error` is owned by the page so the async submit can
-/// report back into the same line.
+/// One auth form: a labelled username input, a labelled password
+/// input, an error line (local validation or the server's answer),
+/// and a submit button. `server_error` is owned by the page so the
+/// async submit can report back into the same line. The username
+/// defaults to "Arya" because there is only one founder account.
 #[component]
 fn AuthForm(
     title: &'static str,
     subtitle: &'static str,
     button: &'static str,
     server_error: RwSignal<String>,
-    on_submit: Callback<String>,
+    on_submit: Callback<(String, String)>,
 ) -> impl IntoView {
+    let username = RwSignal::new("Arya".to_string());
     let password = RwSignal::new(String::new());
     let local_error = RwSignal::new(String::new());
     let submit = move || {
+        let name = username.get();
+        if name.trim().is_empty() {
+            local_error.set("Nama pengguna wajib diisi.".to_string());
+            return;
+        }
         let pw = password.get();
         if pw.len() < 8 {
             local_error.set("Kata sandi minimal 8 karakter.".to_string());
@@ -44,7 +51,7 @@ fn AuthForm(
         }
         local_error.set(String::new());
         server_error.set(String::new());
-        on_submit.run(pw);
+        on_submit.run((name, pw));
     };
     view! {
         <div class="auth-page">
@@ -58,6 +65,21 @@ fn AuthForm(
                 </div>
                 <h1 class="page-title">{title}</h1>
                 <p class="muted">{subtitle}</p>
+                <label class="auth-label">
+                    "Nama pengguna"
+                    <input
+                        class="auth-input"
+                        type="text"
+                        placeholder="Nama pengguna"
+                        prop:value=move || username.get()
+                        on:input=move |ev| username.set(event_target_value(&ev))
+                        on:keydown=move |ev| {
+                            if ev.key() == "Enter" {
+                                submit();
+                            }
+                        }
+                    />
+                </label>
                 <label class="auth-label">
                     "Kata sandi"
                     <input
@@ -94,9 +116,9 @@ fn AuthForm(
 #[component]
 pub fn SetupPage() -> impl IntoView {
     let server_error = RwSignal::new(String::new());
-    let on_submit = Callback::new(move |pw: String| {
+    let on_submit = Callback::new(move |(name, pw): (String, String)| {
         leptos::task::spawn_local(async move {
-            match post_setup(&pw).await {
+            match post_setup(&name, &pw).await {
                 Ok(()) => reload_page(),
                 Err(e) => server_error.set(e),
             }
@@ -117,9 +139,9 @@ pub fn SetupPage() -> impl IntoView {
 #[component]
 pub fn LoginPage() -> impl IntoView {
     let server_error = RwSignal::new(String::new());
-    let on_submit = Callback::new(move |pw: String| {
+    let on_submit = Callback::new(move |(name, pw): (String, String)| {
         leptos::task::spawn_local(async move {
-            match post_login("Arya", &pw).await {
+            match post_login(&name, &pw).await {
                 Ok(()) => reload_page(),
                 Err(e) => server_error.set(e),
             }
