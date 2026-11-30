@@ -39,8 +39,8 @@ fn AuthForm(
     let password = RwSignal::new(String::new());
     let local_error = RwSignal::new(String::new());
     let submit = move || {
-        let name = username.get();
-        if name.trim().is_empty() {
+        let name = username.get().trim().to_string();
+        if name.is_empty() {
             local_error.set("Nama pengguna wajib diisi.".to_string());
             return;
         }
