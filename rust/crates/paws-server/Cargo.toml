@@ -1,0 +1,35 @@
+[package]
+name = "paws-server"
+version = "0.1.0"
+edition = "2021"
+description = "Paws backend: Axum server with SQLite persistence, password auth, and SSE (Phase 05)"
+license = "Apache-2.0"
+
+[[bin]]
+name = "paws-server"
+path = "src/main.rs"
+
+[dependencies]
+axum = { workspace = true }
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+paws-core = { workspace = true }
+paws-sqlite = { path = "../paws-sqlite" }
+argon2 = "0.5"
+hex = "0.4"
+hmac = "0.12"
+rand = "0.8"
+sha2 = "0.10"
+sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+futures-util = "0.3"
+# Phase 06: the IRIS webmail API speaks HTTPS with a session
+# cookie + CSRF token (see iris.rs). rustls-tls keeps the build
+# pure Rust, no OpenSSL dev libraries needed in the sandbox.
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+
+[dev-dependencies]
+tempfile = "3"

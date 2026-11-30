@@ -1,0 +1,58 @@
+[package]
+name = "paws-app"
+version = "0.1.0"
+edition = "2021"
+description = "Paws frontend: Leptos app shell (Phase 01, client-side rendering)"
+license = "Apache-2.0"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+leptos = { workspace = true }
+leptos_router = { workspace = true }
+wasm-bindgen = { workspace = true }
+wasm-bindgen-futures = "0.4"
+console_error_panic_hook = { workspace = true }
+leptos_meta = "0.8"
+# Phase 18: singlestage 0.4.1 (pinned exact) supplies the shared UI
+# components. Only the features Paws uses are enabled; there is no
+# `toast` feature in 0.4.1 (verified against the crate's own
+# Cargo.toml), so the undo toast stays hand-rolled. The build script
+# of this crate runs Tailwind over its CSS; it needs
+# SINGLESTAGE_TAILWIND_PATH pointing at the pinned binary (see
+# build-web.sh), otherwise it tries the system `tailwindcss` and then
+# downloads v4.1.17 from GitHub.
+singlestage = {
+    version = "=0.4.1",
+    default-features = false,
+    features = [
+        "badge",
+        "button",
+        "card",
+        "checkbox",
+        "dialog",
+        # NOTE (upstream bug, singlestage 0.4.1): `button` unconditionally
+        # imports DropdownMenuContext / PopoverContext, which only exist
+        # when the `dropdown` / `popover` features are on. `button`
+        # alone does not compile; both features are required even
+        # though no screen uses Dropdown/Popover yet.
+        "dropdown",
+        "input",
+        "popover",
+        "select",
+        "skeleton",
+        "switch",
+        "table",
+        "tabs",
+        "textarea",
+        "theme_provider",
+    ],
+}
+serde = { workspace = true }
+serde_json = { workspace = true }
+pulldown-cmark = { workspace = true }
+gloo-net = "0.6"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = ["EventSource", "MessageEvent", "Event", "Window", "Location", "Storage", "MediaQueryList"] }
+paws-core = { workspace = true }

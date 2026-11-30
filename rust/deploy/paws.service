@@ -1,0 +1,16 @@
+[Unit]
+Description=Paws — Project & Agent Workspace System (Rust)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=meowlabs
+WorkingDirectory=/home/meowlabs/paws-releases/paws-20261122
+EnvironmentFile=/home/meowlabs/paws-releases/paws-20261122/paws.env
+ExecStart=/home/meowlabs/paws-releases/paws-20261122/paws-server
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

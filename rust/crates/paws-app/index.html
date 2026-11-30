@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Paws, Project and Agent Workspace System</title>
+<script>
+/* Phase 18: set data-theme before first paint, so a saved dark theme
+   does not flash light while the WASM app boots. Mirrors
+   app::apply_theme; reads localStorage only, no network, no font. */
+try {
+  var t = localStorage.getItem("paws-theme") || "system";
+  var dark = t === "dark" || (t !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+} catch (e) {}
+</script>
+<link rel="icon" type="image/png" href="/assets/meowlabs-mark-ink.png"/>
+<link data-trunk rel="css" href="style.css"/>
+<link data-trunk rel="copy-dir" href="assets"/>
+<link data-trunk rel="rust"/>
+</head>
+<body></body>
+</html>
