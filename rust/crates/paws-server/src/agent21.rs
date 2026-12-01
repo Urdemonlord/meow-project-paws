@@ -94,7 +94,12 @@ pub async fn probe_connection(conn: &AgentConnection) -> ProbeResult {
     // Spawn first and keep the handle: `cmd.output()` hides the
     // child, and dropping it on timeout does NOT kill the process
     // in tokio, it keeps running orphaned. On timeout kill the
-    // child explicitly, then reap it.
+    // child explicitly, then reap it. The stdout pipe is drained
+    // concurrently with the wait, never after it: a child that
+    // writes more than the 64 KiB pipe buffer blocks in `write()`
+    // until someone reads, so waiting first deadlocks and the
+    // timeout fires on a child that was only stuck on a full pipe
+    // (same shape as `zapsend::wait_drained`).
     let mut child = match cmd.spawn() {
         Ok(child) => child,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -114,35 +119,44 @@ pub async fn probe_connection(conn: &AgentConnection) -> ProbeResult {
             };
         }
     };
-    let status = match tokio::time::timeout(PROBE_TIMEOUT, child.wait()).await {
-        Ok(Ok(status)) => status,
-        Ok(Err(e)) => {
-            return ProbeResult {
-                installed: false,
-                version: None,
-                status: AgentConnectionStatus::Unknown,
-                hint: Some(format!("Gagal menjalankan {cli}: {e}")),
-            };
-        }
-        Err(_) => {
-            let _ = child.kill().await;
-            let _ = child.wait().await;
-            return ProbeResult {
-                installed: false,
-                version: None,
-                status: AgentConnectionStatus::Unknown,
-                hint: Some(format!(
-                    "{cli} --version tidak menjawab dalam {} detik.",
-                    PROBE_TIMEOUT.as_secs()
-                )),
-            };
+    let mut stdout_pipe = child.stdout.take();
+    let mut stdout_bytes = Vec::new();
+    let status = {
+        use tokio::io::AsyncReadExt;
+        let drain = async {
+            if let Some(mut pipe) = stdout_pipe.take() {
+                let _ = pipe.read_to_end(&mut stdout_bytes).await;
+            }
+        };
+        let outcome = {
+            let joined = async { tokio::join!(drain, child.wait()) };
+            tokio::time::timeout(PROBE_TIMEOUT, joined).await
+        };
+        match outcome {
+            Ok(((), Ok(status))) => status,
+            Ok(((), Err(e))) => {
+                return ProbeResult {
+                    installed: false,
+                    version: None,
+                    status: AgentConnectionStatus::Unknown,
+                    hint: Some(format!("Gagal menjalankan {cli}: {e}")),
+                };
+            }
+            Err(_) => {
+                let _ = child.kill().await;
+                let _ = child.wait().await;
+                return ProbeResult {
+                    installed: false,
+                    version: None,
+                    status: AgentConnectionStatus::Unknown,
+                    hint: Some(format!(
+                        "{cli} --version tidak menjawab dalam {} detik.",
+                        PROBE_TIMEOUT.as_secs()
+                    )),
+                };
+            }
         }
     };
-    let mut stdout_bytes = Vec::new();
-    if let Some(mut pipe) = child.stdout.take() {
-        use tokio::io::AsyncReadExt;
-        let _ = pipe.read_to_end(&mut stdout_bytes).await;
-    }
     let stdout = String::from_utf8_lossy(&stdout_bytes);
     if !status.success() {
         return ProbeResult {
@@ -579,12 +593,34 @@ for line in sys.stdin:
         // With both, the handshake passes.
         let mut conn = fake_conn(&path.to_string_lossy());
         conn.cli_args = vec!["acp".to_string()];
-        let env = vec![(
-            "ANTHROPIC_AUTH_TOKEN".to_string(),
-            "fake-key".to_string(),
-        )];
+        let env = vec![("ANTHROPIC_AUTH_TOKEN".to_string(), "fake-key".to_string())];
         let outcome = test_connection(&conn, dir.path(), &env).await;
         assert!(outcome.ok, "{}", outcome.detail);
         assert_eq!(outcome.status, AgentConnectionStatus::Connected);
+    }
+
+    #[tokio::test]
+    async fn probe_big_version_output_does_not_time_out() {
+        // A --version answer whose first line alone is 200 KiB:
+        // more than the 64 KiB pipe buffer. The old
+        // spawn-wait-then-read order blocked the child on a full
+        // pipe and reported a timeout instead of the version.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("fake-big-version");
+        std::fs::write(
+            &path,
+            "#!/usr/bin/env python3\nimport sys\nif \"--version\" in sys.argv:\n    sys.stdout.write(\"v\" * 204800)\n    sys.stdout.flush()\n",
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let conn = fake_conn(&path.to_string_lossy());
+        let probe = probe_connection(&conn).await;
+        assert!(probe.installed);
+        let want = "v".repeat(120);
+        assert_eq!(probe.version.as_deref(), Some(want.as_str()));
     }
 }
