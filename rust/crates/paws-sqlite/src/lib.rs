@@ -3632,6 +3632,7 @@ mod tests {
             "chat_intents",
             "a2a_tasks",
             "a2a_remote_agents",
+            "user_ai_accounts",
         ] {
             let n: i64 = store
                 .rt
@@ -3646,6 +3647,26 @@ mod tests {
                 .unwrap();
             assert_eq!(n, 1, "missing Phase 09 table {table}");
         }
+        // Migration 025 (Phase 23 follow-up): `user_ai_accounts`
+        // constrains UNIQUE(username COLLATE NOCASE, provider). 024
+        // created it case-sensitive; the NOCASE change lives in 025
+        // because an applied migration must never be edited
+        // (e1d2eaf edited 024 in place and sqlx refused it with
+        // Migrate(VersionMismatch(24)) on the live database).
+        let ai_sql: String = store
+            .rt
+            .block_on(async {
+                sqlx::query_scalar(
+                    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'user_ai_accounts'",
+                )
+                .fetch_one(&store.pool)
+                .await
+            })
+            .unwrap();
+        assert!(
+            ai_sql.contains("COLLATE NOCASE"),
+            "user_ai_accounts must constrain UNIQUE(username COLLATE NOCASE, provider), got: {ai_sql}"
+        );
         // Seed policy rules (9 + pol11, Phase 19) and MCP registry (8) persist too.
         assert_eq!(store.policy_rules().len(), 10);
         assert_eq!(store.mcp_tools().len(), 8);

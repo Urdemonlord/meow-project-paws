@@ -16,12 +16,9 @@
 -- nonce prepended, base64) under the server credentials key
 -- (`PAWS_AI_CREDENTIALS_KEY` env, else `.paws_ai_credentials_key`
 -- file 0600 next to the DB). `last4` is the last 4 characters of
--- the key, for display only. `UNIQUE(username COLLATE NOCASE,
--- provider)`: one account per provider per user. `NOCASE`
--- matches the case-insensitive lookups
--- (`LOWER(username) = LOWER(?)`, like `find_user`): without
--- it "Arya" and "ARYA" could hold two rows for one provider
--- while the SELECT fast path sees only one of them.
+-- the key, for display only. `UNIQUE(username, provider)`: one
+-- account per provider per user. `username` is matched
+-- case-insensitively on lookup, like `find_user`.
 ALTER TABLE agent_connections ADD COLUMN cli_args_json TEXT NOT NULL DEFAULT '[]';
 CREATE TABLE IF NOT EXISTS user_ai_accounts (
     id TEXT PRIMARY KEY,
@@ -35,6 +32,6 @@ CREATE TABLE IF NOT EXISTS user_ai_accounts (
     status TEXT NOT NULL DEFAULT 'Unknown',
     last_checked INTEGER,
     created_at INTEGER NOT NULL,
-    UNIQUE(username COLLATE NOCASE, provider)
+    UNIQUE(username, provider)
 );
 CREATE INDEX IF NOT EXISTS idx_user_ai_accounts_user ON user_ai_accounts(username);
