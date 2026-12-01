@@ -118,11 +118,11 @@ struct SetupBody<'a> {
 }
 
 /// `POST /api/setup`. The first (and only) founder account.
-pub async fn post_setup(password: &str) -> Result<(), String> {
+pub async fn post_setup(username: &str, password: &str) -> Result<(), String> {
     let resp = Request::post("/api/setup")
         .json(&SetupBody {
             password,
-            username: Some("Arya"),
+            username: Some(username),
         })
         .map_err(|e| e.to_string())?
         .send()
