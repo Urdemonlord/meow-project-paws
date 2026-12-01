@@ -226,7 +226,12 @@ fn is_http_url(url: &str) -> bool {
         return false;
     };
     let host = rest.split(['/', '?', '#']).next().unwrap_or("");
-    !host.is_empty()
+    // Reject userinfo (`http://user:pass@host/`): the authority
+    // before the first `/` must be a bare host, never credentials.
+    // A base URL with credentials would be stored and handed to
+    // the CLI as `*_BASE_URL` and shown in the non-secret account
+    // view.
+    !host.is_empty() && !host.contains('@')
 }
 
 /// Validate a new AI account from the form. Returns the reason
@@ -426,7 +431,7 @@ mod tests {
 
     #[test]
     fn key_last4_shows_only_the_tail() {
-        assert_eq!(key_last4("sk-ant-abcdefgh"), "efgh");
+        assert_eq!(key_last4("test-api-key-abcdefgh"), "efgh");
         assert_eq!(key_last4("abc"), "");
     }
 
@@ -437,20 +442,24 @@ mod tests {
             "Akun",
             None,
             None,
-            "sk-ant-12345678"
+            "test-api-key-12345678"
         )
         .is_ok());
-        assert!(validate_ai_account(AiProvider::ClaudeCode, " ", None, None, "sk-ant-12345678")
-            .is_err());
-        assert!(
-            validate_ai_account(AiProvider::ClaudeCode, "Akun", None, None, "pendek").is_err()
-        );
+        assert!(validate_ai_account(
+            AiProvider::ClaudeCode,
+            " ",
+            None,
+            None,
+            "test-api-key-12345678"
+        )
+        .is_err());
+        assert!(validate_ai_account(AiProvider::ClaudeCode, "Akun", None, None, "pendek").is_err());
         assert!(validate_ai_account(
             AiProvider::ClaudeCode,
             "Akun",
             None,
             None,
-            "sk-ant-12345678 "
+            "test-api-key-12345678 "
         )
         .is_err());
         assert!(validate_ai_account(
@@ -458,7 +467,7 @@ mod tests {
             "Akun",
             Some("bukan-url"),
             None,
-            "sk-ant-12345678"
+            "test-api-key-12345678"
         )
         .is_err());
         assert!(validate_ai_account(
@@ -466,7 +475,7 @@ mod tests {
             "Akun",
             Some("http://127.0.0.1:20129"),
             Some("kr/claude-sonnet-4.5"),
-            "sk-ant-12345678"
+            "test-api-key-12345678"
         )
         .is_ok());
         // OpenCode takes no base URL from env.
@@ -475,7 +484,7 @@ mod tests {
             "Akun",
             Some("http://127.0.0.1:20129"),
             None,
-            "sk-ant-12345678"
+            "test-api-key-12345678"
         )
         .is_err());
         // Model must be one token.
@@ -484,9 +493,36 @@ mod tests {
             "Akun",
             None,
             Some("dua kata"),
-            "sk-ant-12345678"
+            "test-api-key-12345678"
         )
         .is_err());
+        // A base URL with userinfo is refused: credentials in the
+        // URL would be stored and handed to the CLI as *_BASE_URL.
+        assert!(validate_ai_account(
+            AiProvider::ClaudeCode,
+            "Akun",
+            Some("http://user:pass@127.0.0.1:20129"),
+            None,
+            "test-api-key-12345678"
+        )
+        .is_err());
+        assert!(validate_ai_account(
+            AiProvider::ClaudeCode,
+            "Akun",
+            Some("https://user@gateway.example.com"),
+            None,
+            "test-api-key-12345678"
+        )
+        .is_err());
+        // A plain host, with or without port/path, is still fine.
+        assert!(validate_ai_account(
+            AiProvider::ClaudeCode,
+            "Akun",
+            Some("http://127.0.0.1:20129/v1/messages"),
+            None,
+            "test-api-key-12345678"
+        )
+        .is_ok());
     }
 
     #[test]

@@ -65,8 +65,8 @@ WORKTREES = "/tmp/paws_p23_worktrees"
 TMP = "/tmp/paws_p23_verify"
 BIN = os.path.join(TMP, "bin")
 PASSWORD = "paws-verify-23"
-CLAUDE_KEY = "sk-ant-fake-key-1234"
-OPENCODE_KEY = "sk-ant-fake-opencode-1"
+CLAUDE_KEY = "test-api-key-fake-1234"
+OPENCODE_KEY = "test-api-key-opencode-1"
 results = []
 page_errors = []
 console_errors = []
@@ -339,18 +339,18 @@ def main():
 
             # ---- Phase 3: create validations ----
             r = api(page, "POST", "/api/ai-accounts", {
-                "provider": "gpt-x", "label": "X", "api_key": "sk-12345678"})
+                "provider": "gpt-x", "label": "X", "api_key": "test-api-key-12345678"})
             check("guard: unknown provider 400", r["status"] == 400, json.dumps(r))
             r = api(page, "POST", "/api/ai-accounts", {
                 "provider": "claude-code", "label": "Akun", "api_key": "pendek"})
             check("guard: short key 400", r["status"] == 400, json.dumps(r))
             r = api(page, "POST", "/api/ai-accounts", {
                 "provider": "opencode", "label": "Akun", "base_url": "http://x.example",
-                "api_key": "sk-ant-12345678"})
+                "api_key": "test-api-key-12345678"})
             check("guard: opencode + base_url 400", r["status"] == 400, json.dumps(r))
             r = api(page, "POST", "/api/ai-accounts", {
                 "provider": "claude-code", "label": "Akun", "base_url": "not a url",
-                "api_key": "sk-ant-12345678"})
+                "api_key": "test-api-key-12345678"})
             check("guard: bad base_url 400", r["status"] == 400, json.dumps(r))
 
             # ---- Phase 4: create + list, no key ever leaks ----
@@ -363,7 +363,7 @@ def main():
                   and CLAUDE_KEY not in json.dumps(r["body"]), json.dumps(r))
             claude_acc = r["body"]["id"]
             r = api(page, "POST", "/api/ai-accounts", {
-                "provider": "claude-code", "label": "Kedua", "api_key": "sk-ant-87654321"})
+                "provider": "claude-code", "label": "Kedua", "api_key": "test-api-key-87654321"})
             check("guard: duplicate provider 409", r["status"] == 409, json.dumps(r))
             r = api(page, "POST", "/api/ai-accounts", {
                 "provider": "opencode", "label": "Akun OpenCode",

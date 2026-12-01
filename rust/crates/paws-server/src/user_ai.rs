@@ -70,11 +70,32 @@ pub fn load_or_create_credentials_key(db_path: &Path) -> Option<Vec<u8>> {
     rand::rngs::OsRng.fill_bytes(&mut key);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        let written = std::fs::write(&file, &key)
-            .map(|()| std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)));
-        if written.is_err() {
-            return None;
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        // Create with mode 0600 from the first byte: `fs::write`
+        // followed by `set_permissions` leaves a window where the
+        // file has the default (umask) mode. `create_new` also
+        // makes a concurrent creator lose cleanly instead of
+        // overwriting the key: re-read what the winner wrote.
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&file)
+        {
+            Ok(mut f) => {
+                if f.write_all(&key).is_err() {
+                    return None;
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                return match std::fs::read(&file) {
+                    Ok(bytes) if bytes.len() == 32 => Some(bytes),
+                    Ok(bytes) if !bytes.is_empty() => Some(Sha256::digest(&bytes).to_vec()),
+                    _ => None,
+                };
+            }
+            Err(_) => return None,
         }
     }
     #[cfg(not(unix))]
@@ -237,6 +258,21 @@ pub enum CreateAccountError {
     Db(String),
 }
 
+/// True when a `sqlx` error is a SQLite UNIQUE-constraint
+/// failure: extended code 2067 (`SQLITE_CONSTRAINT_UNIQUE`),
+/// primary code 19 (`SQLITE_CONSTRAINT`), or the message text
+/// as a last resort. The code is the authority; the message
+/// only covers a sqlx version that reports the code differently.
+fn is_unique_violation(e: &sqlx::Error) -> bool {
+    match e {
+        sqlx::Error::Database(db) => {
+            matches!(db.code().as_deref(), Some("2067") | Some("19"))
+                || db.message().contains("UNIQUE constraint failed")
+        }
+        _ => false,
+    }
+}
+
 /// Create one account for this user. The key is encrypted before
 /// it reaches the database; the returned id is `uaa-<unix>-<rand>`.
 /// A second account for the same provider is refused (delete the
@@ -284,7 +320,18 @@ pub async fn create_account(
     .bind(now_unix())
     .execute(pool)
     .await
-    .map_err(|e| CreateAccountError::Db(e.to_string()))?;
+    .map_err(|e| {
+        // The SELECT above is only a fast path: two concurrent
+        // creates can both pass it, and the second INSERT then
+        // hits the UNIQUE(username, provider) constraint. That
+        // is a duplicate, not a 500: map it to `Duplicate`
+        // (the caller answers 409).
+        if is_unique_violation(&e) {
+            CreateAccountError::Duplicate
+        } else {
+            CreateAccountError::Db(e.to_string())
+        }
+    })?;
     Ok(id)
 }
 
@@ -391,10 +438,13 @@ mod tests {
     #[test]
     fn encrypt_decrypt_round_trip() {
         let key = test_key();
-        let stored = encrypt_api_key(&key, "sk-ant-12345678");
-        assert_ne!(stored, "sk-ant-12345678");
-        assert!(!stored.contains("sk-ant"));
-        assert_eq!(decrypt_api_key(&key, &stored).as_deref(), Some("sk-ant-12345678"));
+        let stored = encrypt_api_key(&key, "test-api-key-12345678");
+        assert_ne!(stored, "test-api-key-12345678");
+        assert!(!stored.contains("test-api-key"));
+        assert_eq!(
+            decrypt_api_key(&key, &stored).as_deref(),
+            Some("test-api-key-12345678")
+        );
         // A different key cannot open it.
         assert_eq!(decrypt_api_key(&vec![8u8; 32], &stored), None);
         // Tampered base64 / short input fails, never panics.
@@ -402,8 +452,8 @@ mod tests {
         assert_eq!(decrypt_api_key(&key, ""), None);
         // Two encryptions of the same key differ (fresh nonce).
         assert_ne!(
-            encrypt_api_key(&key, "sk-ant-12345678"),
-            encrypt_api_key(&key, "sk-ant-12345678")
+            encrypt_api_key(&key, "test-api-key-12345678"),
+            encrypt_api_key(&key, "test-api-key-12345678")
         );
     }
 
@@ -419,7 +469,7 @@ mod tests {
             "Akun pribadi",
             Some("http://127.0.0.1:20129"),
             Some("kr/claude-sonnet-4.5"),
-            "sk-ant-12345678",
+            "test-api-key-12345678",
         )
         .await
         .unwrap();
@@ -445,7 +495,7 @@ mod tests {
                 "Kedua",
                 None,
                 None,
-                "sk-ant-87654321"
+                "test-api-key-87654321"
             )
             .await,
             Err(CreateAccountError::Duplicate)
@@ -458,7 +508,7 @@ mod tests {
             "Akun Codex",
             None,
             None,
-            "sk-openai-12345678",
+            "test-api-key-13572468",
         )
         .await
         .unwrap();
@@ -480,7 +530,7 @@ mod tests {
             "Akun",
             Some("http://127.0.0.1:20129"),
             Some("kr/claude-sonnet-4.5"),
-            "sk-ant-12345678",
+            "test-api-key-12345678",
         )
         .await
         .unwrap();
@@ -490,7 +540,7 @@ mod tests {
             .expect("account exists");
         let get = |k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
         assert_eq!(get("ANTHROPIC_BASE_URL"), Some("http://127.0.0.1:20129"));
-        assert_eq!(get("ANTHROPIC_AUTH_TOKEN"), Some("sk-ant-12345678"));
+        assert_eq!(get("ANTHROPIC_AUTH_TOKEN"), Some("test-api-key-12345678"));
         // No account for this provider: None, not an error.
         assert!(account_env(&pool, &key, "Arya", AiProvider::Codex)
             .await
@@ -508,12 +558,129 @@ mod tests {
         let pool = test_pool().await;
         let key = test_key();
         assert!(matches!(
-            create_account(&pool, &key, "Arya", AiProvider::ClaudeCode, " ", None, None, "sk-ant-12345678").await,
+            create_account(
+                &pool,
+                &key,
+                "Arya",
+                AiProvider::ClaudeCode,
+                " ",
+                None,
+                None,
+                "test-api-key-12345678"
+            )
+            .await,
             Err(CreateAccountError::Validation(_))
         ));
         assert!(matches!(
-            create_account(&pool, &key, "Arya", AiProvider::Opencode, "Akun", Some("http://x.example"), None, "sk-ant-12345678").await,
+            create_account(
+                &pool,
+                &key,
+                "Arya",
+                AiProvider::Opencode,
+                "Akun",
+                Some("http://x.example"),
+                None,
+                "test-api-key-12345678"
+            )
+            .await,
             Err(CreateAccountError::Validation(_))
         ));
+    }
+
+    #[test]
+    fn credentials_key_file_is_created_mode_0600() {
+        // The env var wins over the file: clear it so this test
+        // exercises the file path.
+        std::env::remove_var("PAWS_AI_CREDENTIALS_KEY");
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("test.db");
+        let first = load_or_create_credentials_key(&db_path).expect("key created");
+        assert_eq!(first.len(), 32);
+        // A second load returns the same key (no overwrite).
+        let second = load_or_create_credentials_key(&db_path).expect("key reloaded");
+        assert_eq!(first, second);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(dir.path().join(KEY_FILE))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+    }
+
+    #[tokio::test]
+    async fn concurrent_create_for_same_provider_is_duplicate_not_500() {
+        let pool = test_pool().await;
+        let key = test_key();
+        // Both SELECTs can pass before either INSERT lands; the
+        // loser must come back Duplicate (409 upstream), never
+        // a generic Db error (500 upstream). Either task may win.
+        let (a, b) = tokio::join!(
+            create_account(
+                &pool,
+                &key,
+                "Arya",
+                AiProvider::ClaudeCode,
+                "Satu",
+                None,
+                None,
+                "test-api-key-11111111"
+            ),
+            create_account(
+                &pool,
+                &key,
+                "Arya",
+                AiProvider::ClaudeCode,
+                "Dua",
+                None,
+                None,
+                "test-api-key-22222222"
+            ),
+        );
+        let results = [a, b];
+        assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1);
+        assert!(
+            results
+                .iter()
+                .any(|r| r == &Err(CreateAccountError::Duplicate)),
+            "loser must be Duplicate, got {results:?}"
+        );
+        assert_eq!(list_accounts(&pool, "Arya").await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn unique_username_is_case_insensitive() {
+        // The migration constrains UNIQUE(username COLLATE
+        // NOCASE, provider): "Arya" and "ARYA" are the same user
+        // for this rule, matching the LOWER() lookups. Proved at
+        // the SQL level, below the SELECT fast path.
+        let pool = test_pool().await;
+        let enc = encrypt_api_key(&test_key(), "test-api-key-12345678");
+        sqlx::query(
+            "INSERT INTO user_ai_accounts (id, username, provider, label, credential_enc, last4, status, created_at) VALUES ('uaa-1', 'Arya', 'claude-code', 'Satu', ?, '5678', 'Unknown', 1)",
+        )
+        .bind(&enc)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let second = sqlx::query(
+            "INSERT INTO user_ai_accounts (id, username, provider, label, credential_enc, last4, status, created_at) VALUES ('uaa-2', 'ARYA', 'claude-code', 'Dua', ?, '5678', 'Unknown', 1)",
+        )
+        .bind(&enc)
+        .execute(&pool)
+        .await;
+        assert!(second.is_err(), "ARYA must collide with Arya");
+        assert!(is_unique_violation(&second.unwrap_err()));
+        // A different provider for the same user is still fine.
+        sqlx::query(
+            "INSERT INTO user_ai_accounts (id, username, provider, label, credential_enc, last4, status, created_at) VALUES ('uaa-3', 'ARYA', 'codex', 'Tiga', ?, '5678', 'Unknown', 1)",
+        )
+        .bind(&enc)
+        .execute(&pool)
+        .await
+        .unwrap();
     }
 }

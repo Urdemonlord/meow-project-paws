@@ -138,7 +138,7 @@ fn provider_hints(provider: AiProvider) -> (&'static str, &'static str) {
         ),
         AiProvider::Opencode => (
             "OpenCode tidak memakai base URL di sini; endpoint custom butuh opencode.json di server.",
-            "OpenCode memakai model bawaannya; isi model tidak mengubah apa pun.",
+            "Model menentukan env var kunci: openai/... memakai OPENAI_API_KEY, google/... memakai GOOGLE_GENERATIVE_AI_API_KEY, tanpa prefix atau prefix lain memakai ANTHROPIC_API_KEY.",
         ),
     }
 }
