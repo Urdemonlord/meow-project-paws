@@ -984,6 +984,8 @@ mod tests {
             events,
             secret: Arc::new(vec![1u8; 32]),
             credentials_key: None,
+            oauth_refresh_locks: crate::oauth::new_refresh_locks(),
+            oauth_mock_base: None,
             iris: Arc::new(IrisClient::from_env_with_pool(pool.clone())),
             sebarin: Arc::new(SebarinClient::from_env()),
             zapsend: Arc::new(ZapsendClient::from_env()),

@@ -2,6 +2,7 @@ use leptos::prelude::*;
 use leptos_router::components::A;
 use leptos_router::hooks::use_navigate;
 use paws_core::phase23::{ai_provider_for, AiProvider, UserAiAccount};
+use paws_core::phase24::AuthType;
 use paws_core::MemoryStore;
 
 use crate::components::{AgentCard, Icon, PageHeader};
@@ -190,16 +191,264 @@ fn AiAccountsSection(
             busy.set(false);
         });
     };
+
+    // Phase 24: OAuth flow panel state. Steps mirror 9Router's
+    // `OAuthModal.js`: `waiting | input | success | error`.
+    // The browser only ever holds the `flow_id`; the
+    // `code_verifier` stays on the server.
+    let oauth_provider: RwSignal<Option<AiProvider>> = RwSignal::new(None);
+    let oauth_step: RwSignal<&'static str> = RwSignal::new("waiting");
+    let oauth_method: RwSignal<&'static str> = RwSignal::new("paste");
+    let oauth_flow_id: RwSignal<String> = RwSignal::new(String::new());
+    let oauth_auth_url: RwSignal<String> = RwSignal::new(String::new());
+    let oauth_verification_uri: RwSignal<String> = RwSignal::new(String::new());
+    let oauth_user_code: RwSignal<String> = RwSignal::new(String::new());
+    let oauth_interval: RwSignal<u64> = RwSignal::new(5);
+    let oauth_expires_in: RwSignal<u64> = RwSignal::new(900);
+    let oauth_callback: RwSignal<String> = RwSignal::new(String::new());
+    let oauth_email: RwSignal<Option<String>> = RwSignal::new(None);
+    let oauth_error: RwSignal<Option<String>> = RwSignal::new(None);
+    let oauth_busy: RwSignal<bool> = RwSignal::new(false);
+    // Generation counter: starting a new flow (or closing
+    // the panel) invalidates the device-code polling loop
+    // of the previous flow, so a stale poll can never
+    // complete a flow the user already abandoned.
+    let oauth_gen: RwSignal<u64> = RwSignal::new(0);
+
+    let start_oauth_flow = move |p: AiProvider, method: &'static str| {
+        oauth_provider.set(Some(p));
+        oauth_method.set(method);
+        oauth_step.set("waiting");
+        oauth_error.set(None);
+        oauth_email.set(None);
+        oauth_callback.set(String::new());
+        oauth_auth_url.set(String::new());
+        oauth_verification_uri.set(String::new());
+        oauth_user_code.set(String::new());
+        oauth_busy.set(true);
+        let gen = oauth_gen.get() + 1;
+        oauth_gen.set(gen);
+        leptos::task::spawn_local(async move {
+            match sync::post_oauth_start(p.slug(), method).await {
+                Ok(value) => {
+                    oauth_busy.set(false);
+                    if let Some(flow_id) = value.get("flow_id").and_then(|v| v.as_str()) {
+                        oauth_flow_id.set(flow_id.to_string());
+                    }
+                    if method == "device" {
+                        oauth_verification_uri.set(
+                            value
+                                .get("verification_uri")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                        );
+                        oauth_user_code.set(
+                            value
+                                .get("user_code")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                        );
+                        oauth_interval.set(
+                            value.get("interval").and_then(|v| v.as_u64()).unwrap_or(5),
+                        );
+                        oauth_expires_in.set(
+                            value
+                                .get("expires_in")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(900),
+                        );
+                        oauth_step.set("input");
+                        // Device-code polling: one poll per
+                        // `interval` until success, denial, or
+                        // `expires_in`. The loop dies when the
+                        // panel closes or a new flow starts.
+                        let max_polls =
+                            (oauth_expires_in.get() / oauth_interval.get().max(1)).max(1);
+                        let mut n = 0u64;
+                        loop {
+                            if oauth_gen.get() != gen || oauth_step.get() != "input" {
+                                break;
+                            }
+                            if n >= max_polls {
+                                oauth_error.set(Some(
+                                    "Kode device kedaluwarsa, mulai lagi dari awal.".to_string(),
+                                ));
+                                oauth_step.set("error");
+                                break;
+                            }
+                            sleep_ms((oauth_interval.get() * 1000) as i32).await;
+                            if oauth_gen.get() != gen || oauth_step.get() != "input" {
+                                break;
+                            }
+                            n += 1;
+                            match sync::post_oauth_device_poll(&oauth_flow_id.get()).await {
+                                Ok(value) => {
+                                    if value
+                                        .get("pending")
+                                        .and_then(|v| v.as_bool())
+                                        .unwrap_or(false)
+                                    {
+                                        continue;
+                                    }
+                                    if value.get("ok").and_then(|v| v.as_bool()).unwrap_or(false)
+                                    {
+                                        oauth_email.set(
+                                            value
+                                                .get("email")
+                                                .and_then(|v| v.as_str())
+                                                .map(str::to_string),
+                                        );
+                                        oauth_step.set("success");
+                                        reload();
+                                    }
+                                    break;
+                                }
+                                Err(err) => {
+                                    oauth_error.set(Some(err));
+                                    oauth_step.set("error");
+                                    break;
+                                }
+                            }
+                        }
+                    } else {
+                        oauth_auth_url.set(
+                            value
+                                .get("auth_url")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                        );
+                        oauth_step.set("input");
+                    }
+                }
+                Err(err) => {
+                    oauth_busy.set(false);
+                    oauth_error.set(Some(err));
+                    oauth_step.set("error");
+                }
+            }
+        });
+    };
+    let on_oauth_exchange = move |_| {
+        if oauth_busy.get() {
+            return;
+        }
+        oauth_busy.set(true);
+        oauth_error.set(None);
+        let (flow_id, url, l, m) = (
+            oauth_flow_id.get(),
+            oauth_callback.get(),
+            label.get(),
+            model.get(),
+        );
+        leptos::task::spawn_local(async move {
+            match sync::post_oauth_exchange(&flow_id, None, Some(&url), &l, &m).await {
+                Ok(value) => {
+                    oauth_email.set(
+                        value
+                            .get("email")
+                            .and_then(|v| v.as_str())
+                            .map(str::to_string),
+                    );
+                    oauth_step.set("success");
+                    reload();
+                }
+                Err(err) => {
+                    oauth_error.set(Some(err));
+                    oauth_step.set("error");
+                }
+            }
+            oauth_busy.set(false);
+        });
+    };
+    let on_oauth_close = move |_| {
+        oauth_gen.set(oauth_gen.get() + 1);
+        oauth_provider.set(None);
+    };
     view! {
         <div class="slack-form" style="margin-bottom: 16px;">
             <p><strong>"Akun AI kamu"</strong></p>
-            <p class="muted">"Satu akun per provider. Kunci API disimpan terenkripsi di server dan tidak pernah ditampilkan lagi; login langganan (Claude Pro/Max, ChatGPT) tetap login di VPS sampai ada alur OAuth."</p>
+            <p class="muted">"Satu akun per provider. Kunci API disimpan terenkripsi di server dan tidak pernah ditampilkan lagi; sambungkan akun langgananmu (Claude Pro/Max, ChatGPT) lewat OAuth, atau pakai API key seperti biasa."</p>
             {move || error.get().map(|err| view! { <p class="slack-test-fail">{err}</p> })}
             <For
                 each=move || accounts.get()
                 key=|a| a.id.clone()
                 children=move |account| view! { <AiAccountRow account=account reload=reload/> }
             />
+            <div style="display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap;">
+                <button class="btn" disabled=move || oauth_busy.get() on:click=move |_| start_oauth_flow(AiProvider::ClaudeCode, "paste")>
+                    "Sambungkan lewat OAuth · Claude"
+                </button>
+                <button class="btn" disabled=move || oauth_busy.get() on:click=move |_| start_oauth_flow(AiProvider::Codex, "device")>
+                    "Sambungkan lewat OAuth · Codex"
+                </button>
+            </div>
+            {move || oauth_provider.get().map(|p| {
+                let step = oauth_step.get();
+                view! {
+                    <div style="margin-top: 12px; border-top: 1px solid var(--border, #ddd); padding-top: 12px;">
+                        <p><strong>{format!("Sambungkan {}", p.label())}</strong></p>
+                        {match step {
+                            "waiting" => view! { <p class="muted">"Memulai alur OAuth..."</p> }.into_any(),
+                            "input" if oauth_method.get() == "device" => view! {
+                                <div>
+                                    <p class="muted">"Buka tautan ini di HP-mu, lalu ketik kodenya:"</p>
+                                    <p><a href=move || oauth_verification_uri.get() target="_blank">{move || oauth_verification_uri.get()}</a></p>
+                                    <p style="font-size: 28px; letter-spacing: 4px;"><strong>{move || oauth_user_code.get()}</strong></p>
+                                    <p class="muted">"Menunggu otorisasi di browser... (kode berlaku beberapa menit)"</p>
+                                    <button class="btn slack-card-btn" on:click=move |_| start_oauth_flow(p, "paste")>
+                                        "Pakai tempel callback URL saja"
+                                    </button>
+                                </div>
+                            }.into_any(),
+                            "input" => view! {
+                                <div>
+                                    <p class="muted">"Buka tautan ini, login akun langgananmu, lalu tempel URL callback lengkap yang muncul di browser ke bawah ini:"</p>
+                                    <p><a href=move || oauth_auth_url.get() target="_blank">"Buka URL authorize"</a></p>
+                                    <input class="auth-input" type="text" readonly prop:value=move || oauth_auth_url.get() style="width: 100%;"/>
+                                    <label class="auth-label" for="ai-oauth-callback">"URL callback"</label>
+                                    <input class="auth-input" id="ai-oauth-callback" type="text" placeholder="https://.../callback?code=...&state=..."
+                                        prop:value=move || oauth_callback.get() on:input=move |ev| oauth_callback.set(event_target_value(&ev))/>
+                                    <div style="display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap;">
+                                        <button class="btn btn-primary" disabled=move || oauth_busy.get() on:click=on_oauth_exchange>
+                                            {move || if oauth_busy.get() { "Menyambungkan..." } else { "Sambungkan" }}
+                                        </button>
+                                        {if p == AiProvider::Codex {
+                                            view! {
+                                                <button class="btn slack-card-btn" on:click=move |_| start_oauth_flow(p, "device")>
+                                                    "Pakai kode device saja"
+                                                </button>
+                                            }.into_any()
+                                        } else {
+                                            view! { <span></span> }.into_any()
+                                        }}
+                                    </div>
+                                </div>
+                            }.into_any(),
+                            "success" => view! {
+                                <div>
+                                    <p class="slack-test-ok">
+                                        "Tersambung"
+                                        {move || oauth_email.get().map(|e| format!(" · {e}"))}
+                                    </p>
+                                    <button class="btn slack-card-btn" on:click=on_oauth_close>"Tutup"</button>
+                                </div>
+                            }.into_any(),
+                            _ => view! {
+                                <div>
+                                    <p class="slack-test-fail">{move || oauth_error.get().unwrap_or_else(|| "Gagal menyambungkan.".to_string())}</p>
+                                    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                                        <button class="btn slack-card-btn" on:click=move |_| start_oauth_flow(p, oauth_method.get())>"Coba lagi"</button>
+                                        <button class="btn slack-card-btn" on:click=on_oauth_close>"Tutup"</button>
+                                    </div>
+                                </div>
+                            }.into_any(),
+                        }}
+                    </div>
+                }
+            })}
             <div style="display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap;">
                 <label class="auth-label" for="ai-provider">"Provider"</label>
                 <select class="auth-input" id="ai-provider" prop:value=move || provider.get().slug() on:change=on_provider_change>
@@ -230,10 +479,12 @@ fn AiAccountsSection(
     }
 }
 
-/// Phase 23: satu baris akun: label, provider, model, 4
-/// karakter terakhir kunci, status, tombol Uji + Hapus
-/// (dua langkah). Uji memakai handshake ACP dengan env akun
-/// ini; hasilnya tampil apa adanya.
+/// Phase 23/24: satu baris akun: label, provider, model,
+/// 4 karakter terakhir kunci (API key) atau email (OAuth),
+/// status, tombol Uji + Hapus (API key) atau Perbarui token
+/// + Putuskan (OAuth, dua langkah untuk Putuskan). Uji
+/// memakai handshake ACP dengan env akun ini; hasilnya
+/// tampil apa adanya.
 #[component]
 fn AiAccountRow(
     account: UserAiAccount,
@@ -244,23 +495,38 @@ fn AiAccountRow(
     let test_result: RwSignal<Option<(bool, String)>> = RwSignal::new(None);
     let delete_armed = RwSignal::new(false);
     let delete_error: RwSignal<Option<String>> = RwSignal::new(None);
+    let refreshing = RwSignal::new(false);
     let status_label = match account.status {
         paws_core::phase23::AiAccountStatus::Connected => "Tersambung",
         paws_core::phase23::AiAccountStatus::Failed => "Gagal",
         paws_core::phase23::AiAccountStatus::Unknown => "Belum diuji",
     };
+    let is_oauth = account.auth_type == AuthType::OAuth;
     let summary = {
         let model = account
             .model
             .as_deref()
             .map(|m| format!(" · {m}"))
             .unwrap_or_default();
-        format!(
-            "{} ({}){model} · …{} · {status_label}",
-            account.label,
-            account.provider.label(),
-            account.last4
-        )
+        if is_oauth {
+            let email = account
+                .email
+                .as_deref()
+                .map(|e| format!(" · {e}"))
+                .unwrap_or_default();
+            format!(
+                "{} ({}){model} · OAuth{email} · {status_label}",
+                account.label,
+                account.provider.label(),
+            )
+        } else {
+            format!(
+                "{} ({}){model} · …{} · {status_label}",
+                account.label,
+                account.provider.label(),
+                account.last4
+            )
+        }
     };
     let id_test = id.clone();
     let on_test = move |_| {
@@ -296,10 +562,42 @@ fn AiAccountRow(
         delete_armed.set(false);
         let id = id_del.clone();
         leptos::task::spawn_local(async move {
-            match sync::post_ai_account_delete(&id).await {
+            // Phase 24: akun OAuth "diputuskan" (disconnect),
+            // akun API key "dihapus": endpoint berbeda, baris
+            // yang dihapus sama.
+            let result = if is_oauth {
+                sync::post_oauth_disconnect(&id).await
+            } else {
+                sync::post_ai_account_delete(&id).await
+            };
+            match result {
                 Ok(()) => reload(),
                 Err(err) => delete_error.set(Some(err)),
             }
+        });
+    };
+    let id_refresh = id.clone();
+    let on_refresh = move |_| {
+        if refreshing.get() {
+            return;
+        }
+        refreshing.set(true);
+        test_result.set(None);
+        let id = id_refresh.clone();
+        leptos::task::spawn_local(async move {
+            match sync::post_oauth_refresh(&id).await {
+                Ok(value) => {
+                    let email = value
+                        .get("email")
+                        .and_then(|v| v.as_str())
+                        .map(|e| format!(" · {e}"))
+                        .unwrap_or_default();
+                    test_result.set(Some((true, format!("Token diperbarui{email}"))));
+                }
+                Err(err) => test_result.set(Some((false, err))),
+            }
+            refreshing.set(false);
+            reload();
         });
     };
     view! {
@@ -308,8 +606,17 @@ fn AiAccountRow(
             <button class="btn slack-card-btn" disabled=move || testing.get() on:click=on_test>
                 {move || if testing.get() { "Menguji..." } else { "Uji" }}
             </button>
+            {if is_oauth {
+                view! {
+                    <button class="btn slack-card-btn" disabled=move || refreshing.get() on:click=on_refresh>
+                        {move || if refreshing.get() { "Memperbarui..." } else { "Perbarui token" }}
+                    </button>
+                }.into_any()
+            } else {
+                view! { <span></span> }.into_any()
+            }}
             <button class="btn slack-card-btn" on:click=on_delete>
-                {move || if delete_armed.get() { "Yakin hapus?" } else { "Hapus" }}
+                {move || if delete_armed.get() { "Yakin?" } else if is_oauth { "Putuskan" } else { "Hapus" }}
             </button>
         </div>
         {move || test_result.get().map(|(ok, detail)| view! {
@@ -319,6 +626,17 @@ fn AiAccountRow(
         })}
         {move || delete_error.get().map(|err| view! { <p class="slack-test-fail">{err}</p> })}
     }
+}
+
+/// Phase 24: sleep for the device-code poll loop. No new
+/// dependency: `setTimeout` via `web_sys` + `JsFuture`.
+async fn sleep_ms(ms: i32) {
+    let promise = js_sys::Promise::new(&mut |resolve, _reject| {
+        if let Some(window) = web_sys::window() {
+            let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, ms);
+        }
+    });
+    let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
 }
 
 /// Derive a URL slug from a display name: lowercase, spaces to

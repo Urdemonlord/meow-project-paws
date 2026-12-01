@@ -9,6 +9,15 @@ license = "Apache-2.0"
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = "0.10"
+rand = "0.8"
+
+# `rand` needs `getrandom` with the `js` feature on wasm32
+# (the Leptos frontend compiles this crate to wasm): without
+# it the wasm check fails in `getrandom` with "the wasm32
+# target is not supported by default". This only affects the
+# wasm target; the server keeps the OS RNG.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.2", features = ["js"] }
 
 [dev-dependencies]
 serde_json = { workspace = true }

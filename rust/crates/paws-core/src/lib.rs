@@ -49,6 +49,7 @@ pub use phase19::*;
 pub mod phase21;
 pub use phase21::*;
 pub mod phase23;
+pub mod phase24;
 pub mod seed;
 
 /// A workspace member: a human founder or an agent identity.
@@ -6337,7 +6338,7 @@ impl WorkspaceStore for MemoryStore {
                 workspace_path: format!("/home/meowlabs/paws/agents/{agent_id}"),
                 capabilities: Vec::new(),
                 tools: Vec::new(),
-                pose: "working".to_string(),
+                pose: "blob-teal".to_string(),
                 colour: "#57534A".to_string(),
                 instructions: String::new(),
                 repo_instructions: "Lihat AGENTS.md proyek.".to_string(),
