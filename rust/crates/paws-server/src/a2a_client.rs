@@ -983,6 +983,7 @@ mod tests {
             pool: pool.clone(),
             events,
             secret: Arc::new(vec![1u8; 32]),
+            credentials_key: None,
             iris: Arc::new(IrisClient::from_env_with_pool(pool.clone())),
             sebarin: Arc::new(SebarinClient::from_env()),
             zapsend: Arc::new(ZapsendClient::from_env()),

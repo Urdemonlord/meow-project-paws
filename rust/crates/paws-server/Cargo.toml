@@ -19,9 +19,11 @@ tracing-subscriber = { workspace = true }
 paws-core = { workspace = true }
 paws-sqlite = { path = "../paws-sqlite" }
 argon2 = "0.5"
+base64 = "0.22"
 hex = "0.4"
 hmac = "0.12"
 rand = "0.8"
+ring = "0.17"
 sha2 = "0.10"
 sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite"] }
 tokio-stream = { version = "0.1", features = ["sync"] }

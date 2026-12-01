@@ -20,12 +20,14 @@
 //!   builtin slugs are fixed, anything else must be
 //!   `custom:<slug>`. A plain unknown slug is rejected on
 //!   parse, so a typo can never silently become an agent.
-//! - `AgentConnection.cli_command` is `Option`: only the CLI
-//!   names verified in DESIGN.md v20-v24 are seeded
-//!   (`claude`, `codex`, `cursor`, `opencode`, `kiro`, `pi`).
-//!   Grok Build, Antigravity, Muse Code, fx, and ACP generik
-//!   have no verified CLI name, so they seed `None` instead of
-//!   a guessed command (honest data: no invented command).
+//! - `AgentConnection.cli_command` is `Option`: only the ACP
+//!   commands verified in `phase23::acp_command` are seeded
+//!   (adapters for Claude Code/Codex, `acp` subcommands for
+//!   OpenCode/Cursor/Antigravity, `pi-acp` for Pi). Grok Build,
+//!   Kiro, Muse Code, fx, and ACP generik have no verified ACP
+//!   path, so they seed `None` instead of a guessed command
+//!   (honest data: no invented command). `cli_args` carries the
+//!   subcommand argv (`["acp"]`), spawned as argv, never a shell.
 //!   Same for `default_model`: only Cursor ("Auto") and Muse
 //!   Code ("Muse Spark 1.2") are verified; the rest seed
 //!   `None`, and the UI shows "Model: bawaan".
@@ -161,19 +163,14 @@ impl ExternalAgentId {
         }
     }
 
-    /// The verified CLI command for a builtin agent, if one is
-    /// known. `None` means "no verified command": the server
-    /// probe must not guess one.
-    pub fn default_cli_command(&self) -> Option<&'static str> {
-        match self {
-            Self::ClaudeCode => Some("claude"),
-            Self::Codex => Some("codex"),
-            Self::Cursor => Some("cursor"),
-            Self::Opencode => Some("opencode"),
-            Self::Kiro => Some("kiro"),
-            Self::Pi => Some("pi"),
-            _ => None,
-        }
+    /// The ACP command for a builtin agent, if one is known:
+    /// `(command, args)`. `None` means "no verified ACP path":
+    /// the server probe must not guess one. Real CLIs do not
+    /// speak ACP the way Phase 21 assumed: Claude Code and Codex
+    /// need their adapters, OpenCode/Cursor/Antigravity need an
+    /// `acp` subcommand arg. See `phase23::acp_command`.
+    pub fn acp_command(&self) -> Option<(&'static str, &'static [&'static str])> {
+        crate::phase23::acp_command(self)
     }
 
     /// The verified default model for a builtin agent, if one is
@@ -279,9 +276,15 @@ pub struct AgentConnection {
     pub agent_id: ExternalAgentId,
     pub name: String,
     pub kind: AgentConnectionKind,
-    /// The CLI command to probe (`claude`, `codex`, ...). `None`
-    /// when no verified command is known (never a guess).
+    /// The CLI command to probe and spawn (the ACP command, see
+    /// `acp_command`). `None` when no verified command is known
+    /// (never a guess).
     pub cli_command: Option<String>,
+    /// Argv for the ACP command (`["acp"]` for OpenCode/Cursor/
+    /// Antigravity, empty for adapters). Spawned as argv, never
+    /// through a shell.
+    #[serde(default)]
+    pub cli_args: Vec<String>,
     /// ACP endpoint for a custom ACP agent. `None` for CLI agents.
     pub acp_endpoint: Option<String>,
     /// Only the verified models (Cursor "Auto", Muse Code
@@ -303,11 +306,19 @@ pub fn seed_agent_connections() -> Vec<AgentConnection> {
         .iter()
         .map(|slug| {
             let agent_id = ExternalAgentId::parse(slug).expect("builtin slug");
+            let (cli_command, cli_args) = match agent_id.acp_command() {
+                Some((cmd, args)) => (
+                    Some(cmd.to_string()),
+                    args.iter().map(|a| a.to_string()).collect(),
+                ),
+                None => (None, Vec::new()),
+            };
             AgentConnection {
                 id: format!("ac-{slug}"),
                 name: agent_id.display_name(),
                 kind: AgentConnectionKind::Builtin,
-                cli_command: agent_id.default_cli_command().map(str::to_string),
+                cli_command,
+                cli_args,
                 acp_endpoint: None,
                 default_model: agent_id.default_model().map(str::to_string),
                 status: AgentConnectionStatus::NotLoggedIn,
@@ -356,10 +367,14 @@ fn has_shell_metachar(c: char) -> bool {
 ///   command without shell metacharacters, OR an http(s) URL
 ///   endpoint with a host. Both missing is refused; a command
 ///   with a metacharacter and a non-http(s) URL are refused.
+/// - CLI args, when given, must each be one token without shell
+///   metacharacters (they are spawned as argv, never a shell);
+///   args are only meaningful with a CLI command.
 pub fn validate_custom_agent(
     name: &str,
     slug: &str,
     cli_command: Option<&str>,
+    cli_args: &[String],
     acp_endpoint: Option<&str>,
 ) -> Result<(), String> {
     if name.trim().is_empty() {
@@ -369,6 +384,13 @@ pub fn validate_custom_agent(
         return Err(format!(
             "Slug tidak valid: {slug}. Pakai huruf kecil, angka, dan tanda hubung, bukan slug builtin."
         ));
+    }
+    for arg in cli_args {
+        if arg.is_empty() || arg.chars().any(has_shell_metachar) {
+            return Err(format!(
+                "Argumen CLI tidak valid: {arg}. Pakai satu token tanpa spasi dan tanpa karakter shell."
+            ));
+        }
     }
     let cli = cli_command.map(str::trim).filter(|c| !c.is_empty());
     let endpoint = acp_endpoint.map(str::trim).filter(|e| !e.is_empty());
@@ -388,6 +410,12 @@ pub fn validate_custom_agent(
             Ok(())
         }
         (None, Some(url)) => {
+            if !cli_args.is_empty() {
+                return Err(
+                    "Argumen CLI butuh perintah CLI; endpoint ACP tidak memakai argumen."
+                        .to_string(),
+                );
+            }
             if !is_http_url(url) {
                 return Err(format!(
                     "Endpoint ACP tidak valid: {url}. Pakai URL http(s) dengan host."
@@ -625,10 +653,17 @@ impl MemoryStore {
         name: &str,
         slug: &str,
         cli_command: Option<String>,
+        cli_args: Vec<String>,
         acp_endpoint: Option<String>,
         default_model: Option<String>,
     ) -> Result<String, String> {
-        validate_custom_agent(name, slug, cli_command.as_deref(), acp_endpoint.as_deref())?;
+        validate_custom_agent(
+            name,
+            slug,
+            cli_command.as_deref(),
+            &cli_args,
+            acp_endpoint.as_deref(),
+        )?;
         let id = format!("ac-{slug}");
         if self.agent_connections.iter().any(|c| c.id == id) {
             return Err(format!("Agent {slug} sudah ada."));
@@ -642,6 +677,7 @@ impl MemoryStore {
             cli_command: cli_command
                 .map(|c| c.trim().to_string())
                 .filter(|c| !c.is_empty()),
+            cli_args,
             acp_endpoint: acp_endpoint
                 .map(|e| e.trim().to_string())
                 .filter(|e| !e.is_empty()),
@@ -1108,25 +1144,62 @@ mod tests {
                 "{slug} must show Model: bawaan"
             );
         }
+        // Phase 23: the seeded command is the ACP entry point, not
+        // the bare CLI (bare `claude`/`codex` do not speak ACP;
+        // the adapters do). `cli_args` carries the `acp`
+        // subcommand where the CLI needs one. Kiro has no
+        // verified ACP path, so it seeds None (honest: the old
+        // "kiro" implied a path that does not exist).
         assert_eq!(
             by_slug("claude-code").cli_command.as_deref(),
-            Some("claude")
+            Some("claude-agent-acp")
         );
-        assert_eq!(by_slug("codex").cli_command.as_deref(), Some("codex"));
-        assert_eq!(by_slug("opencode").cli_command.as_deref(), Some("opencode"));
-        assert_eq!(by_slug("kiro").cli_command.as_deref(), Some("kiro"));
-        assert_eq!(by_slug("pi").cli_command.as_deref(), Some("pi"));
-        for slug in [
-            "grok-build",
-            "antigravity",
-            "muse-code",
-            "fx",
-            "acp-generic",
-        ] {
+        assert_eq!(by_slug("codex").cli_command.as_deref(), Some("codex-acp"));
+        assert_eq!(
+            by_slug("opencode").cli_command.as_deref(),
+            Some("opencode")
+        );
+        assert_eq!(
+            by_slug("opencode").cli_args,
+            vec!["acp".to_string()],
+            "opencode needs the acp subcommand"
+        );
+        assert_eq!(
+            by_slug("cursor").cli_command.as_deref(),
+            Some("cursor-agent")
+        );
+        assert_eq!(
+            by_slug("cursor").cli_args,
+            vec!["acp".to_string()],
+            "cursor-agent needs the acp subcommand"
+        );
+        assert_eq!(
+            by_slug("antigravity").cli_command.as_deref(),
+            Some("agy")
+        );
+        assert_eq!(
+            by_slug("antigravity").cli_args,
+            vec!["acp".to_string()],
+            "agy needs the acp subcommand"
+        );
+        assert_eq!(by_slug("pi").cli_command.as_deref(), Some("pi-acp"));
+        for slug in ["claude-code", "codex", "pi"] {
+            assert_eq!(
+                by_slug(slug).cli_args,
+                Vec::<String>::new(),
+                "{slug} takes no argv"
+            );
+        }
+        for slug in ["grok-build", "kiro", "muse-code", "fx", "acp-generic"] {
             assert_eq!(
                 by_slug(slug).cli_command,
                 None,
-                "{slug} has no verified CLI command"
+                "{slug} has no verified ACP command"
+            );
+            assert_eq!(
+                by_slug(slug).cli_args,
+                Vec::<String>::new(),
+                "{slug} has no argv without a command"
             );
         }
         // The store seeds them too, and a fresh snapshot keeps them.
@@ -1139,12 +1212,13 @@ mod tests {
     #[test]
     fn validate_custom_agent_accepts_cli_or_endpoint() {
         assert!(
-            validate_custom_agent("Agent Saya", "agent-saya", Some("agent-saya"), None).is_ok()
+            validate_custom_agent("Agent Saya", "agent-saya", Some("agent-saya"), &[], None).is_ok()
         );
         assert!(validate_custom_agent(
             "Agent Saya",
             "agent-saya",
             None,
+            &[],
             Some("https://acp.example.com:8080/")
         )
         .is_ok());
@@ -1152,6 +1226,7 @@ mod tests {
             "Agent Saya",
             "agent-saya",
             Some("/usr/local/bin/agent"),
+            &[],
             None
         )
         .is_ok());
@@ -1159,8 +1234,8 @@ mod tests {
 
     #[test]
     fn validate_custom_agent_rejects_bad_inputs() {
-        assert!(validate_custom_agent("", "agent-saya", Some("agent-saya"), None).is_err());
-        assert!(validate_custom_agent("   ", "agent-saya", Some("agent-saya"), None).is_err());
+        assert!(validate_custom_agent("", "agent-saya", Some("agent-saya"), &[], None).is_err());
+        assert!(validate_custom_agent("   ", "agent-saya", Some("agent-saya"), &[], None).is_err());
         for bad_slug in [
             "",
             "Agent-Saya",
@@ -1172,11 +1247,11 @@ mod tests {
             "codex",
         ] {
             assert!(
-                validate_custom_agent("Agent Saya", bad_slug, Some("agent-saya"), None).is_err(),
+                validate_custom_agent("Agent Saya", bad_slug, Some("agent-saya"), &[], None).is_err(),
                 "slug {bad_slug} must be rejected"
             );
         }
-        assert!(validate_custom_agent("Agent Saya", "agent-saya", None, None).is_err());
+        assert!(validate_custom_agent("Agent Saya", "agent-saya", None, &[], None).is_err());
         for bad_cli in [
             "agent saya",
             "agent;saya",
@@ -1190,7 +1265,7 @@ mod tests {
             "-agent",
         ] {
             assert!(
-                validate_custom_agent("Agent Saya", "agent-saya", Some(bad_cli), None).is_err(),
+                validate_custom_agent("Agent Saya", "agent-saya", Some(bad_cli), &[], None).is_err(),
                 "cli {bad_cli} must be rejected"
             );
         }
@@ -1202,7 +1277,7 @@ mod tests {
             "https://acp.example.com/ jalur",
         ] {
             assert!(
-                validate_custom_agent("Agent Saya", "agent-saya", None, Some(bad_url)).is_err(),
+                validate_custom_agent("Agent Saya", "agent-saya", None, &[], Some(bad_url)).is_err(),
                 "url {bad_url} must be rejected"
             );
         }
@@ -1302,7 +1377,7 @@ mod tests {
     fn store_add_custom_connection_thread_and_turns() {
         let (mut store, pid, rid) = thread_store();
         let err = store
-            .add_agent_connection("Buruk", "claude-code", Some("x".to_string()), None, None)
+            .add_agent_connection("Buruk", "claude-code", Some("x".to_string()), vec![], None, None)
             .unwrap_err();
         assert!(err.contains("Slug tidak valid"), "{err}");
         let id = store
@@ -1310,6 +1385,7 @@ mod tests {
                 "Agent Saya",
                 "agent-saya",
                 Some("agent-saya".to_string()),
+                vec![],
                 None,
                 Some("Model X".to_string()),
             )
@@ -1320,6 +1396,7 @@ mod tests {
                 "Duplikat",
                 "agent-saya",
                 Some("agent-saya".to_string()),
+                vec![],
                 None,
                 None
             )
@@ -1337,6 +1414,7 @@ mod tests {
                 "Agent Saya",
                 "agent-saya",
                 Some("agent-saya".to_string()),
+                vec![],
                 None,
                 None,
             )
@@ -1603,6 +1681,7 @@ mod tests {
                 "Agent Saya",
                 "agent-saya",
                 Some("agent-saya".to_string()),
+                vec![],
                 None,
                 None,
             )

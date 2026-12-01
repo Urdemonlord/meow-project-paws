@@ -1,6 +1,7 @@
 use leptos::prelude::*;
 use leptos_router::components::A;
 use leptos_router::hooks::{use_location, use_navigate};
+use paws_core::phase23::{ai_provider_for, UserAiAccount};
 use paws_core::{
     AgentConnection, AgentConnectionStatus, ApprovalMode, MemoryStore, TaskStatus, TurnStatus,
     WorkspaceStore,
@@ -998,20 +999,30 @@ fn status_pill_class(status: AgentConnectionStatus) -> &'static str {
     }
 }
 
-/// One Sambungan Agent card (DESIGN.md v22-v24): logo, pill
-/// status, login row, model row (only verified models, the rest
-/// "Model: bawaan"), action Lihat thread / Sambung, and for a
-/// custom agent a two-step Hapus. "Sambung" runs the server test
-/// and shows its result as-is; it never claims Connected on its
-/// own. The card is `data-connection="<id>"` so the Playwright
-/// check can count the 11 builtin cards + the add card.
+/// One Sambungan Agent card (DESIGN.md v22-v24, Phase 23):
+/// logo, pill status, login row, model row (only verified
+/// models, the rest "Model: bawaan"), action Lihat thread /
+/// Sambung, and for a custom agent a two-step Hapus. "Sambung"
+/// runs the server test and shows its result as-is; it never
+/// claims Connected on its own. The card is
+/// `data-connection="<id>"` so the Playwright check can count
+/// the 11 builtin cards + the add card.
+///
+/// Phase 23: `account` is the CALLING user's AI account for
+/// this card's provider (`None` when the provider has no
+/// per-user mapping, or the user connected nothing yet). The
+/// card shows "Akun kamu" from it, and "Sambung" stays
+/// available while the user has no account for a mapped
+/// provider, even when the adapter already tested Connected.
 #[component]
-pub fn AgentCard(conn: AgentConnection) -> impl IntoView {
+pub fn AgentCard(conn: AgentConnection, account: Option<UserAiAccount>) -> impl IntoView {
     let store = use_context::<RwSignal<MemoryStore>>().expect("store context");
     let id = conn.id.clone();
     let agent_slug = conn.agent_id.slug();
     let name = conn.name.clone();
     let status = conn.status;
+    let provider = ai_provider_for(&conn.agent_id);
+    let has_account = account.is_some();
     let login_row = match status {
         AgentConnectionStatus::Connected
         | AgentConnectionStatus::Working
@@ -1019,12 +1030,29 @@ pub fn AgentCard(conn: AgentConnection) -> impl IntoView {
             .login_hint
             .clone()
             .unwrap_or_else(|| "Tersambung · login VPS".to_string()),
-        AgentConnectionStatus::NotLoggedIn => "Belum login · login di VPS dulu".to_string(),
+        AgentConnectionStatus::NotLoggedIn => {
+            if provider.is_some() {
+                "Belum tersambung · sambungkan akun AI kamu".to_string()
+            } else {
+                "Belum login · butuh login di VPS".to_string()
+            }
+        }
         AgentConnectionStatus::Unknown => conn
             .login_hint
             .clone()
             .unwrap_or_else(|| "Belum terverifikasi".to_string()),
     };
+    let account_row = provider.map(|p| match &account {
+        Some(acc) => {
+            let model = acc
+                .model
+                .as_deref()
+                .map(|m| format!(" · {m}"))
+                .unwrap_or_default();
+            format!("Akun kamu: {}{model} · …{}", acc.label, acc.last4)
+        }
+        None => format!("Akun kamu: belum tersambung ({})", p.label()),
+    });
     let model_row = match &conn.default_model {
         Some(model) => format!("Model: {model}"),
         None => "Model: bawaan".to_string(),
@@ -1092,6 +1120,9 @@ pub fn AgentCard(conn: AgentConnection) -> impl IntoView {
                         <span class=status_pill_class(status)>{status.label()}</span>
                     </div>
                     <p class="slack-card-sub">{login_row}</p>
+                    {move || account_row.clone().map(|row| view! {
+                        <p class="slack-card-sub">{row}</p>
+                    })}
                     <p class="slack-card-sub slack-card-model">{model_row}</p>
                 </div>
             </div>
@@ -1108,10 +1139,17 @@ pub fn AgentCard(conn: AgentConnection) -> impl IntoView {
                     Some(href) => view! { <A href=href attr:class="btn btn-primary slack-card-btn">"Lihat thread"</A> }.into_any(),
                     None => view! { <span class="btn slack-card-btn" aria-disabled="true">"Belum ada thread"</span> }.into_any(),
                 }}
-                {match status {
-                    AgentConnectionStatus::Connected | AgentConnectionStatus::Working | AgentConnectionStatus::Idle => view! {
+                {match (status, provider.is_some() && !has_account) {
+                    // Connected AND (unmapped, or the user has an
+                    // account): nothing left to connect.
+                    (AgentConnectionStatus::Connected, false)
+                    | (AgentConnectionStatus::Working, false)
+                    | (AgentConnectionStatus::Idle, false) => view! {
                         <button class="btn slack-card-btn" disabled=true>"Tersambung"</button>
                     }.into_any(),
+                    // Not connected, or connected but the user
+                    // still has no account for this provider:
+                    // "Sambung" runs the test with their account.
                     _ => view! {
                         <button class="btn slack-card-btn" disabled=move || testing.get() on:click=on_test>
                             {move || if testing.get() { "Menguji..." } else { "Sambung" }}

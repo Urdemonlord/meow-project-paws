@@ -768,6 +768,48 @@ pub async fn post_agent_connection_delete(id: &str) -> Result<(), String> {
     api21("POST", &url, Some(json!({}))).await.map(|_| ())
 }
 
+/// Phase 23: `GET /api/ai-accounts` → `{ accounts:
+/// [UserAiAccount] }`. The list carries no key, only the
+/// last 4 characters.
+pub async fn fetch_ai_accounts() -> Result<serde_json::Value, String> {
+    api21("GET", "/api/ai-accounts", None).await
+}
+
+/// Phase 23: `POST /api/ai-accounts` → `{ ok, id }`. The key
+/// travels once over the same-origin session; the server never
+/// returns it and the page never reads it back.
+pub async fn post_ai_account(
+    provider: &str,
+    label: &str,
+    base_url: &str,
+    model: &str,
+    api_key: &str,
+) -> Result<serde_json::Value, String> {
+    let mut body = json!({ "provider": provider, "label": label, "api_key": api_key });
+    if !base_url.trim().is_empty() {
+        body["base_url"] = json!(base_url.trim());
+    }
+    if !model.trim().is_empty() {
+        body["model"] = json!(model.trim());
+    }
+    api21("POST", "/api/ai-accounts", Some(body)).await
+}
+
+/// Phase 23: `POST /api/ai-accounts/:id/test` → `{ ok,
+/// detail, status }`. `ok: false` is a result, not a
+/// transport error: the detail is shown as-is.
+pub async fn post_ai_account_test(id: &str) -> Result<serde_json::Value, String> {
+    let url = format!("/api/ai-accounts/{id}/test");
+    api21("POST", &url, Some(json!({}))).await
+}
+
+/// Phase 23: `POST /api/ai-accounts/:id/delete` → `{ ok }`.
+/// Another user's id answers 404.
+pub async fn post_ai_account_delete(id: &str) -> Result<(), String> {
+    let url = format!("/api/ai-accounts/{id}/delete");
+    api21("POST", &url, Some(json!({}))).await.map(|_| ())
+}
+
 /// `POST /api/threads` → `{ ok, id, repo_linked,
 /// worktree_path, worktree_error }`. `worktree_error` is
 /// reported, not hidden: two threads of one agent share one

@@ -1815,6 +1815,7 @@ version = "0.1.0"
 dependencies = [
  "argon2",
  "axum",
+ "base64 0.22.1",
  "futures-util",
  "hex",
  "hmac",
@@ -1822,6 +1823,7 @@ dependencies = [
  "paws-sqlite",
  "rand 0.8.8",
  "reqwest",
+ "ring",
  "serde",
  "serde_json",
  "sha2",

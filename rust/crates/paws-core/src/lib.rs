@@ -48,6 +48,7 @@ pub mod phase19;
 pub use phase19::*;
 pub mod phase21;
 pub use phase21::*;
+pub mod phase23;
 pub mod seed;
 
 /// A workspace member: a human founder or an agent identity.
@@ -1019,7 +1020,11 @@ pub struct NotificationDto {
 /// Version 4 (Phase 22, 30 Nov 2026): `ThreadTurn` carries the
 /// user `prompt`, and `AgentThread` carries the memory-only
 /// `running_turn` flag.
-pub const SNAPSHOT_VERSION: u32 = 4;
+/// Version 5 (Phase 23, 1 Des 2026): `AgentConnection` carries
+/// `cli_args` (the ACP argv: adapters and `acp` subcommands, not
+/// bare CLI names), and `user_ai_accounts` exists server-side
+/// (never in the snapshot).
+pub const SNAPSHOT_VERSION: u32 = 5;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Snapshot {
@@ -2217,6 +2222,7 @@ pub trait WorkspaceStore {
         name: &str,
         slug: &str,
         cli_command: Option<String>,
+        cli_args: Vec<String>,
         acp_endpoint: Option<String>,
         default_model: Option<String>,
     ) -> Result<String, String>;
@@ -6091,6 +6097,7 @@ impl WorkspaceStore for MemoryStore {
         name: &str,
         slug: &str,
         cli_command: Option<String>,
+        cli_args: Vec<String>,
         acp_endpoint: Option<String>,
         default_model: Option<String>,
     ) -> Result<String, String> {
@@ -6099,6 +6106,7 @@ impl WorkspaceStore for MemoryStore {
             name,
             slug,
             cli_command,
+            cli_args,
             acp_endpoint,
             default_model,
         )
