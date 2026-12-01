@@ -32,6 +32,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::phase24::AuthType;
 use crate::ExternalAgentId;
 
 /// An AI provider a Paws user can connect with their own account.
@@ -197,6 +198,17 @@ pub struct UserAiAccount {
     pub model: Option<String>,
     /// Last 4 characters of the key, for display only.
     pub last4: String,
+    /// Phase 24: how the account authenticates. `ApiKey` rows
+    /// (Fase 23) have no OAuth columns; `OAuth` rows have
+    /// `credential_enc` NULL and carry the tokens in the new
+    /// encrypted columns instead. `#[serde(default)]` so older
+    /// stored JSON still parses.
+    #[serde(default)]
+    pub auth_type: AuthType,
+    /// Phase 24: the account's email from the OAuth
+    /// profile/id_token (display only, never a key).
+    #[serde(default)]
+    pub email: Option<String>,
     pub status: AiAccountStatus,
     /// Unix seconds of the last test, `None` when never tested.
     pub last_checked: Option<i64>,

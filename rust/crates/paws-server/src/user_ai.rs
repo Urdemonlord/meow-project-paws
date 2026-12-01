@@ -36,6 +36,7 @@ use base64::Engine;
 use paws_core::phase23::{
     env_for_account, key_last4, validate_ai_account, AiAccountStatus, AiProvider, UserAiAccount,
 };
+use paws_core::phase24::AuthType;
 use rand::RngCore;
 use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, CHACHA20_POLY1305};
 use sha2::{Digest, Sha256};
@@ -163,6 +164,8 @@ fn row_to_account(
     base_url: Option<String>,
     model: Option<String>,
     last4: String,
+    auth_type: String,
+    email: Option<String>,
     status: String,
     last_checked: Option<i64>,
     created_at: i64,
@@ -175,6 +178,8 @@ fn row_to_account(
         base_url,
         model,
         last4,
+        auth_type: AuthType::parse(&auth_type).unwrap_or(AuthType::ApiKey),
+        email,
         status: AiAccountStatus::parse(&status).unwrap_or(AiAccountStatus::Unknown),
         last_checked,
         created_at,
@@ -187,8 +192,8 @@ pub async fn list_accounts(
     pool: &SqlitePool,
     username: &str,
 ) -> Result<Vec<UserAiAccount>, sqlx::Error> {
-    let rows = sqlx::query_as::<_, (String, String, String, String, Option<String>, Option<String>, String, String, Option<i64>, i64)>(
-        "SELECT id, username, provider, label, base_url, model, last4, status, last_checked, created_at FROM user_ai_accounts WHERE LOWER(username) = LOWER(?) ORDER BY created_at, id",
+    let rows = sqlx::query_as::<_, (String, String, String, String, Option<String>, Option<String>, String, String, Option<String>, String, Option<i64>, i64)>(
+        "SELECT id, username, provider, label, base_url, model, last4, auth_type, email, status, last_checked, created_at FROM user_ai_accounts WHERE LOWER(username) = LOWER(?) ORDER BY created_at, id",
     )
     .bind(username)
     .fetch_all(pool)
@@ -196,7 +201,7 @@ pub async fn list_accounts(
     Ok(rows
         .into_iter()
         .filter_map(
-            |(id, username, provider, label, base_url, model, last4, status, last_checked, created_at)| {
+            |(id, username, provider, label, base_url, model, last4, auth_type, email, status, last_checked, created_at)| {
                 row_to_account(
                     id,
                     username,
@@ -205,6 +210,8 @@ pub async fn list_accounts(
                     base_url,
                     model,
                     last4,
+                    auth_type,
+                    email,
                     status,
                     last_checked,
                     created_at,
@@ -221,15 +228,15 @@ pub async fn get_account(
     username: &str,
     id: &str,
 ) -> Result<Option<UserAiAccount>, sqlx::Error> {
-    let row = sqlx::query_as::<_, (String, String, String, String, Option<String>, Option<String>, String, String, Option<i64>, i64)>(
-        "SELECT id, username, provider, label, base_url, model, last4, status, last_checked, created_at FROM user_ai_accounts WHERE id = ? AND LOWER(username) = LOWER(?)",
+    let row = sqlx::query_as::<_, (String, String, String, String, Option<String>, Option<String>, String, String, Option<String>, String, Option<i64>, i64)>(
+        "SELECT id, username, provider, label, base_url, model, last4, auth_type, email, status, last_checked, created_at FROM user_ai_accounts WHERE id = ? AND LOWER(username) = LOWER(?)",
     )
     .bind(id)
     .bind(username)
     .fetch_optional(pool)
     .await?;
     Ok(row.and_then(
-        |(id, username, provider, label, base_url, model, last4, status, last_checked, created_at)| {
+        |(id, username, provider, label, base_url, model, last4, auth_type, email, status, last_checked, created_at)| {
             row_to_account(
                 id,
                 username,
@@ -238,6 +245,8 @@ pub async fn get_account(
                 base_url,
                 model,
                 last4,
+                auth_type,
+                email,
                 status,
                 last_checked,
                 created_at,
@@ -307,7 +316,7 @@ pub async fn create_account(
     let id = format!("uaa-{}-{:08x}", now_unix(), u32::from_be_bytes(rand_bytes));
     let enc = encrypt_api_key(key, api_key);
     sqlx::query(
-        "INSERT INTO user_ai_accounts (id, username, provider, label, base_url, model, credential_enc, last4, status, last_checked, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Unknown', NULL, ?)",
+        "INSERT INTO user_ai_accounts (id, username, provider, label, base_url, model, credential_enc, last4, auth_type, status, last_checked, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'api_key', 'Unknown', NULL, ?)",
     )
     .bind(&id)
     .bind(username)
@@ -358,22 +367,59 @@ pub async fn delete_account(
 /// stored key could not be decrypted (the server key changed, or
 /// the row was hand-edited) — the caller answers 503, never a
 /// silent fallback.
+///
+/// Phase 24: OAuth rows branch here. Claude OAuth resolves to
+/// the same env shape with the ACCESS token as
+/// `ANTHROPIC_AUTH_TOKEN` (design §7.1). Codex OAuth resolves
+/// to an EMPTY env: the subscription login is delivered as a
+/// `$CODEX_HOME/auth.json` file, not env vars, so Codex turns
+/// and tests must use `oauth::resolve_account_runtime`
+/// instead — an empty env here is not a fallback, it is the
+/// honest "this function cannot express a Codex OAuth
+/// account" answer. This function does NOT refresh: lazy
+/// refresh lives in `oauth::resolve_account_runtime`, which
+/// owns the refresh locks.
 pub async fn account_env(
     pool: &SqlitePool,
     key: &[u8],
     username: &str,
     provider: AiProvider,
 ) -> Result<Option<Vec<(String, String)>>, String> {
-    let row: Option<(Option<String>, Option<String>, String)> = sqlx::query_as(
-        "SELECT base_url, model, credential_enc FROM user_ai_accounts WHERE LOWER(username) = LOWER(?) AND provider = ?",
+    let row: Option<(Option<String>, Option<String>, Option<String>, String)> = sqlx::query_as(
+        "SELECT base_url, model, credential_enc, auth_type FROM user_ai_accounts WHERE LOWER(username) = LOWER(?) AND provider = ?",
     )
     .bind(username)
     .bind(provider.slug())
     .fetch_optional(pool)
     .await
     .map_err(|e| e.to_string())?;
-    let Some((base_url, model, enc)) = row else {
+    let Some((base_url, model, enc, auth_type)) = row else {
         return Ok(None);
+    };
+    if AuthType::parse(&auth_type).unwrap_or(AuthType::ApiKey) == AuthType::OAuth {
+        let Some(tokens) = get_oauth_tokens(pool, key, username, provider).await? else {
+            return Err(
+                "token OAuth akun tidak bisa dibaca (kunci server berubah atau data rusak)"
+                    .to_string(),
+            );
+        };
+        return match provider {
+            AiProvider::ClaudeCode => Ok(Some(env_for_account(
+                provider,
+                base_url.as_deref(),
+                &tokens.access_token,
+                model.as_deref(),
+            ))),
+            // Codex OAuth: no env vars carry the login (see the
+            // doc comment above); the runtime path owns it.
+            _ => Ok(Some(vec![])),
+        };
+    }
+    let Some(enc) = enc else {
+        return Err(
+            "kredensial akun tidak bisa didekripsi (kunci server berubah atau data rusak)"
+                .to_string(),
+        );
     };
     let Some(api_key) = decrypt_api_key(key, &enc) else {
         return Err(
@@ -387,6 +433,231 @@ pub async fn account_env(
         &api_key,
         model.as_deref(),
     )))
+}
+
+/// Phase 24: one OAuth account's decrypted tokens. Plaintext
+/// lives only in the caller's memory, for the spawn or the
+/// refresh that needs it.
+#[derive(Clone, Debug)]
+pub struct OAuthTokens {
+    pub access_token: String,
+    pub refresh_token: Option<String>,
+    pub id_token: Option<String>,
+    pub expires_at: Option<i64>,
+    pub last_refresh_at: Option<i64>,
+    pub email: Option<String>,
+    pub provider_data_json: Option<String>,
+}
+
+/// The caller's OAuth tokens for this provider, decrypted.
+/// `Ok(None)` means "no row, or the row is an API-key
+/// account". `Err` means the row claims to be OAuth but a
+/// token cannot be decrypted: the caller answers 503, never
+/// a silent fallback to another credential.
+pub async fn get_oauth_tokens(
+    pool: &SqlitePool,
+    key: &[u8],
+    username: &str,
+    provider: AiProvider,
+) -> Result<Option<OAuthTokens>, String> {
+    let row: Option<(
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<i64>,
+        Option<i64>,
+        Option<String>,
+        Option<String>,
+    )> = sqlx::query_as(
+        "SELECT auth_type, access_token_enc, refresh_token_enc, id_token_enc, expires_at, last_refresh_at, email, provider_data_json FROM user_ai_accounts WHERE LOWER(username) = LOWER(?) AND provider = ?",
+    )
+    .bind(username)
+    .bind(provider.slug())
+    .fetch_optional(pool)
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some((auth_type, access_enc, refresh_enc, id_enc, expires_at, last_refresh_at, email, provider_data_json)) = row else {
+        return Ok(None);
+    };
+    if AuthType::parse(&auth_type).unwrap_or(AuthType::ApiKey) != AuthType::OAuth {
+        return Ok(None);
+    }
+    let decrypt_field = |enc: &Option<String>| -> Result<Option<String>, String> {
+        match enc {
+            None => Ok(None),
+            Some(stored) => decrypt_api_key(key, stored).ok_or_else(|| {
+                "token OAuth akun tidak bisa didekripsi (kunci server berubah atau data rusak)"
+                    .to_string()
+            }).map(Some),
+        }
+    };
+    let Some(access_token) = decrypt_field(&access_enc)? else {
+        return Err(
+            "token OAuth akun tidak bisa dibaca (access token hilang)".to_string(),
+        );
+    };
+    Ok(Some(OAuthTokens {
+        access_token,
+        refresh_token: decrypt_field(&refresh_enc)?,
+        id_token: decrypt_field(&id_enc)?,
+        expires_at,
+        last_refresh_at,
+        email,
+        provider_data_json,
+    }))
+}
+
+/// Phase 24: atomically replace one OAuth account's tokens.
+/// One UPDATE statement, so two writers cannot interleave a
+/// half-old half-new token pair (the Codex rotation hazard:
+/// a rotated refresh token reused revokes the whole session).
+/// A `None` refresh/id token KEEPS the stored value
+/// (`COALESCE`): a refresh response that brings no new refresh
+/// token must not erase the old one (9Router
+/// `mergeRefreshedCredentials`). Returns `false` when the row
+/// is unknown or belongs to someone else.
+#[allow(clippy::too_many_arguments)]
+pub async fn update_oauth_tokens(
+    pool: &SqlitePool,
+    key: &[u8],
+    username: &str,
+    provider: AiProvider,
+    tokens: &OAuthTokens,
+    status: AiAccountStatus,
+) -> Result<bool, String> {
+    let access_enc = encrypt_api_key(key, &tokens.access_token);
+    let refresh_enc = tokens
+        .refresh_token
+        .as_deref()
+        .map(|t| encrypt_api_key(key, t));
+    let id_enc = tokens
+        .id_token
+        .as_deref()
+        .map(|t| encrypt_api_key(key, t));
+    let done = sqlx::query(
+        "UPDATE user_ai_accounts SET access_token_enc = ?, refresh_token_enc = COALESCE(?, refresh_token_enc), id_token_enc = COALESCE(?, id_token_enc), expires_at = ?, email = COALESCE(?, email), provider_data_json = COALESCE(?, provider_data_json), last_refresh_at = ?, last_checked = ?, status = ? WHERE LOWER(username) = LOWER(?) AND provider = ? AND auth_type = 'oauth'",
+    )
+    .bind(access_enc)
+    .bind(refresh_enc)
+    .bind(id_enc)
+    .bind(tokens.expires_at)
+    .bind(&tokens.email)
+    .bind(&tokens.provider_data_json)
+    .bind(tokens.last_refresh_at)
+    .bind(now_unix())
+    .bind(match status {
+        AiAccountStatus::Unknown => "Unknown",
+        AiAccountStatus::Connected => "Connected",
+        AiAccountStatus::Failed => "Failed",
+    })
+    .bind(username)
+    .bind(provider.slug())
+    .execute(pool)
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(done.rows_affected() > 0)
+}
+
+/// Phase 24: create or refresh one OAuth account (one row per
+/// (username, provider), design §5.4). A re-login of the same
+/// account UPDATES the row (label/model kept unless the caller
+/// passes new ones); a first login INSERTs it with
+/// `credential_enc` NULL. Returns the account id. A lost
+/// INSERT race (two logins at once) falls back to UPDATE
+/// instead of answering 500.
+pub async fn upsert_oauth_account(
+    pool: &SqlitePool,
+    key: &[u8],
+    username: &str,
+    provider: AiProvider,
+    label: &str,
+    model: Option<&str>,
+    tokens: &OAuthTokens,
+) -> Result<String, String> {
+    let existing: Option<String> = sqlx::query_scalar(
+        "SELECT id FROM user_ai_accounts WHERE LOWER(username) = LOWER(?) AND provider = ?",
+    )
+    .bind(username)
+    .bind(provider.slug())
+    .fetch_optional(pool)
+    .await
+    .map_err(|e| e.to_string())?;
+    let now = now_unix();
+    if let Some(id) = existing {
+        let label = label.trim();
+        let model = model.map(str::trim).filter(|m| !m.is_empty());
+        let updated = update_oauth_tokens(pool, key, username, provider, tokens, AiAccountStatus::Connected).await?;
+        if !updated {
+            return Err("akun OAuth tidak ditemukan saat memperbarui".to_string());
+        }
+        sqlx::query(
+            "UPDATE user_ai_accounts SET label = COALESCE(NULLIF(?, ''), label), model = COALESCE(?, model) WHERE id = ?",
+        )
+        .bind(label)
+        .bind(model)
+        .bind(&id)
+        .execute(pool)
+        .await
+        .map_err(|e| e.to_string())?;
+        return Ok(id);
+    }
+    let mut rand_bytes = [0u8; 4];
+    rand::rngs::OsRng.fill_bytes(&mut rand_bytes);
+    let id = format!("uaa-{}-{:08x}", now, u32::from_be_bytes(rand_bytes));
+    let access_enc = encrypt_api_key(key, &tokens.access_token);
+    let refresh_enc = tokens
+        .refresh_token
+        .as_deref()
+        .map(|t| encrypt_api_key(key, t));
+    let id_enc = tokens
+        .id_token
+        .as_deref()
+        .map(|t| encrypt_api_key(key, t));
+    let label = if label.trim().is_empty() {
+        provider.label().to_string()
+    } else {
+        label.trim().to_string()
+    };
+    let model = model.map(str::trim).filter(|m| !m.is_empty());
+    let inserted = sqlx::query(
+        "INSERT INTO user_ai_accounts (id, username, provider, label, base_url, model, credential_enc, last4, auth_type, access_token_enc, refresh_token_enc, id_token_enc, expires_at, email, provider_data_json, last_refresh_at, status, last_checked, created_at) VALUES (?, ?, ?, ?, NULL, ?, NULL, ?, 'oauth', ?, ?, ?, ?, ?, ?, ?, 'Connected', ?, ?)",
+    )
+    .bind(&id)
+    .bind(username)
+    .bind(provider.slug())
+    .bind(&label)
+    .bind(model)
+    .bind(key_last4(&tokens.access_token))
+    .bind(access_enc)
+    .bind(refresh_enc)
+    .bind(id_enc)
+    .bind(tokens.expires_at)
+    .bind(&tokens.email)
+    .bind(&tokens.provider_data_json)
+    .bind(tokens.last_refresh_at)
+    .bind(now)
+    .bind(now)
+    .execute(pool)
+    .await;
+    match inserted {
+        Ok(_) => Ok(id),
+        Err(e) if is_unique_violation(&e) => {
+            // Lost the race: the other login created the row.
+            // Update it instead of failing.
+            update_oauth_tokens(pool, key, username, provider, tokens, AiAccountStatus::Connected).await?;
+            let id2: Option<String> = sqlx::query_scalar(
+                "SELECT id FROM user_ai_accounts WHERE LOWER(username) = LOWER(?) AND provider = ?",
+            )
+            .bind(username)
+            .bind(provider.slug())
+            .fetch_optional(pool)
+            .await
+            .map_err(|e| e.to_string())?;
+            id2.ok_or_else(|| "akun OAuth tidak ditemukan sesudah login".to_string())
+        }
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 /// Write one account's test outcome. `false` when the id is

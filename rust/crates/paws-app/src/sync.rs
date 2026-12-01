@@ -810,6 +810,84 @@ pub async fn post_ai_account_delete(id: &str) -> Result<(), String> {
     api21("POST", &url, Some(json!({}))).await.map(|_| ())
 }
 
+/// Phase 24: `POST /api/ai-accounts/oauth/start` →
+/// `{ ok, flow_id, auth_url?, method, redirect_uri? }` (paste /
+/// redirect) or `{ ok, flow_id, verification_uri, user_code,
+/// interval, expires_in }` (device, Codex only). The
+/// `code_verifier` is never in the response: the server holds
+/// it, the browser only holds `flow_id`.
+pub async fn post_oauth_start(
+    provider: &str,
+    method: &str,
+) -> Result<serde_json::Value, String> {
+    api21(
+        "POST",
+        "/api/ai-accounts/oauth/start",
+        Some(json!({ "provider": provider, "method": method })),
+    )
+    .await
+}
+
+/// Phase 24: `POST /api/ai-accounts/oauth/exchange` →
+/// `{ ok, id, email?, provider }`. `code` is a bare code
+/// (optionally `CODE#STATE`); `callback_url` is the full
+/// pasted callback URL. Exactly one of the two is sent.
+pub async fn post_oauth_exchange(
+    flow_id: &str,
+    code: Option<&str>,
+    callback_url: Option<&str>,
+    label: &str,
+    model: &str,
+) -> Result<serde_json::Value, String> {
+    let mut body = json!({ "flow_id": flow_id });
+    if let Some(code) = code.filter(|c| !c.trim().is_empty()) {
+        body["code"] = json!(code.trim());
+    }
+    if let Some(url) = callback_url.filter(|u| !u.trim().is_empty()) {
+        body["callback_url"] = json!(url.trim());
+    }
+    if !label.trim().is_empty() {
+        body["label"] = json!(label.trim());
+    }
+    if !model.trim().is_empty() {
+        body["model"] = json!(model.trim());
+    }
+    api21("POST", "/api/ai-accounts/oauth/exchange", Some(body)).await
+}
+
+/// Phase 24: `POST /api/ai-accounts/oauth/device/poll` →
+/// `{ pending: true }` while the user has not authorized yet,
+/// or `{ ok, id, email?, provider }` once they have.
+pub async fn post_oauth_device_poll(flow_id: &str) -> Result<serde_json::Value, String> {
+    api21(
+        "POST",
+        "/api/ai-accounts/oauth/device/poll",
+        Some(json!({ "flow_id": flow_id })),
+    )
+    .await
+}
+
+/// Phase 24: `POST /api/ai-accounts/oauth/refresh` →
+/// `{ ok, email?, provider }`. A permanently dead token
+/// answers 409 ("sambungkan ulang"), a transient failure
+/// 502 ("coba lagi").
+pub async fn post_oauth_refresh(id: &str) -> Result<serde_json::Value, String> {
+    api21(
+        "POST",
+        "/api/ai-accounts/oauth/refresh",
+        Some(json!({ "id": id })),
+    )
+    .await
+}
+
+/// Phase 24: `POST /api/ai-accounts/:id/disconnect` →
+/// `{ ok }`. Same row delete as the API-key endpoint, named
+/// "Putuskan" in the OAuth UI.
+pub async fn post_oauth_disconnect(id: &str) -> Result<(), String> {
+    let url = format!("/api/ai-accounts/{id}/disconnect");
+    api21("POST", &url, Some(json!({}))).await.map(|_| ())
+}
+
 /// `POST /api/threads` → `{ ok, id, repo_linked,
 /// worktree_path, worktree_error }`. `worktree_error` is
 /// reported, not hidden: two threads of one agent share one

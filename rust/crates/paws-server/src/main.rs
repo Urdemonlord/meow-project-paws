@@ -45,6 +45,7 @@ mod auth;
 mod events;
 mod hermes;
 mod iris;
+mod oauth;
 mod sebarin;
 mod telegram;
 mod user_ai;
@@ -76,6 +77,10 @@ use hermes::{
 };
 use iris::{parse_list_body, IrisClient};
 use paws_core::phase23::{ai_provider_for, AiAccountStatus, AiProvider};
+use paws_core::phase24::{
+    build_auth_url, generate_pkce, new_flow_id, parse_callback_url, supports_oauth, AuthType,
+    OAuthMethod,
+};
 use paws_core::{
     parse_hermes_task_answer, today_from_unix, ApprovalMode, ChatAction, ChatIntentRecord,
     ChatProcessOutcome, ClaimError, EmailMessage, ExternalAgentId, MemoryStore, ProgressCard,
@@ -540,6 +545,16 @@ struct AppState {
     /// the DB is available: the account endpoints then answer
     /// 503, fail-closed, never plaintext storage.
     credentials_key: Option<Arc<Vec<u8>>>,
+    /// Phase 24: one refresh mutex per (username, provider),
+    /// so two turns racing a Codex refresh wait for the same
+    /// result instead of firing two refreshes (a rotated
+    /// refresh token reused revokes the whole OpenAI session).
+    oauth_refresh_locks: oauth::OAuthRefreshLocks,
+    /// Phase 24: mock OAuth base URL from
+    /// `PAWS_OAUTH_MOCK_BASE_URL` (tests/verify only): when
+    /// set, every provider endpoint is rewritten to this
+    /// origin. `None` in production.
+    oauth_mock_base: Option<String>,
     /// Phase 06: IRIS webmail client (env-configured, or
     /// unconfigured when the env vars are absent).
     iris: Arc<IrisClient>,
@@ -3422,23 +3437,45 @@ fn credentials_key_or_503(
     ))
 }
 
-/// The spawn env for the calling user's account of this
-/// provider. `None` provider means no per-user mapping: the
-/// caller then runs the adapter-only handshake (test) or
-/// refuses the turn (turn handler checks that itself).
-/// Mapped + no account -> 409; the server key unavailable or
-/// the stored key undecryptable -> 503.
-async fn account_env_for_user(
+/// The spawn environment for the calling user's account of
+/// this provider, plus the Codex temp-home guard when the
+/// account needs one. `None` provider means no per-user
+/// mapping: the caller then runs the adapter-only handshake
+/// (test) or refuses the turn (turn handler checks that
+/// itself). Mapped + no account -> 409; a permanently dead
+/// OAuth token -> 409 "sambungkan ulang"; a transient
+/// refresh failure -> 502; the server key unavailable or
+/// the stored credential undecryptable -> 503.
+///
+/// The returned runtime MUST be held across the whole spawn
+/// (test handshake or turn) and dropped after: dropping it
+/// deletes the Codex temp home. Phase 24 replaces the
+/// Phase 23 `account_env_for_user` (env only) because a
+/// Codex OAuth account has no env form at all.
+async fn account_runtime_for_user(
     state: &AppState,
     username: &str,
     provider: Option<AiProvider>,
-) -> Result<Vec<(String, String)>, (StatusCode, Json<serde_json::Value>)> {
+) -> Result<oauth::AccountRuntime, (StatusCode, Json<serde_json::Value>)> {
     let Some(provider) = provider else {
-        return Ok(vec![]);
+        return Ok(oauth::AccountRuntime {
+            env: vec![],
+            codex_home: None,
+        });
     };
     let key = credentials_key_or_503(state)?;
-    match user_ai::account_env(&state.pool, &key, username, provider).await {
-        Ok(Some(env)) => Ok(env),
+    let config = oauth::config_for(provider, state.oauth_mock_base.as_deref());
+    match oauth::resolve_account_runtime(
+        &state.pool,
+        &key,
+        &state.oauth_refresh_locks,
+        username,
+        provider,
+        config.as_ref(),
+    )
+    .await
+    {
+        Ok(Some(runtime)) => Ok(runtime),
         Ok(None) => Err(err21(
             StatusCode::CONFLICT,
             &format!(
@@ -3446,9 +3483,23 @@ async fn account_env_for_user(
                 provider.label()
             ),
         )),
-        Err(reason) => Err((
+        Err(oauth::RuntimeError::Permanent(message)) => {
+            Err(err21(StatusCode::CONFLICT, &message))
+        }
+        Err(oauth::RuntimeError::Transient(message)) => Err((
+            StatusCode::BAD_GATEWAY,
+            Json(json!({"error": message})),
+        )),
+        Err(oauth::RuntimeError::Decrypt(message)) => Err((
             StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({"error": reason})),
+            Json(json!({"error": message})),
+        )),
+        Err(oauth::RuntimeError::NoAccount) => Err(err21(
+            StatusCode::CONFLICT,
+            &format!(
+                "Belum ada akun AI untuk {} — sambungkan akun AI kamu dulu di halaman Sambungan Agent",
+                provider.label()
+            ),
         )),
     }
 }
@@ -3548,18 +3599,52 @@ async fn test_ai_account(
         ));
     };
     let conn = conn.clone();
-    let env = user_ai::account_env(&state.pool, &key, &username, account.provider)
-        .await
-        .map_err(|reason| {
-            (
-                StatusCode::SERVICE_UNAVAILABLE,
-                Json(json!({"error": reason})),
-            )
-        })?
-        .ok_or_else(|| err21(StatusCode::NOT_FOUND, "akun AI tidak ditemukan"))?;
+    // Phase 24: the test runs with the resolved runtime
+    // (Claude env, or a Codex temp CODEX_HOME held for the
+    // whole handshake and deleted after). The runtime is
+    // dropped at the end of this handler on every path.
+    let runtime = account_runtime_for_user(&state, &username, Some(account.provider)).await?;
     let cwd = env::current_dir().unwrap_or_else(|_| worktree::worktree_root());
-    let outcome = agent21::test_connection(&conn, &cwd, &env).await;
     let now = paws_core::now_unix() as i64;
+    let mut outcome = agent21::test_connection(&conn, &cwd, &runtime.env).await;
+    // Phase 24 §6(d): one retry after a refresh, and only
+    // when the token was already expired at spawn time (a
+    // token expiring mid-handshake). A second failure stands:
+    // retrying again would only mask the real error.
+    if !outcome.ok && account.auth_type == AuthType::OAuth {
+        let expired = user_ai::get_oauth_tokens(&state.pool, &key, &username, account.provider)
+            .await
+            .ok()
+            .flatten()
+            .and_then(|t| t.expires_at)
+            .map(|exp| exp <= now)
+            .unwrap_or(false);
+        if expired {
+            if let Some(config) =
+                oauth::config_for(account.provider, state.oauth_mock_base.as_deref())
+            {
+                if oauth::refresh_account(
+                    &state.pool,
+                    &key,
+                    &state.oauth_refresh_locks,
+                    &username,
+                    account.provider,
+                    &config,
+                    true,
+                )
+                .await
+                .is_ok()
+                {
+                    if let Ok(runtime2) =
+                        account_runtime_for_user(&state, &username, Some(account.provider)).await
+                    {
+                        outcome = agent21::test_connection(&conn, &cwd, &runtime2.env).await;
+                    }
+                }
+            }
+        }
+    }
+    drop(runtime);
     let status = outcome.status;
     // The test ran: Connected stays Connected, anything else is
     // a failed test for this account (the handshake did not
@@ -3597,15 +3682,583 @@ async fn delete_ai_account(
     let Some(username) = authed_user(&state, &headers).await else {
         return Err(unauthorized());
     };
-    // Deleting a row needs no decryption, so it does not need
-    // the credentials key.
-    let deleted = user_ai::delete_account(&state.pool, &username, &id)
+    delete_own_ai_account(&state, &username, &id).await
+}
+
+/// Shared by the API-key delete endpoint and the OAuth
+/// "Putuskan" endpoint (design §5.7): deleting a row needs
+/// no decryption, so it does not need the credentials key.
+async fn delete_own_ai_account(
+    state: &AppState,
+    username: &str,
+    id: &str,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let deleted = user_ai::delete_account(&state.pool, username, id)
         .await
         .map_err(|_| err21(StatusCode::INTERNAL_SERVER_ERROR, "gagal menghapus akun AI"))?;
     if !deleted {
         return Err(err21(StatusCode::NOT_FOUND, "akun AI tidak ditemukan"));
     }
     Ok(Json(json!({"ok": true})))
+}
+
+// Phase 24: OAuth endpoints (design §5). Every endpoint
+// needs a session and is scoped to the calling username;
+// another user's id/flow answers 404, never 403. No
+// endpoint ever returns a token, a code verifier, or a
+// state value.
+
+/// The public origin of this Paws server, for the
+/// best-effort `redirect` mode callback URI: env
+/// `PAWS_PUBLIC_ORIGIN` first, else the request Host
+/// header as `https://<host>`, else the production origin.
+fn paws_origin(headers: &HeaderMap) -> String {
+    if let Ok(origin) = std::env::var("PAWS_PUBLIC_ORIGIN") {
+        if !origin.trim().is_empty() {
+            return origin.trim().trim_end_matches('/').to_string();
+        }
+    }
+    if let Some(host) = headers
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .filter(|h| !h.is_empty())
+    {
+        return format!("https://{host}");
+    }
+    "https://paws.meowlabs.id".to_string()
+}
+
+#[derive(Deserialize)]
+struct StartOAuthBody {
+    provider: String,
+    #[serde(default)]
+    method: Option<String>,
+}
+
+async fn start_oauth(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<StartOAuthBody>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let Some(username) = authed_user(&state, &headers).await else {
+        return Err(unauthorized());
+    };
+    // Starting a flow the server cannot finish (no
+    // encryption key to store the tokens with) would waste
+    // the user's login: fail fast here, not at exchange.
+    let _key = credentials_key_or_503(&state)?;
+    let Some(provider) = AiProvider::parse(&body.provider) else {
+        return Err(err21(
+            StatusCode::BAD_REQUEST,
+            "provider tidak dikenal (claude-code, codex, opencode)",
+        ));
+    };
+    if !supports_oauth(provider) {
+        return Err(err21(
+            StatusCode::BAD_REQUEST,
+            "provider ini belum mendukung OAuth, pakai API key",
+        ));
+    }
+    let method = OAuthMethod::parse(body.method.as_deref().unwrap_or("paste")).ok_or_else(
+        || err21(StatusCode::BAD_REQUEST, "method tidak dikenal (paste, redirect, device)"),
+    )?;
+    if method == OAuthMethod::Device && provider != AiProvider::Codex {
+        return Err(err21(
+            StatusCode::BAD_REQUEST,
+            "device code hanya tersedia untuk Codex",
+        ));
+    }
+    let Some(config) = oauth::config_for(provider, state.oauth_mock_base.as_deref()) else {
+        return Err(err21(
+            StatusCode::BAD_REQUEST,
+            "provider ini belum mendukung OAuth, pakai API key",
+        ));
+    };
+    oauth::sweep_expired_flows(&state.pool, &username).await;
+    let (verifier, challenge, flow_state) = generate_pkce();
+    let now = paws_core::now_unix() as i64;
+    let flow_id = new_flow_id(now);
+    match method {
+        OAuthMethod::Device => {
+            let device = oauth::request_device_code(&config).await.map_err(|reason| {
+                (
+                    StatusCode::BAD_GATEWAY,
+                    Json(json!({"error": reason})),
+                )
+            })?;
+            let flow = oauth::OAuthFlow {
+                id: flow_id.clone(),
+                username: username.clone(),
+                provider,
+                state: flow_state,
+                code_verifier: Some(verifier),
+                redirect_uri: config.paste_redirect_uri.to_string(),
+                auth_method: OAuthMethod::Device,
+                device_code: Some(device.device_auth_id),
+                device_user_code: Some(device.user_code.clone()),
+                created_at: now,
+                expires_at: now + oauth::flow_ttl_secs(),
+            };
+            oauth::create_flow(&state.pool, &flow)
+                .await
+                .map_err(|_| err21(StatusCode::INTERNAL_SERVER_ERROR, "gagal memulai alur OAuth"))?;
+            Ok(Json(json!({
+                "ok": true,
+                "flow_id": flow_id,
+                "method": "device",
+                "verification_uri": device.verification_uri,
+                "user_code": device.user_code,
+                "interval": device.interval_secs,
+                "expires_in": device.expires_in_secs,
+            })))
+        }
+        _ => {
+            let redirect_uri = if method == OAuthMethod::Redirect {
+                config.paws_callback_uri(&paws_origin(&headers))
+            } else {
+                config.paste_redirect_uri.to_string()
+            };
+            let auth_url = build_auth_url(&config, &redirect_uri, &flow_state, &challenge);
+            let flow = oauth::OAuthFlow {
+                id: flow_id.clone(),
+                username,
+                provider,
+                state: flow_state,
+                code_verifier: Some(verifier),
+                redirect_uri: redirect_uri.clone(),
+                auth_method: method,
+                device_code: None,
+                device_user_code: None,
+                created_at: now,
+                expires_at: now + oauth::flow_ttl_secs(),
+            };
+            oauth::create_flow(&state.pool, &flow)
+                .await
+                .map_err(|_| err21(StatusCode::INTERNAL_SERVER_ERROR, "gagal memulai alur OAuth"))?;
+            Ok(Json(json!({
+                "ok": true,
+                "flow_id": flow_id,
+                "auth_url": auth_url,
+                "method": method.slug(),
+                "redirect_uri": redirect_uri,
+            })))
+        }
+    }
+}
+
+/// Exchange one flow's code for tokens and store the
+/// account (design §5.4). Used by the paste exchange
+/// endpoint and, internally, by the redirect callback and
+/// the device poll. The flow row is deleted on every exit
+/// (success or failure): a code is single-use at the
+/// provider, and a stored flow is a replayable login.
+async fn complete_oauth_flow(
+    state: &AppState,
+    username: &str,
+    flow: &oauth::OAuthFlow,
+    code: &str,
+    label: Option<&str>,
+    model: Option<&str>,
+) -> Result<(String, Option<String>), (StatusCode, Json<serde_json::Value>)> {
+    let Some(config) = oauth::config_for(flow.provider, state.oauth_mock_base.as_deref()) else {
+        let _ = oauth::delete_flow(&state.pool, &flow.id).await;
+        return Err(err21(
+            StatusCode::BAD_REQUEST,
+            "provider ini belum mendukung OAuth",
+        ));
+    };
+    let exchanged = oauth::exchange_code(
+        &config,
+        code,
+        &flow.redirect_uri,
+        flow.code_verifier.as_deref(),
+        &flow.state,
+    )
+    .await;
+    let tokens = match exchanged {
+        Ok(tokens) => tokens,
+        Err(reason) => {
+            let _ = oauth::delete_flow(&state.pool, &flow.id).await;
+            return Err((
+                StatusCode::BAD_GATEWAY,
+                Json(json!({"error": reason})),
+            ));
+        }
+    };
+    let claude_email = if flow.provider == AiProvider::ClaudeCode {
+        oauth::fetch_claude_profile_email(&config, &tokens.access_token).await
+    } else {
+        None
+    };
+    store_oauth_tokens(
+        state,
+        username,
+        flow,
+        tokens,
+        claude_email,
+        label,
+        model,
+    )
+    .await
+}
+
+/// Map raw tokens, upsert the account, delete the flow row.
+/// The flow is deleted on every exit (success or storage
+/// failure): a code is single-use, and a stored flow is a
+/// replayable login.
+async fn store_oauth_tokens(
+    state: &AppState,
+    username: &str,
+    flow: &oauth::OAuthFlow,
+    tokens: oauth::TokenSet,
+    claude_email: Option<String>,
+    label: Option<&str>,
+    model: Option<&str>,
+) -> Result<(String, Option<String>), (StatusCode, Json<serde_json::Value>)> {
+    let key = credentials_key_or_503(state)?;
+    let mapped = oauth::map_tokens(flow.provider, tokens, claude_email, paws_core::now_unix() as i64);
+    let email = mapped.email.clone();
+    let stored = user_ai::upsert_oauth_account(
+        &state.pool,
+        &key,
+        username,
+        flow.provider,
+        label.unwrap_or(""),
+        model,
+        &mapped,
+    )
+    .await;
+    let _ = oauth::delete_flow(&state.pool, &flow.id).await;
+    match stored {
+        Ok(id) => Ok((id, email)),
+        Err(reason) => Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error": reason})),
+        )),
+    }
+}
+
+#[derive(Deserialize)]
+struct ExchangeOAuthBody {
+    flow_id: String,
+    #[serde(default)]
+    code: Option<String>,
+    #[serde(default)]
+    callback_url: Option<String>,
+    #[serde(default)]
+    label: Option<String>,
+    #[serde(default)]
+    model: Option<String>,
+}
+
+async fn exchange_oauth(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<ExchangeOAuthBody>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let Some(username) = authed_user(&state, &headers).await else {
+        return Err(unauthorized());
+    };
+    let Some(flow) = oauth::get_flow_by_id(&state.pool, &username, &body.flow_id)
+        .await
+        .map_err(|_| err21(StatusCode::INTERNAL_SERVER_ERROR, "gagal membaca alur OAuth"))?
+    else {
+        return Err(err21(StatusCode::NOT_FOUND, "alur OAuth tidak ditemukan"));
+    };
+    // The pasted input: a full callback URL, or a bare code
+    // (optionally `CODE#STATE`). A state that IS present
+    // must match the flow; a missing state is accepted
+    // because the flow id (unguessable, user-scoped) already
+    // binds this exchange to the flow that started it.
+    let raw = body
+        .callback_url
+        .as_deref()
+        .or(body.code.as_deref())
+        .ok_or_else(|| err21(StatusCode::BAD_REQUEST, "code atau callback_url wajib diisi"))?;
+    let (code, pasted_state) = parse_callback_url(raw).map_err(|reason| {
+        err21(StatusCode::BAD_REQUEST, &reason)
+    })?;
+    if let Some(pasted) = pasted_state {
+        if pasted != flow.state {
+            let _ = oauth::delete_flow(&state.pool, &flow.id).await;
+            return Err(err21(
+                StatusCode::BAD_REQUEST,
+                "state callback tidak cocok dengan alur ini",
+            ));
+        }
+    }
+    let (id, email) = complete_oauth_flow(
+        &state,
+        &username,
+        &flow,
+        &code,
+        body.label.as_deref(),
+        body.model.as_deref(),
+    )
+    .await?;
+    Ok(Json(json!({
+        "ok": true,
+        "id": id,
+        "email": email,
+        "provider": flow.provider.slug(),
+    })))
+}
+
+fn oauth_error_page(message: &str) -> axum::response::Html<String> {
+    axum::response::Html(format!(
+        "<!DOCTYPE html><html lang=\"id\"><head><meta charset=\"utf-8\"><title>Paws OAuth</title></head>\
+        <body><p>{message}</p><p><a href=\"/agents/connections\">Kembali ke Paws</a></p></body></html>"
+    ))
+}
+
+/// `GET /api/ai-accounts/oauth/callback/<provider>`:
+/// best-effort redirect mode (design §5.2, §3.1). The
+/// browser that opens this URL just came from the
+/// provider; the session cookie usually travels with it,
+/// but a cross-site redirect may drop it, so the flow's
+/// `state` (a 256-bit random secret in the callback URL
+/// itself) is accepted as the credential when no session
+/// is present, and a present session must own the flow.
+/// The response is plain HTML that sends the browser back
+/// to the connections page, never JSON.
+async fn oauth_callback(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    axum::extract::Path(provider_slug): axum::extract::Path<String>,
+    axum::extract::Query(query): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> axum::response::Html<String> {
+    let redirect_back = |ok: bool| {
+        let suffix = if ok { "?oauth=ok" } else { "?oauth=error" };
+        format!("/agents/connections{suffix}")
+    };
+    let Some(provider) = AiProvider::parse(&provider_slug) else {
+        return oauth_error_page("Provider tidak dikenal.");
+    };
+    if let Some(error) = query.get("error") {
+        if let Some(flow_state) = query.get("state") {
+            if let Ok(Some(flow)) = oauth::get_flow_by_state(&state.pool, flow_state).await {
+                let _ = oauth::delete_flow(&state.pool, &flow.id).await;
+            }
+        }
+        let _ = error;
+        return oauth_error_page(
+            "Provider menolak otorisasi. Ulangi dari halaman Sambungan Agent.",
+        );
+    }
+    let (Some(code), Some(flow_state)) = (query.get("code"), query.get("state")) else {
+        return oauth_error_page(
+            "Callback tidak mengandung code. Ulangi dari halaman Sambungan Agent.",
+        );
+    };
+    let Ok(Some(flow)) = oauth::get_flow_by_state(&state.pool, flow_state).await else {
+        return oauth_error_page(
+            "Alur OAuth kedaluwarsa atau tidak dikenal. Ulangi dari halaman Sambungan Agent.",
+        );
+    };
+    if flow.provider != provider {
+        let _ = oauth::delete_flow(&state.pool, &flow.id).await;
+        return oauth_error_page(
+            "Provider callback tidak cocok dengan alur ini. Ulangi dari halaman Sambungan Agent.",
+        );
+    }
+    if let Some(username) = authed_user(&state, &headers).await {
+        if !username.eq_ignore_ascii_case(&flow.username) {
+            return oauth_error_page(
+                "Alur ini milik pengguna lain. Ulangi dari halaman Sambungan Agent.",
+            );
+        }
+    }
+    let username = flow.username.clone();
+    match complete_oauth_flow(&state, &username, &flow, code, None, None).await {
+        Ok(_) => axum::response::Html(format!(
+            "<!DOCTYPE html><html lang=\"id\"><head><meta charset=\"utf-8\"><meta http-equiv=\"refresh\" content=\"0; url={}\"><title>Paws OAuth</title></head>\
+            <body><p>Akun tersambung. <a href=\"{}\">Kembali ke Paws</a></p></body></html>",
+            redirect_back(true),
+            redirect_back(true)
+        )),
+        Err(_) => oauth_error_page(
+            "Penukaran code gagal. Ulangi dari halaman Sambungan Agent.",
+        ),
+    }
+}
+
+#[derive(Deserialize)]
+struct DevicePollBody {
+    flow_id: String,
+}
+
+async fn device_poll_oauth(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<DevicePollBody>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let Some(username) = authed_user(&state, &headers).await else {
+        return Err(unauthorized());
+    };
+    let Some(flow) = oauth::get_flow_by_id(&state.pool, &username, &body.flow_id)
+        .await
+        .map_err(|_| err21(StatusCode::INTERNAL_SERVER_ERROR, "gagal membaca alur OAuth"))?
+    else {
+        return Err(err21(StatusCode::NOT_FOUND, "alur OAuth tidak ditemukan"));
+    };
+    if flow.auth_method != OAuthMethod::Device || flow.provider != AiProvider::Codex {
+        return Err(err21(
+            StatusCode::BAD_REQUEST,
+            "alur ini bukan device code Codex",
+        ));
+    }
+    let Some(device_auth_id) = flow.device_code.clone() else {
+        let _ = oauth::delete_flow(&state.pool, &flow.id).await;
+        return Err(err21(
+            StatusCode::BAD_REQUEST,
+            "alur device code ini rusak, mulai lagi",
+        ));
+    };
+    let Some(config) = oauth::config_for(flow.provider, state.oauth_mock_base.as_deref()) else {
+        return Err(err21(
+            StatusCode::BAD_REQUEST,
+            "provider ini belum mendukung OAuth",
+        ));
+    };
+    // The poll body is `{device_auth_id, user_code}` (the
+    // Codex device flow): both halves were stored at start.
+    let user_code = flow.device_user_code.clone().unwrap_or_default();
+    let polled = oauth::poll_device_code(&config, &device_auth_id, &user_code)
+        .await
+        .map_err(|reason| (StatusCode::BAD_GATEWAY, Json(json!({"error": reason}))))?;
+    match polled {
+        oauth::DevicePoll::Pending => Ok(Json(json!({ "pending": true }))),
+        oauth::DevicePoll::Denied(message) => {
+            let _ = oauth::delete_flow(&state.pool, &flow.id).await;
+            Err((
+                StatusCode::GONE,
+                Json(json!({"error": message})),
+            ))
+        }
+        oauth::DevicePoll::Code {
+            authorization_code,
+            code_verifier,
+        } => {
+            let verifier = code_verifier
+                .as_deref()
+                .or(flow.code_verifier.as_deref());
+            // Exchange with the device flow's verifier (or the
+            // one the poll returned): the token endpoint gets
+            // the same redirect URI the flow started with.
+            let exchanged = oauth::exchange_code(
+                &config,
+                &authorization_code,
+                &flow.redirect_uri,
+                verifier,
+                &flow.state,
+            )
+            .await;
+            let tokens = match exchanged {
+                Ok(tokens) => tokens,
+                Err(reason) => {
+                    let _ = oauth::delete_flow(&state.pool, &flow.id).await;
+                    return Err((
+                        StatusCode::BAD_GATEWAY,
+                        Json(json!({"error": reason})),
+                    ));
+                }
+            };
+            let (id, email) = store_oauth_tokens(&state, &username, &flow, tokens, None, None, None).await?;
+            Ok(Json(json!({
+                "ok": true,
+                "id": id,
+                "email": email,
+                "provider": flow.provider.slug(),
+            })))
+        }
+        oauth::DevicePoll::Tokens(tokens) => {
+            let (id, email) = store_oauth_tokens(&state, &username, &flow, tokens, None, None, None).await?;
+            Ok(Json(json!({
+                "ok": true,
+                "id": id,
+                "email": email,
+                "provider": flow.provider.slug(),
+            })))
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct RefreshOAuthBody {
+    id: String,
+}
+
+async fn refresh_oauth(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<RefreshOAuthBody>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let Some(username) = authed_user(&state, &headers).await else {
+        return Err(unauthorized());
+    };
+    let key = credentials_key_or_503(&state)?;
+    let Some(account) = user_ai::get_account(&state.pool, &username, &body.id)
+        .await
+        .map_err(|_| err21(StatusCode::INTERNAL_SERVER_ERROR, "gagal membaca akun AI"))?
+    else {
+        return Err(err21(StatusCode::NOT_FOUND, "akun AI tidak ditemukan"));
+    };
+    if account.auth_type != AuthType::OAuth {
+        return Err(err21(
+            StatusCode::BAD_REQUEST,
+            "akun API key tidak punya token OAuth untuk diperbarui",
+        ));
+    }
+    let Some(config) = oauth::config_for(account.provider, state.oauth_mock_base.as_deref())
+    else {
+        return Err(err21(
+            StatusCode::BAD_REQUEST,
+            "provider ini belum mendukung OAuth",
+        ));
+    };
+    match oauth::refresh_account(
+        &state.pool,
+        &key,
+        &state.oauth_refresh_locks,
+        &username,
+        account.provider,
+        &config,
+        true,
+    )
+    .await
+    {
+        Ok(tokens) => Ok(Json(json!({
+            "ok": true,
+            "email": tokens.email,
+            "provider": account.provider.slug(),
+        }))),
+        Err(oauth::RefreshError::Permanent(_)) => Err(err21(
+            StatusCode::CONFLICT,
+            "token sudah tidak berlaku, sambungkan ulang akun ini",
+        )),
+        Err(oauth::RefreshError::Transient(_)) => Err((
+            StatusCode::BAD_GATEWAY,
+            Json(json!({"error": "refresh token gagal, coba lagi"})),
+        )),
+        Err(oauth::RefreshError::NoAccount) => {
+            Err(err21(StatusCode::NOT_FOUND, "akun AI tidak ditemukan"))
+        }
+        Err(oauth::RefreshError::Decrypt(reason)) => Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error": reason})),
+        )),
+    }
+}
+
+async fn disconnect_oauth(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let Some(username) = authed_user(&state, &headers).await else {
+        return Err(unauthorized());
+    };
+    delete_own_ai_account(&state, &username, &id).await
 }
 
 async fn create_connection(
@@ -3646,12 +4299,14 @@ async fn test_connection_handler(
     };
     let conn = conn.clone();
     let cwd = env::current_dir().unwrap_or_else(|_| worktree::worktree_root());
-    // Phase 23: a mapped provider is tested with the CALLING
-    // user's account env (no account = fail fast, 409). An
-    // unmapped provider keeps the adapter-only handshake.
-    let account_env =
-        account_env_for_user(&state, &username, ai_provider_for(&conn.agent_id)).await?;
-    let outcome = agent21::test_connection(&conn, &cwd, &account_env).await;
+    // Phase 23/24: a mapped provider is tested with the
+    // CALLING user's account runtime (no account = fail
+    // fast, 409). An unmapped provider keeps the
+    // adapter-only handshake.
+    let runtime =
+        account_runtime_for_user(&state, &username, ai_provider_for(&conn.agent_id)).await?;
+    let outcome = agent21::test_connection(&conn, &cwd, &runtime.env).await;
+    drop(runtime);
     let now = paws_core::now_unix() as i64;
     let status = outcome.status;
     let hint = Some(outcome.detail.clone());
@@ -3930,16 +4585,20 @@ async fn run_thread_turn(
     // custom agents too, which broke the three agent22
     // integration tests and the custom-agent turn feature.)
     let provider = ai_provider_for(&conn.agent_id);
-    let account_env = match provider {
-        Some(p) => account_env_for_user(&state, &username, Some(p)).await?,
+    let runtime = match provider {
+        Some(p) => account_runtime_for_user(&state, &username, Some(p)).await?,
         None if conn.kind == paws_core::AgentConnectionKind::Builtin => {
             return Err(err21(
                 StatusCode::CONFLICT,
                 "agent ini belum mendukung akun per user; butuh login di VPS",
             ));
         }
-        None => vec![],
+        None => oauth::AccountRuntime {
+            env: vec![],
+            codex_home: None,
+        },
     };
+    let account_env = runtime.env.clone();
     let cli_args = conn.cli_args.clone();
     let Some(worktree_path) = thread.worktree_path.clone() else {
         return Err(err21(
@@ -4026,6 +4685,9 @@ async fn run_thread_turn(
             return Err(err21(StatusCode::BAD_GATEWAY, &reason));
         }
     };
+    // Phase 24: the turn is over on every path past here, so
+    // the Codex temp home (if any) is deleted now.
+    drop(runtime);
     let summary = {
         let first = outcome.agent_text.lines().next().unwrap_or("").trim();
         let mut summary: String = first.chars().take(200).collect();
@@ -4627,6 +5289,8 @@ async fn main() {
         // the rest of Paws does not need it.
         credentials_key: user_ai::load_or_create_credentials_key(&db_path())
             .map(Arc::new),
+        oauth_refresh_locks: oauth::new_refresh_locks(),
+        oauth_mock_base: oauth::mock_base_from_env(),
         iris: iris.clone(),
         sebarin: sebarin.clone(),
         zapsend: zapsend.clone(),
@@ -4719,6 +5383,23 @@ async fn main() {
         )
         .route("/api/ai-accounts/{id}/test", post(test_ai_account))
         .route("/api/ai-accounts/{id}/delete", post(delete_ai_account))
+        // Phase 24: OAuth (design §5). Static `oauth`
+        // segments win over the `{id}` routes above.
+        .route("/api/ai-accounts/oauth/start", post(start_oauth))
+        .route(
+            "/api/ai-accounts/oauth/callback/{provider}",
+            get(oauth_callback),
+        )
+        .route("/api/ai-accounts/oauth/exchange", post(exchange_oauth))
+        .route(
+            "/api/ai-accounts/oauth/device/poll",
+            post(device_poll_oauth),
+        )
+        .route("/api/ai-accounts/oauth/refresh", post(refresh_oauth))
+        .route(
+            "/api/ai-accounts/{id}/disconnect",
+            post(disconnect_oauth),
+        )
         .route(
             "/api/agents/connections/{id}/delete",
             post(delete_connection),
