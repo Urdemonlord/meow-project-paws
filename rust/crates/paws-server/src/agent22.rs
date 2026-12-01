@@ -135,18 +135,23 @@ pub fn run_turn_timeout() -> Duration {
         .unwrap_or(DEFAULT_TURN_TIMEOUT)
 }
 
-/// Run one turn: spawn `cli`, handshake, open a session in
-/// `cwd`, send `prompt`, stream progress through `on_event`,
-/// and return the stop reason + agent text. The child is
-/// always killed and reaped before this returns.
+/// Run one turn: spawn `cli` with `args` and `extra_env`
+/// (Phase 23: the calling user's AI account env), handshake,
+/// open a session in `cwd`, send `prompt`, stream progress
+/// through `on_event`, and return the stop reason + agent text.
+/// The child is always killed and reaped before this returns.
 pub async fn run_turn(
     cli: &str,
+    args: &[String],
+    extra_env: &[(String, String)],
     cwd: &Path,
     prompt: &str,
     timeout: Duration,
     on_event: impl Fn(TurnEvent) + Send + Sync,
 ) -> Result<TurnOutcome, TurnError> {
     let mut child = Command::new(cli)
+        .args(args)
+        .envs(extra_env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
         .current_dir(cwd)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
@@ -638,6 +643,8 @@ for line in sys.stdin:
         let (seen, cb) = events();
         let outcome = run_turn(
             &cli.to_string_lossy(),
+            &[],
+            &[],
             dir.path(),
             "Buatkan hasil.txt",
             Duration::from_secs(30),
@@ -687,6 +694,8 @@ for line in sys.stdin:
         let (_seen, cb) = events();
         let outcome = run_turn(
             &path.to_string_lossy(),
+            &[],
+            &[],
             dir.path(),
             "Kerja",
             Duration::from_secs(2),
@@ -705,6 +714,8 @@ for line in sys.stdin:
         let (_seen, cb) = events();
         let outcome = run_turn(
             &path.to_string_lossy(),
+            &[],
+            &[],
             dir.path(),
             "Kerja",
             Duration::from_secs(1),
@@ -731,6 +742,8 @@ for line in sys.stdin:
         let (_seen, cb) = events();
         let outcome = run_turn(
             &path.to_string_lossy(),
+            &[],
+            &[],
             dir.path(),
             "Kerja",
             Duration::from_secs(30),
@@ -749,6 +762,8 @@ for line in sys.stdin:
         let (_seen, cb) = events();
         let outcome = run_turn(
             "/tmp/paws-tidak-ada-cli-xyz",
+            &[],
+            &[],
             Path::new("/tmp"),
             "Kerja",
             Duration::from_secs(30),
@@ -804,6 +819,8 @@ for line in sys.stdin:
         let (_seen, cb) = events();
         let outcome = run_turn(
             &path.to_string_lossy(),
+            &[],
+            &[],
             dir.path(),
             "Baca a.txt",
             Duration::from_secs(30),
@@ -876,6 +893,8 @@ for line in sys.stdin:
         let (_seen, cb) = events();
         let outcome = run_turn(
             &path.to_string_lossy(),
+            &[],
+            &[],
             dir.path(),
             "Kerja",
             Duration::from_secs(30),

@@ -1477,13 +1477,19 @@ async fn load_snapshot(pool: &SqlitePool) -> Result<Option<Snapshot>, sqlx::Erro
     // hand-edited database: every write path validates it) is
     // skipped, never stored under a wrong agent.
     let agent_connections: Vec<AgentConnection> = sqlx::query(
-        "SELECT id, agent_id, name, kind, cli_command, acp_endpoint, default_model, status, last_checked, login_hint FROM agent_connections ORDER BY rowid",
+        "SELECT id, agent_id, name, kind, cli_command, cli_args_json, acp_endpoint, default_model, status, last_checked, login_hint FROM agent_connections ORDER BY rowid",
     )
     .fetch_all(pool)
     .await?
     .iter()
     .filter_map(|r| {
         let agent_id = ExternalAgentId::parse(&r.get::<String, _>("agent_id"))?;
+        let cli_args: Vec<String> = r
+            .try_get::<Option<String>, _>("cli_args_json")
+            .ok()
+            .flatten()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
         Some(AgentConnection {
             id: r.get("id"),
             agent_id,
@@ -1493,6 +1499,7 @@ async fn load_snapshot(pool: &SqlitePool) -> Result<Option<Snapshot>, sqlx::Erro
                 _ => AgentConnectionKind::Custom,
             },
             cli_command: r.try_get::<Option<String>, _>("cli_command").ok().flatten(),
+            cli_args,
             acp_endpoint: r.try_get::<Option<String>, _>("acp_endpoint").ok().flatten(),
             default_model: r.try_get::<Option<String>, _>("default_model").ok().flatten(),
             status: AgentConnectionStatus::parse(&r.get::<String, _>("status"))
@@ -2319,7 +2326,7 @@ async fn persist_snapshot(pool: &SqlitePool, snap: &Snapshot) -> Result<(), sqlx
     // handoff history travels as JSON on the thread row.
     for c in &snap.agent_connections {
         sqlx::query(
-            "INSERT INTO agent_connections (id, agent_id, name, kind, cli_command, acp_endpoint, default_model, status, last_checked, login_hint) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO agent_connections (id, agent_id, name, kind, cli_command, cli_args_json, acp_endpoint, default_model, status, last_checked, login_hint) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&c.id)
         .bind(c.agent_id.slug())
@@ -2329,6 +2336,7 @@ async fn persist_snapshot(pool: &SqlitePool, snap: &Snapshot) -> Result<(), sqlx
             AgentConnectionKind::Custom => "Custom",
         })
         .bind(&c.cli_command)
+        .bind(serde_json::to_string(&c.cli_args).unwrap_or_else(|_| "[]".to_string()))
         .bind(&c.acp_endpoint)
         .bind(&c.default_model)
         .bind(agent_connection_status_str(c.status))
@@ -3150,13 +3158,20 @@ impl WorkspaceStore for SqliteStore {
         name: &str,
         slug: &str,
         cli_command: Option<String>,
+        cli_args: Vec<String>,
         acp_endpoint: Option<String>,
         default_model: Option<String>,
     ) -> Result<String, String> {
         mutate!(
             self,
-            self.inner
-                .add_agent_connection(name, slug, cli_command, acp_endpoint, default_model)
+            self.inner.add_agent_connection(
+                name,
+                slug,
+                cli_command,
+                cli_args,
+                acp_endpoint,
+                default_model
+            )
         )
     }
     fn remove_agent_connection(&mut self, id: &str) -> bool {
@@ -3955,6 +3970,7 @@ mod tests {
                     "Agent Saya",
                     "agent-saya",
                     Some("agent-saya".to_string()),
+                    vec![],
                     None,
                     None,
                 )

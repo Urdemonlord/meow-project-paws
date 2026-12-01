@@ -189,10 +189,16 @@ pub struct TestOutcome {
 
 /// Test one connection. First the probe (`--version`): a
 /// missing CLI fails fast with the probe's reason. Then the
-/// ACP stdio handshake on the stored CLI command. An agent
-/// that answers `--version` but not the handshake is not
-/// `Connected`: the detail says which step failed.
-pub async fn test_connection(conn: &AgentConnection, cwd: &Path) -> TestOutcome {
+/// ACP stdio handshake on the stored CLI command + argv, with
+/// `extra_env` (Phase 23: the calling user's AI account env)
+/// passed to the child. An agent that answers `--version` but
+/// not the handshake is not `Connected`: the detail says which
+/// step failed.
+pub async fn test_connection(
+    conn: &AgentConnection,
+    cwd: &Path,
+    extra_env: &[(String, String)],
+) -> TestOutcome {
     let probe = probe_connection(conn).await;
     if !probe.installed {
         return TestOutcome {
@@ -214,7 +220,7 @@ pub async fn test_connection(conn: &AgentConnection, cwd: &Path) -> TestOutcome 
         .version
         .map(|v| format!(" (terpasang: {v})"))
         .unwrap_or_default();
-    match test_acp(cli, cwd).await {
+    match test_acp(cli, &conn.cli_args, extra_env, cwd).await {
         Ok(note) => TestOutcome {
             ok: true,
             detail: format!(
@@ -230,13 +236,20 @@ pub async fn test_connection(conn: &AgentConnection, cwd: &Path) -> TestOutcome 
     }
 }
 
-/// Spawn `cli`, send `initialize`, expect
+/// Spawn `cli` with `args`, send `initialize`, expect
 /// `result.protocolVersion == 1`, then send `session/new`
 /// and accept either a `sessionId` or an error (the agent may
 /// not support sessions yet; `initialize` alone is the pass).
 /// Returns a short note about the `session/new` outcome.
-async fn test_acp(cli: &str, cwd: &Path) -> Result<String, String> {
+async fn test_acp(
+    cli: &str,
+    args: &[String],
+    extra_env: &[(String, String)],
+    cwd: &Path,
+) -> Result<String, String> {
     let mut child = Command::new(cli)
+        .args(args)
+        .envs(extra_env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
@@ -411,6 +424,7 @@ for line in sys.stdin:
             name: "Fake".to_string(),
             kind: paws_core::AgentConnectionKind::Custom,
             cli_command: Some(cli.to_string()),
+            cli_args: vec![],
             acp_endpoint: None,
             default_model: None,
             status: AgentConnectionStatus::NotLoggedIn,
@@ -470,7 +484,7 @@ for line in sys.stdin:
         let dir = tempfile::tempdir().unwrap();
         let cli = fake_acp_script(dir.path());
         let conn = fake_conn(&cli.to_string_lossy());
-        let outcome = test_connection(&conn, dir.path()).await;
+        let outcome = test_connection(&conn, dir.path(), &[]).await;
         assert!(outcome.ok, "{}", outcome.detail);
         assert_eq!(outcome.status, AgentConnectionStatus::Connected);
         assert!(outcome.detail.contains("Handshake ACP berhasil"));
@@ -493,7 +507,7 @@ for line in sys.stdin:
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         let conn = fake_conn(&path.to_string_lossy());
-        let outcome = test_connection(&conn, dir.path()).await;
+        let outcome = test_connection(&conn, dir.path(), &[]).await;
         assert!(!outcome.ok, "{}", outcome.detail);
         assert!(
             outcome.detail.contains("protocolVersion 1"),
@@ -514,7 +528,7 @@ for line in sys.stdin:
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         let conn = fake_conn(&path.to_string_lossy());
-        let outcome = test_connection(&conn, dir.path()).await;
+        let outcome = test_connection(&conn, dir.path(), &[]).await;
         assert!(!outcome.ok, "{}", outcome.detail);
         assert!(
             outcome.detail.contains("tidak menjawab"),
@@ -527,8 +541,50 @@ for line in sys.stdin:
     async fn test_connection_without_cli_fails_honestly() {
         let mut conn = fake_conn("x");
         conn.cli_command = None;
-        let outcome = test_connection(&conn, Path::new("/tmp")).await;
+        let outcome = test_connection(&conn, Path::new("/tmp"), &[]).await;
         assert!(!outcome.ok);
         assert_eq!(outcome.status, AgentConnectionStatus::Unknown);
+    }
+
+    /// Phase 23: the handshake proves the argv and the env reach
+    /// the child. The fake agent refuses to answer `initialize`
+    /// unless it was started with argv `acp` AND env
+    /// `ANTHROPIC_AUTH_TOKEN=fake-key`: a fake agent with
+    /// neither fails, a fake agent with both passes.
+    #[tokio::test]
+    async fn test_connection_passes_argv_and_account_env() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("fake-gated");
+        std::fs::write(
+            &path,
+            "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo \"fake-gated 1.0.0\"; exit 0; fi\nif [ \"$1\" != \"acp\" ] || [ \"$ANTHROPIC_AUTH_TOKEN\" != \"fake-key\" ]; then exit 1; fi\npython3 \"$0.py\"\n",
+        )
+        .unwrap();
+        let script = dir.path().join("fake-gated.py");
+        std::fs::write(
+            &script,
+            "import sys, json\nfor line in sys.stdin:\n    req = json.loads(line)\n    if req['method'] == 'initialize':\n        print(json.dumps({'jsonrpc':'2.0','id':req['id'],'result':{'protocolVersion':1}}), flush=True)\n    elif req['method'] == 'session/new':\n        print(json.dumps({'jsonrpc':'2.0','id':req['id'],'error':{'code':-32601,'message':'no session'}}), flush=True)\n",
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        // Without the argv and the env, the gate fails: no
+        // handshake, no false success.
+        let conn = fake_conn(&path.to_string_lossy());
+        let outcome = test_connection(&conn, dir.path(), &[]).await;
+        assert!(!outcome.ok, "{}", outcome.detail);
+        // With both, the handshake passes.
+        let mut conn = fake_conn(&path.to_string_lossy());
+        conn.cli_args = vec!["acp".to_string()];
+        let env = vec![(
+            "ANTHROPIC_AUTH_TOKEN".to_string(),
+            "fake-key".to_string(),
+        )];
+        let outcome = test_connection(&conn, dir.path(), &env).await;
+        assert!(outcome.ok, "{}", outcome.detail);
+        assert_eq!(outcome.status, AgentConnectionStatus::Connected);
     }
 }

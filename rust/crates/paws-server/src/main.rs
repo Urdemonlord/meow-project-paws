@@ -47,6 +47,7 @@ mod hermes;
 mod iris;
 mod sebarin;
 mod telegram;
+mod user_ai;
 mod worktree;
 mod zapsend;
 
@@ -74,6 +75,7 @@ use hermes::{
     HermesClient,
 };
 use iris::{parse_list_body, IrisClient};
+use paws_core::phase23::{ai_provider_for, AiAccountStatus, AiProvider};
 use paws_core::{
     parse_hermes_task_answer, today_from_unix, ApprovalMode, ChatAction, ChatIntentRecord,
     ChatProcessOutcome, ClaimError, EmailMessage, ExternalAgentId, MemoryStore, ProgressCard,
@@ -532,6 +534,12 @@ struct AppState {
     pool: SqlitePool,
     events: broadcast::Sender<StoreEvent>,
     secret: Arc<Vec<u8>>,
+    /// Phase 23: key that encrypts per-user AI account keys
+    /// (`user_ai_accounts.credential_enc`). `None` when neither
+    /// `PAWS_AI_CREDENTIALS_KEY` nor the 0600 key file next to
+    /// the DB is available: the account endpoints then answer
+    /// 503, fail-closed, never plaintext storage.
+    credentials_key: Option<Arc<Vec<u8>>>,
     /// Phase 06: IRIS webmail client (env-configured, or
     /// unconfigured when the env vars are absent).
     iris: Arc<IrisClient>,
@@ -3393,9 +3401,211 @@ struct CreateConnectionBody {
     #[serde(default)]
     cli_command: Option<String>,
     #[serde(default)]
+    cli_args: Vec<String>,
+    #[serde(default)]
     acp_endpoint: Option<String>,
     #[serde(default)]
     default_model: Option<String>,
+}
+
+// Phase 23: per-user AI accounts (BYO, ala 9Router/herdr/Orca).
+// Every endpoint needs a session and is scoped to the calling
+// username; another user's id answers 404, never 403, so
+// existence does not leak. No endpoint ever returns a key, and
+// no key is ever logged.
+fn credentials_key_or_503(
+    state: &AppState,
+) -> Result<Arc<Vec<u8>>, (StatusCode, Json<serde_json::Value>)> {
+    state.credentials_key.clone().ok_or((
+        StatusCode::SERVICE_UNAVAILABLE,
+        Json(json!({"error": "penyimpanan kredensial akun AI belum tersedia di server ini"})),
+    ))
+}
+
+/// The spawn env for the calling user's account of this
+/// provider. `None` provider means no per-user mapping: the
+/// caller then runs the adapter-only handshake (test) or
+/// refuses the turn (turn handler checks that itself).
+/// Mapped + no account -> 409; the server key unavailable or
+/// the stored key undecryptable -> 503.
+async fn account_env_for_user(
+    state: &AppState,
+    username: &str,
+    provider: Option<AiProvider>,
+) -> Result<Vec<(String, String)>, (StatusCode, Json<serde_json::Value>)> {
+    let Some(provider) = provider else {
+        return Ok(vec![]);
+    };
+    let key = credentials_key_or_503(state)?;
+    match user_ai::account_env(&state.pool, &key, username, provider).await {
+        Ok(Some(env)) => Ok(env),
+        Ok(None) => Err(err21(
+            StatusCode::CONFLICT,
+            &format!(
+                "Belum ada akun AI untuk {} — sambungkan akun AI kamu dulu di halaman Sambungan Agent",
+                provider.label()
+            ),
+        )),
+        Err(reason) => Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error": reason})),
+        )),
+    }
+}
+
+async fn list_ai_accounts(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let Some(username) = authed_user(&state, &headers).await else {
+        return Err(unauthorized());
+    };
+    // Listing reads non-secret fields only, so it does not need
+    // the credentials key.
+    let accounts = user_ai::list_accounts(&state.pool, &username)
+        .await
+        .map_err(|_| err21(StatusCode::INTERNAL_SERVER_ERROR, "gagal membaca akun AI"))?;
+    Ok(Json(json!({"accounts": accounts})))
+}
+
+#[derive(Deserialize)]
+struct CreateAiAccountBody {
+    provider: String,
+    label: String,
+    #[serde(default)]
+    base_url: Option<String>,
+    #[serde(default)]
+    model: Option<String>,
+    api_key: String,
+}
+
+async fn create_ai_account(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<CreateAiAccountBody>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let Some(username) = authed_user(&state, &headers).await else {
+        return Err(unauthorized());
+    };
+    let key = credentials_key_or_503(&state)?;
+    let Some(provider) = AiProvider::parse(&body.provider) else {
+        return Err(err21(
+            StatusCode::BAD_REQUEST,
+            "provider tidak dikenal (claude-code, codex, opencode)",
+        ));
+    };
+    let id = user_ai::create_account(
+        &state.pool,
+        &key,
+        &username,
+        provider,
+        &body.label,
+        body.base_url.as_deref(),
+        body.model.as_deref(),
+        &body.api_key,
+    )
+    .await;
+    match id {
+        Ok(id) => Ok(Json(json!({"ok": true, "id": id}))),
+        Err(user_ai::CreateAccountError::Validation(msg)) => {
+            Err(err21(StatusCode::BAD_REQUEST, &msg))
+        }
+        Err(user_ai::CreateAccountError::Duplicate) => Err(err21(
+            StatusCode::CONFLICT,
+            "sudah ada akun untuk provider ini; hapus dulu yang lama",
+        )),
+        Err(user_ai::CreateAccountError::Db(_)) => Err(err21(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "gagal menyimpan akun AI",
+        )),
+    }
+}
+
+async fn test_ai_account(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let Some(username) = authed_user(&state, &headers).await else {
+        return Err(unauthorized());
+    };
+    let key = credentials_key_or_503(&state)?;
+    let Some(account) = user_ai::get_account(&state.pool, &username, &id)
+        .await
+        .map_err(|_| err21(StatusCode::INTERNAL_SERVER_ERROR, "gagal membaca akun AI"))?
+    else {
+        return Err(err21(StatusCode::NOT_FOUND, "akun AI tidak ditemukan"));
+    };
+    let snap = snapshot21(&state).await?;
+    let Some(conn) = snap
+        .agent_connections
+        .iter()
+        .find(|c| ai_provider_for(&c.agent_id) == Some(account.provider))
+    else {
+        return Err(err21(
+            StatusCode::NOT_FOUND,
+            "tidak ada koneksi agent untuk provider ini",
+        ));
+    };
+    let conn = conn.clone();
+    let env = user_ai::account_env(&state.pool, &key, &username, account.provider)
+        .await
+        .map_err(|reason| {
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({"error": reason})),
+            )
+        })?
+        .ok_or_else(|| err21(StatusCode::NOT_FOUND, "akun AI tidak ditemukan"))?;
+    let cwd = env::current_dir().unwrap_or_else(|_| worktree::worktree_root());
+    let outcome = agent21::test_connection(&conn, &cwd, &env).await;
+    let now = paws_core::now_unix() as i64;
+    let status = outcome.status;
+    // The test ran: Connected stays Connected, anything else is
+    // a failed test for this account (the handshake did not
+    // answer with this account's env).
+    let account_status = match status {
+        paws_core::AgentConnectionStatus::Connected => AiAccountStatus::Connected,
+        _ => AiAccountStatus::Failed,
+    };
+    // The account row keeps its own status; the connection
+    // probe keeps the generic outcome detail (it names no
+    // user and no account, so the snapshot stays safe to sync).
+    let _ = user_ai::set_account_status(&state.pool, &username, &id, account_status, now).await;
+    let id2 = conn.id.clone();
+    let hint = Some(outcome.detail.clone());
+    let _ = store21(&state, move |store| {
+        store.set_agent_connection_probe(&id2, status, Some(now), hint)
+    })
+    .await;
+    Ok(Json(json!({
+        "ok": outcome.ok,
+        "detail": outcome.detail,
+        "status": match account_status {
+            AiAccountStatus::Unknown => "Unknown",
+            AiAccountStatus::Connected => "Connected",
+            AiAccountStatus::Failed => "Failed",
+        },
+    })))
+}
+
+async fn delete_ai_account(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let Some(username) = authed_user(&state, &headers).await else {
+        return Err(unauthorized());
+    };
+    // Deleting a row needs no decryption, so it does not need
+    // the credentials key.
+    let deleted = user_ai::delete_account(&state.pool, &username, &id)
+        .await
+        .map_err(|_| err21(StatusCode::INTERNAL_SERVER_ERROR, "gagal menghapus akun AI"))?;
+    if !deleted {
+        return Err(err21(StatusCode::NOT_FOUND, "akun AI tidak ditemukan"));
+    }
+    Ok(Json(json!({"ok": true})))
 }
 
 async fn create_connection(
@@ -3411,6 +3621,7 @@ async fn create_connection(
             &body.name,
             &body.slug,
             body.cli_command,
+            body.cli_args,
             body.acp_endpoint,
             body.default_model,
         )
@@ -3426,16 +3637,21 @@ async fn test_connection_handler(
     headers: HeaderMap,
     axum::extract::Path(id): axum::extract::Path<String>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    if authed_user(&state, &headers).await.is_none() {
+    let Some(username) = authed_user(&state, &headers).await else {
         return Err(unauthorized());
-    }
+    };
     let snap = snapshot21(&state).await?;
     let Some(conn) = snap.agent_connections.iter().find(|c| c.id == id) else {
         return Err(err21(StatusCode::NOT_FOUND, "agent tidak ditemukan"));
     };
     let conn = conn.clone();
     let cwd = env::current_dir().unwrap_or_else(|_| worktree::worktree_root());
-    let outcome = agent21::test_connection(&conn, &cwd).await;
+    // Phase 23: a mapped provider is tested with the CALLING
+    // user's account env (no account = fail fast, 409). An
+    // unmapped provider keeps the adapter-only handshake.
+    let account_env =
+        account_env_for_user(&state, &username, ai_provider_for(&conn.agent_id)).await?;
+    let outcome = agent21::test_connection(&conn, &cwd, &account_env).await;
     let now = paws_core::now_unix() as i64;
     let status = outcome.status;
     let hint = Some(outcome.detail.clone());
@@ -3653,9 +3869,9 @@ async fn run_thread_turn(
     axum::extract::Path(id): axum::extract::Path<String>,
     Json(body): Json<RunTurnBody>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    if authed_user(&state, &headers).await.is_none() {
+    let Some(username) = authed_user(&state, &headers).await else {
         return Err(unauthorized());
-    }
+    };
     let prompt = body.prompt.trim().to_string();
     if prompt.is_empty() {
         return Err(err21(StatusCode::BAD_REQUEST, "prompt tidak boleh kosong"));
@@ -3702,6 +3918,29 @@ async fn run_thread_turn(
             "agent ini tidak punya perintah CLI yang terverifikasi",
         ));
     };
+    // Phase 23: the turn runs with the CALLING user's AI
+    // account, never a shared one. A mapped provider without
+    // an account fails here with 409, before any process is
+    // spawned. A BUILTIN unmapped provider cannot run a
+    // per-user turn at all (its login lives on the VPS, not in
+    // Paws). A CUSTOM agent is different: its auth lives in
+    // the CLI itself (that is the point of a custom agent), so
+    // it keeps the Phase 22 behaviour and runs with no extra
+    // env. (Correction 1 Dec 2026: the first draft 409'd
+    // custom agents too, which broke the three agent22
+    // integration tests and the custom-agent turn feature.)
+    let provider = ai_provider_for(&conn.agent_id);
+    let account_env = match provider {
+        Some(p) => account_env_for_user(&state, &username, Some(p)).await?,
+        None if conn.kind == paws_core::AgentConnectionKind::Builtin => {
+            return Err(err21(
+                StatusCode::CONFLICT,
+                "agent ini belum mendukung akun per user; butuh login di VPS",
+            ));
+        }
+        None => vec![],
+    };
+    let cli_args = conn.cli_args.clone();
     let Some(worktree_path) = thread.worktree_path.clone() else {
         return Err(err21(
             StatusCode::CONFLICT,
@@ -3752,7 +3991,7 @@ async fn run_thread_turn(
     let events = state.events.clone();
     let progress_thread = id.clone();
     let timeout = agent22::run_turn_timeout();
-    let outcome = agent22::run_turn(&cli, &wt, &prompt, timeout, move |ev| {
+    let outcome = agent22::run_turn(&cli, &cli_args, &account_env, &wt, &prompt, timeout, move |ev| {
         let text = match ev {
             agent22::TurnEvent::Message(t)
             | agent22::TurnEvent::Thought(t)
@@ -4381,6 +4620,13 @@ async fn main() {
         pool,
         events,
         secret,
+        // Phase 23: the key that encrypts per-user AI account keys.
+        // Loaded once here (env, else the 0600 file next to the
+        // DB, created on first use). `None` means the account
+        // endpoints answer 503; the server still starts, because
+        // the rest of Paws does not need it.
+        credentials_key: user_ai::load_or_create_credentials_key(&db_path())
+            .map(Arc::new),
         iris: iris.clone(),
         sebarin: sebarin.clone(),
         zapsend: zapsend.clone(),
@@ -4466,6 +4712,13 @@ async fn main() {
             "/api/agents/connections/{id}/test",
             post(test_connection_handler),
         )
+        // Phase 23: per-user AI accounts (BYO, ala 9Router).
+        .route(
+            "/api/ai-accounts",
+            get(list_ai_accounts).post(create_ai_account),
+        )
+        .route("/api/ai-accounts/{id}/test", post(test_ai_account))
+        .route("/api/ai-accounts/{id}/delete", post(delete_ai_account))
         .route(
             "/api/agents/connections/{id}/delete",
             post(delete_connection),
