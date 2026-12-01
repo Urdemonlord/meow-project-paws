@@ -1,0 +1,1889 @@
+use leptos::prelude::*;
+use leptos_router::components::A;
+use leptos_router::hooks::{use_location, use_navigate};
+use paws_core::{
+    AgentConnection, AgentConnectionStatus, ApprovalMode, MemoryStore, TaskStatus, TurnStatus,
+    WorkspaceStore,
+};
+
+use crate::app::{PaletteOpen, SseConnected};
+use crate::data::{MEMBERS, WORKSPACE_NAME};
+use crate::icons::icon_svg;
+use crate::notifications::NotificationsBell;
+use crate::sync;
+// Phase 18: singlestage components, aliased so they never clash with
+// the hand-rolled `Badge` / `Avatar` above. Screens must use the
+// `Paws*` wrappers below, never these `Ss*` names directly.
+use leptos::ev::{Event, KeyboardEvent, MouseEvent};
+use singlestage::{
+    Badge as SsBadge, Button as SsButton, Card as SsCard, CardContent as SsCardContent,
+    CardDescription as SsCardDescription, CardHeader as SsCardHeader, CardTitle as SsCardTitle,
+    Checkbox as SsCheckbox, Dialog as SsDialog, DialogContent as SsDialogContent,
+    DialogDescription as SsDialogDescription, DialogFooter as SsDialogFooter,
+    DialogHeader as SsDialogHeader, DialogTitle as SsDialogTitle, DialogTrigger, Input as SsInput,
+    Reactive, Select as SsSelect, Skeleton as SsSkeleton, Switch as SsSwitch, Table as SsTable,
+    TableBody as SsTableBody, TableCell as SsTableCell, TableHead as SsTableHead,
+    TableHeader as SsTableHeader, TableRow as SsTableRow, Tabs as SsTabs,
+    TabsContent as SsTabsContent, TabsList as SsTabsList, TabsTrigger as SsTabsTrigger,
+    Textarea as SsTextarea,
+};
+
+/// Pose Mochi FigCraft v15 per agent id (locked 21 Nov 2026: Code
+/// Agent is the wizard, not the laptop). The Agent seed record has
+/// no pose field, so the mapping lives here, next to the UI that
+/// uses it. Working is a wide crop, so the img uses object-fit
+/// contain in a fixed slot and stays legible.
+pub fn agent_pose(id: &str) -> &'static str {
+    match id {
+        "task-agent" => "working",
+        "research-agent" => "thinking",
+        "code-agent" => "wizard",
+        "knowledge-agent" => "reading",
+        "pm-agent" => "idea",
+        "qa-agent" => "sunglasses",
+        _ => "working",
+    }
+}
+
+/// Pose Mochi FigCraft v14/v15 per member id (locked 21 Nov 2026):
+/// Arya hero, mus waving, Meow ghost. Member avatars use these
+/// poses wherever members appear, never initials and never a redraw.
+pub fn member_pose(id: &str) -> &'static str {
+    match id {
+        "arya" => "hero",
+        "mus" => "waving",
+        "meow" => "ghost",
+        _ => "hero",
+    }
+}
+
+/// Member avatar: the locked Mochi pose for that member, in a round
+/// warm slot. Same contract as `Avatar` (owned name, size), but the
+/// picture is the verbatim pose crop from /assets/.
+#[component]
+pub fn MemberAvatar(
+    #[prop(into)] id: String,
+    #[prop(into)] name: String,
+    #[prop(default = 26)] size: u32,
+) -> impl IntoView {
+    let pose = member_pose(&id);
+    let style = format!(
+        "width: {size}px; height: {size}px; object-fit: contain; border-radius: 50%; background: var(--surface-warm); flex-shrink: 0;"
+    );
+    view! {
+        <img src=format!("/assets/{pose}.png") alt=format!("Avatar Mochi {name}") width=size height=size style=style/>
+    }
+}
+
+/// A Lucide icon, rendered as inline SVG with currentColor stroke.
+#[component]
+pub fn Icon(name: &'static str, #[prop(default = 16)] size: u32) -> impl IntoView {
+    let svg = icon_svg(name);
+    let style = format!("--icon-size: {size}px");
+    view! {
+        <span class="icon" style=style inner_html=svg/>
+    }
+}
+
+/// Avatar circle with the member identity color and white initials.
+/// Name and color are owned `String`s so pages can pass store values
+/// (Phase 02) as well as static literals.
+#[component]
+pub fn Avatar(
+    #[prop(into)] name: String,
+    #[prop(into)] color: String,
+    #[prop(default = 26)] size: u32,
+) -> impl IntoView {
+    let initials: String = name
+        .chars()
+        .filter(|c| c.is_ascii_alphabetic())
+        .take(2)
+        .collect::<String>()
+        .to_uppercase();
+    let style = format!(
+        "background: {color}; width: {size}px; height: {size}px; font-size: {}px",
+        size / 2
+    );
+    view! {
+        <span class="avatar" style=style>{initials}</span>
+    }
+}
+
+/// Small status badge, radius 4. Text is an owned `String` so pages
+/// can pass store values (Phase 02) as well as static literals.
+#[component]
+pub fn Badge(
+    #[prop(into)] text: String,
+    #[prop(default = "")] tone: &'static str,
+) -> impl IntoView {
+    let class = format!("badge badge-{tone}");
+    view! { <span class=class>{text}</span> }
+}
+
+/// Small confirm modal shared by every Phase 10 delete (project,
+/// task, document, routine, skill, memory, seed cleanup). `show`
+/// owns visibility; `on_confirm` runs only when Arya presses the
+/// confirm button.
+#[component]
+pub fn ConfirmModal(
+    show: RwSignal<bool>,
+    #[prop(into)] title: String,
+    #[prop(into)] body: String,
+    #[prop(into, default = "Hapus".to_string())] confirm_label: String,
+    on_confirm: Callback<()>,
+) -> impl IntoView {
+    view! {
+        <Show when=move || show.get() fallback=|| ()>
+            <div class="modal-backdrop" on:click=move |_| show.set(false)>
+                <div class="modal" role="dialog" aria-label=title.clone() on:click=move |ev| ev.stop_propagation()>
+                    <h2 class="panel-title">{title.clone()}</h2>
+                    <p class="muted" style="margin-top: 8px;">{body.clone()}</p>
+                    <div style="display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px;">
+                        <button class="btn" on:click=move |_| show.set(false)>"Batal"</button>
+                        <button class="btn btn-primary" on:click=move |_| {
+                            show.set(false);
+                            on_confirm.run(());
+                        }>{confirm_label.clone()}</button>
+                    </div>
+                </div>
+            </div>
+        </Show>
+    }
+}
+
+/// Page header: 22 Bold title plus subtitle.
+#[component]
+pub fn PageHeader(title: impl Into<String>, subtitle: impl Into<String>) -> impl IntoView {
+    let title: String = title.into();
+    let subtitle: String = subtitle.into();
+    view! {
+        <header class="page-header">
+            <h1 class="page-title">{title}</h1>
+            <p class="page-subtitle">{subtitle}</p>
+        </header>
+    }
+}
+
+fn is_active(pathname: &str, href: &str) -> bool {
+    if href == "/" {
+        return pathname == "/";
+    }
+    pathname == href || pathname.starts_with(&format!("{href}/"))
+}
+
+/// Sidebar: Workspace, Project, Resources nesting from FigCraft v2.
+/// Dark surface, 248px wide, becomes a drawer below 768px.
+#[component]
+pub fn Sidebar(drawer: RwSignal<bool>) -> impl IntoView {
+    let location = use_location();
+    let pathname = move || location.pathname.get();
+    let store = use_context::<RwSignal<MemoryStore>>().expect("store context");
+    let pending_approvals = move || store.with(|s| s.pending_approval_count());
+
+    let close = move |_| drawer.set(false);
+
+    view! {
+        <div
+            class="sidebar-backdrop"
+            class:visible=move || drawer.get()
+            on:click=close
+        />
+        <aside class="sidebar" class:open=move || drawer.get()>
+            <div class="brand">
+                <span class="brand-mark"><img src="/assets/meowlabs-mark-paper.png" alt="Meow Labs" width=32 height=32/></span>
+                <span class="brand-text">
+                    <span class="brand-name">"Paws"</span>
+                </span>
+            </div>
+
+            <nav class="sidebar-nav">
+                // P6 (Phase 18): the chevron used to imply a workspace
+                // menu that does not exist (single workspace, no
+                // switcher), so it is gone; the row is a plain label
+                // now, not a dead click affordance.
+                <div class="workspace-row">
+                    <span>{WORKSPACE_NAME}</span>
+                </div>
+                <p class="nav-section-label">"WORKSPACE"</p>
+                // Phase 21: the Slack shell is the default screen
+                // (DESIGN.md v22); the Dashboard moved to
+                // /dashboard, Majelis is the same shell as a
+                // variant. The old "/" = Dashboard link would
+                // have pointed at the shell.
+                <div class="nav-item" class:active=move || pathname() == "/" on:click=close>
+                    <A href="/"><Icon name="home" size=16/><span>"Slack"</span></A>
+                </div>
+                <div class="nav-item" class:active=move || is_active(&pathname(), "/dashboard") on:click=close>
+                    <A href="/dashboard"><Icon name="layout-dashboard" size=16/><span>"Dashboard"</span></A>
+                </div>
+                <div class="nav-item" class:active=move || is_active(&pathname(), "/majelis") on:click=close>
+                    <A href="/majelis"><Icon name="message-square" size=16/><span>"Majelis"</span></A>
+                </div>
+                <div class="nav-item" class:active=move || is_active(&pathname(), "/tasks") on:click=close>
+                    <A href="/tasks"><Icon name="check-square" size=16/><span>"Tasks"</span></A>
+                </div>
+                <div class="nav-item" class:active=move || is_active(&pathname(), "/agents") on:click=close>
+                    <A href="/agents"><Icon name="users" size=16/><span>"Agent Directory"</span></A>
+                </div>
+                <div class="nav-item" class:active=move || is_active(&pathname(), "/approvals") on:click=close>
+                    <A href="/approvals"><Icon name="square-check-big" size=16/><span>"Persetujuan"</span></A>
+                    <Show when=move || store.with(|s| s.pending_approval_count()) != 0 fallback=|| ()>
+                        <span class="nav-badge">{move || pending_approvals().to_string()}</span>
+                    </Show>
+                </div>
+                <div class="nav-item" class:active=move || is_active(&pathname(), "/routines") on:click=close>
+                    <A href="/routines"><Icon name="clock" size=16/><span>"Routines"</span></A>
+                </div>
+                <div class="nav-item" class:active=move || is_active(&pathname(), "/skills") on:click=close>
+                    <A href="/skills"><Icon name="book-open" size=16/><span>"Skills & Memory"</span></A>
+                </div>
+                <div class="nav-item" class:active=move || is_active(&pathname(), "/delegate") on:click=close>
+                    <A href="/delegate"><Icon name="bot" size=16/><span>"Tanya agent"</span></A>
+                </div>
+                <div class="nav-item" class:active=move || is_active(&pathname(), "/mail") on:click=close>
+                    <A href="/mail"><Icon name="mail" size=16/><span>"Mail"</span></A>
+                </div>
+                <div class="nav-item" class:active=move || is_active(&pathname(), "/social") on:click=close>
+                    <A href="/social"><Icon name="share-2" size=16/><span>"Sosial"</span></A>
+                </div>
+                <div class="nav-item" class:active=move || is_active(&pathname(), "/transfers") on:click=close>
+                    <A href="/transfers"><Icon name="send" size=16/><span>"Transfer"</span></A>
+                </div>
+                // H1/H8 (Phase 18): Settings lives in the sidebar now
+                // (gear, under the main nav), not only behind ⌘K.
+                <div class="nav-item" class:active=move || is_active(&pathname(), "/settings") on:click=close>
+                    <A href="/settings"><Icon name="settings" size=16/><span>"Settings"</span></A>
+                </div>
+
+                <p class="nav-section-label">"PROJECTS"</p>
+                <For
+                    each=move || store.with(|s| s.projects())
+                    key=|p| p.id.clone()
+                    children=move |project| {
+                        let pid = project.id;
+                        let href = format!("/project/{pid}");
+                        // H4 (Phase 18): every room of the project gets
+                        // its own nav item, not just the first room.
+                        let rooms = store.with(|s| s.rooms_for_project(&pid));
+                        let board_href = format!("/project/{pid}/board");
+                        let notes_href = format!("/project/{pid}/notes");
+                        view! {
+                            <div class="nav-project">
+                                <div class="nav-item" class:active=move || is_active(&pathname(), &href) on:click=close>
+                                    <A href=href.clone()><Icon name="folder" size=16/><span>{project.name}</span></A>
+                                </div>
+                                <div class="nav-children">
+                                    <For
+                                        each=move || rooms.clone()
+                                        key=|r| r.id.clone()
+                                        children=move |room| {
+                                            let room_href = format!("/project/{pid}/room/{}", room.id);
+                                            view! {
+                                                <div class="nav-item" class:active=move || is_active(&pathname(), &room_href) on:click=close>
+                                                    <A href=room_href.clone()><Icon name="message-square" size=16/><span>{room.name}</span></A>
+                                                </div>
+                                            }
+                                        }
+                                    />
+                                    <div class="nav-item" class:active=move || is_active(&pathname(), &board_href) on:click=close>
+                                        <A href=board_href.clone()><Icon name="square-kanban" size=16/><span>"Board"</span></A>
+                                    </div>
+                                    <div class="nav-item" class:active=move || is_active(&pathname(), &notes_href) on:click=close>
+                                        <A href=notes_href.clone()><Icon name="file-text" size=16/><span>"Documents"</span></A>
+                                    </div>
+                                    <div class="nav-item" class:active=move || is_active(&pathname(), "/agents") on:click=close>
+                                        <A href="/agents"><Icon name="bot" size=16/><span>"Agents"</span></A>
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                    }
+                />
+
+                // H2 (Phase 18): one sidebar item per agent, straight
+                // to its 1:1 channel. Previously channels were only
+                // reachable from a button on /agents or an agent
+                // profile.
+                <p class="nav-section-label">"SAMBUNGAN AGENT"</p>
+                <div class="nav-item" class:active=move || is_active(&pathname(), "/agents/connections") on:click=close>
+                    <A href="/agents/connections"><Icon name="plug" size=16/><span>"Sambungan Agent"</span></A>
+                </div>
+                <div class="nav-item" class:active=move || is_active(&pathname(), "/agents/connections/new") on:click=close>
+                    <A href="/agents/connections/new"><Icon name="plus" size=16/><span>"Sambung agent"</span></A>
+                </div>
+
+                <p class="nav-section-label">"CHANNEL"</p>
+                <For
+                    each=move || store.with(|s| s.agents())
+                    key=|a| a.id
+                    children=move |agent| {
+                        let channel_href = format!("/channel/{}", agent.id);
+                        view! {
+                            <div class="nav-item" class:active=move || is_active(&pathname(), &channel_href) on:click=close>
+                                <A href=channel_href.clone()><Icon name="message-square" size=16/><span>{agent.name}</span></A>
+                            </div>
+                        }
+                    }
+                />
+
+                <p class="nav-section-label">"NOTES"</p>
+                {move || {
+                    let href = store
+                        .with(|s| s.projects())
+                        .first()
+                        .map(|p| format!("/project/{}/notes", p.id))
+                        .unwrap_or_else(|| "/".to_string());
+                    // P5 (Phase 18): "Knowledge Base", "Research" and
+                    // "Archive" all pointed at this same URL, three
+                    // labels promising three places. There is only
+                    // one notes page today, so there is one honest
+                    // item now: "Documents". Split it again only when
+                    // the three destinations really exist.
+                    view! {
+                        <div>
+                            <div class="nav-item" on:click=close>
+                                <A href=href><Icon name="file-text" size=16/><span>"Documents"</span></A>
+                            </div>
+                        </div>
+                    }
+                }}
+
+                <p class="nav-section-label">"ONLINE"</p>
+                <For
+                    each=move || MEMBERS.to_vec()
+                    key=|m| m.id
+                    children=move |member| {
+                        let dot = match member.presence {
+                            paws_core::Presence::Online => "presence-dot online",
+                            paws_core::Presence::Working => "presence-dot working",
+                            paws_core::Presence::Away => "presence-dot away",
+                            paws_core::Presence::Offline => "presence-dot offline",
+                        };
+                        view! {
+                            <div class="online-row">
+                                <MemberAvatar id=member.id name=member.name size=26/>
+                                <span class="online-name">{member.name}</span>
+                                <span class="online-status">{member.presence.label()}</span>
+                                <span class=dot/>
+                            </div>
+                        }
+                    }
+                />
+            </nav>
+        </aside>
+    }
+}
+
+/// Topbar: 56px. Hamburger (mobile only), search, bell, user.
+#[component]
+pub fn Topbar(drawer: RwSignal<bool>) -> impl IntoView {
+    let palette_open = use_context::<PaletteOpen>().expect("palette context").0;
+    let sse_connected = use_context::<SseConnected>().expect("sse context").0;
+    view! {
+        <header class="topbar">
+            <button
+                class="icon-button hamburger"
+                aria-label="Buka menu"
+                on:click=move |_| drawer.update(|v| *v = !*v)
+            >
+                <Icon name="menu" size=18/>
+            </button>
+            <div class="topbar-search" on:click=move |_| palette_open.set(true)>
+                <Icon name="search" size=14/>
+                <input
+                    type="search"
+                    placeholder="Cari di Paws..."
+                    readonly
+                    on:click=move |_| palette_open.set(true)
+                    on:focus=move |_| palette_open.set(true)
+                />
+                <kbd>"⌘K"</kbd>
+            </div>
+            <div class="topbar-right">
+                <Show when=move || sse_connected.get()>
+                    <span class="live-dot" title="Terhubung realtime (SSE)">"Live"</span>
+                </Show>
+                <NotificationsBell/>
+                <span class="topbar-user">
+                    <MemberAvatar id="arya" name="Arya" size=28/>
+                    <span>"Arya"</span>
+                </span>
+                <button
+                    class="btn"
+                    style="font-size: 12px; padding: 4px 8px;"
+                    title="Keluar dari Paws"
+                    on:click=move |_| {
+                        leptos::task::spawn_local(async move {
+                            let _ = crate::sync::post_logout().await;
+                            crate::sync::reload_page();
+                        });
+                    }
+                >
+                    "Keluar"
+                </button>
+            </div>
+        </header>
+    }
+}
+
+// =====================================================================
+// Phase 18: shared wrappers over singlestage 0.4.1.
+//
+// Screens migrating to singlestage use ONLY these `Paws*` components,
+// never singlestage directly: the wrappers pin the Paws tone mapping
+// and paper over the upstream gaps listed per component, so a future
+// singlestage upgrade touches this file, not fifteen pages.
+// The hand-rolled components above stay until their screens migrate.
+// Full props + usage: docs/PHASE18-MIGRATION-AUDIT.md.
+// =====================================================================
+
+/// Button. `variant`: "primary" (default, cyan, like `.btn-primary`),
+/// "secondary", "outline", "ghost", "danger" (red), "link".
+/// `size`: "" (default), "sm", "lg".
+/// `disabled` is reactive: pass a plain `bool`, a signal
+/// (`disabled=some_rw_signal`), or `Signal::derive(...)`.
+/// `title` is the hover tooltip, `aria_label` the accessible name,
+/// `class`/`style` pass through to the upstream `<button>`.
+///
+/// Upstream gap: singlestage 0.4.1 `Button` exposes no click-handler
+/// prop, so the click is attached to a wrapping `<span>`; the native
+/// click event bubbles from the inner `<button>`, including keyboard
+/// activation. `disabled` is honoured by the span handler too, and
+/// `button_type` is forced to `"button"` so it never submits a form.
+/// (`SsButton` takes `MaybeProp<bool>` for `disabled`; `Signal`
+/// converts into it directly. `MaybeSignal` is deprecated in
+/// Leptos 0.8 in favour of `Signal`, so the wrapper uses `Signal`
+/// throughout. A bare closure converts too
+/// (`disabled=move || sig.get()`): the `#[prop(into)]` macro uses
+/// `IntoReactiveValue`, which derives a signal from the closure.)
+#[component]
+pub fn PawsButton(
+    children: Children,
+    #[prop(default = "primary")] variant: &'static str,
+    #[prop(default = "")] size: &'static str,
+    #[prop(optional, into)] disabled: Signal<bool>,
+    #[prop(into, default = None)] title: Option<String>,
+    #[prop(into, default = None)] aria_label: Option<String>,
+    #[prop(default = "")] class: &'static str,
+    #[prop(default = "")] style: &'static str,
+    #[prop(optional, into)] on_click: Option<Callback<()>>,
+) -> impl IntoView {
+    let variant = match variant {
+        "secondary" => "secondary",
+        "outline" => "outline",
+        "ghost" => "ghost",
+        "danger" => "destructive",
+        "link" => "link",
+        _ => "primary",
+    };
+    view! {
+        <span on:click=move |_| {
+            if !disabled.get() {
+                if let Some(cb) = on_click {
+                    cb.run(());
+                }
+            }
+        }>
+            <SsButton
+                variant=variant
+                size=size
+                disabled=disabled
+                button_type="button"
+                title=title
+                aria_label=aria_label
+                class=class
+                style=style
+            >
+                {children()}
+            </SsButton>
+        </span>
+    }
+}
+
+/// Text input, two-way bound to `value`: typing updates the signal,
+/// setting the signal updates the field. `input_type`: "text"
+/// (default), "search", "email", "password", "number", "date", ...
+/// `placeholder` is `Signal<String>`, so a call site can pass a
+/// plain `&str`, a computed `String`, a signal, or a derived signal
+/// (the channel composer placeholder tracks the async-resolved
+/// agent name). `on_keydown` / `on_input` run on the inner `<input>` (attached to
+/// the component root; Leptos 0.8 forwards `on:` handlers on
+/// components to their root node), so Enter-to-submit inputs no
+/// longer need an `Effect` workaround. There is deliberately no
+/// `on_blur` hook: drawer title/due-date inputs commit on blur and
+/// stay native (see board.rs).
+#[component]
+pub fn PawsInput(
+    value: RwSignal<String>,
+    #[prop(optional, into)] placeholder: Signal<String>,
+    #[prop(default = "text")] input_type: &'static str,
+    #[prop(default = false)] disabled: bool,
+    #[prop(into, default = None)] aria_label: Option<String>,
+    #[prop(optional, into)] on_keydown: Option<Callback<KeyboardEvent>>,
+    #[prop(optional, into)] on_input: Option<Callback<Event>>,
+) -> impl IntoView {
+    let placeholder: Signal<String> = placeholder.into();
+    view! {
+        <SsInput
+            value={Reactive::from(value)}
+            placeholder=placeholder
+            input_type=input_type
+            disabled=disabled
+            aria_label=aria_label
+            on:keydown=move |ev| {
+                if let Some(cb) = on_keydown {
+                    cb.run(ev);
+                }
+            }
+            on:input=move |ev| {
+                if let Some(cb) = on_input {
+                    cb.run(ev);
+                }
+            }
+        />
+    }
+}
+
+/// Select, two-way bound to `value`. `options` is `(value, label)`
+/// pairs: pass a plain `Vec` for a fixed list, or
+/// `Signal::derive(...)` for one that tracks the store (assignees,
+/// hosts, outbox files). The select renders full-width, like the old
+/// `CONTROL_STYLE` controls; append to `style` to override.
+/// `disabled` is reactive like `PawsButton`'s. `on_change` fires
+/// with the new value whenever the user picks one (never on mount),
+/// for selects whose value lives in the store rather than a signal
+/// (drawer status/priority/assignee/relations).
+///
+/// Upstream gaps (singlestage 0.4.1 `Select` is a native `<select>`
+/// with an internal `on:change` that sets the `Reactive` value):
+/// it has no `aria_label` prop, so the wrapper sets the attribute
+/// on the node via `node_ref` + `Effect` (the same shape upstream
+/// uses for its own sync effects); and its own value-to-DOM effect
+/// skips empty values, so resetting `value` to `""` (after creating
+/// a transfer draft) would leave the previous option showing, which
+/// the wrapper's own always-sync effect fixes. Setting the DOM value
+/// programmatically fires no `change` event, so the two effects do
+/// not loop.
+#[component]
+pub fn PawsSelect(
+    value: RwSignal<String>,
+    #[prop(into)] options: Signal<Vec<(String, String)>>,
+    #[prop(optional, into)] disabled: Signal<bool>,
+    #[prop(into, default = None)] aria_label: Option<String>,
+    #[prop(default = "")] class: &'static str,
+    #[prop(default = "")] style: &'static str,
+    #[prop(optional, into)] on_change: Option<Callback<String>>,
+) -> impl IntoView {
+    let select_ref = NodeRef::<leptos::html::Select>::new();
+    let aria_label_effect = aria_label.clone();
+    Effect::new(move |_| {
+        if let Some(label) = aria_label_effect.as_deref() {
+            if let Some(el) = select_ref.get() {
+                let _ = el.set_attribute("aria-label", label);
+            }
+        }
+    });
+    Effect::new(move |_| {
+        if let Some(el) = select_ref.get() {
+            el.set_value(&value.get());
+        }
+    });
+    if let Some(cb) = on_change {
+        // Skip the first run: the effect fires once on mount with
+        // the initial value, which is not a user pick.
+        let first_run = RwSignal::new(true);
+        Effect::new(move |_| {
+            let v = value.get();
+            if first_run.get_untracked() {
+                first_run.set(false);
+            } else {
+                cb.run(v);
+            }
+        });
+    }
+    let style = format!("width: 100%; {style}");
+    view! {
+        <SsSelect
+            value={Reactive::from(value)}
+            disabled=disabled
+            node_ref=select_ref
+            class=class
+            style=style
+        >
+            <For
+                each=move || options.get()
+                key=|(v, _)| v.clone()
+                children=move |(v, label)| {
+                    view! { <option value=v>{label}</option> }
+                }
+            />
+        </SsSelect>
+    }
+}
+
+/// Textarea, two-way bound to `value`. Full-width by default
+/// (upstream `.singlestage-textarea` is already `w-full`).
+/// `aria_label` is set on the node directly: upstream has no
+/// `aria_label` prop.
+#[component]
+pub fn PawsTextarea(
+    value: RwSignal<String>,
+    #[prop(into, default = String::new())] placeholder: String,
+    #[prop(default = 2)] rows: usize,
+    #[prop(default = false)] disabled: bool,
+    #[prop(into, default = None)] aria_label: Option<String>,
+    #[prop(default = "")] class: &'static str,
+    #[prop(default = "")] style: &'static str,
+) -> impl IntoView {
+    let ta_ref = NodeRef::<leptos::html::Textarea>::new();
+    let aria_label_effect = aria_label.clone();
+    Effect::new(move |_| {
+        if let Some(label) = aria_label_effect.as_deref() {
+            if let Some(el) = ta_ref.get() {
+                let _ = el.set_attribute("aria-label", label);
+            }
+        }
+    });
+    view! {
+        <SsTextarea
+            value={Reactive::from(value)}
+            placeholder=placeholder
+            rows=rows
+            disabled=disabled
+            node_ref=ta_ref
+            class=class
+            style=style
+        />
+    }
+}
+
+/// Checkbox, two-way bound to `checked`. `aria_label` is set on the
+/// node directly: upstream has no `aria_label` prop (its accessible
+/// name normally comes from a `Field` label or children).
+#[component]
+pub fn PawsCheckbox(
+    checked: RwSignal<bool>,
+    #[prop(default = false)] disabled: bool,
+    #[prop(into, default = None)] aria_label: Option<String>,
+    #[prop(default = "")] class: &'static str,
+) -> impl IntoView {
+    let cb_ref = NodeRef::<leptos::html::Input>::new();
+    let aria_label_effect = aria_label.clone();
+    Effect::new(move |_| {
+        if let Some(label) = aria_label_effect.as_deref() {
+            if let Some(el) = cb_ref.get() {
+                let _ = el.set_attribute("aria-label", label);
+            }
+        }
+    });
+    view! {
+        <SsCheckbox
+            checked={Reactive::from(checked)}
+            disabled=disabled
+            node_ref=cb_ref
+            class=class
+        />
+    }
+}
+
+/// Card shell. Compose with `PawsCardHeader` / `PawsCardTitle` /
+/// `PawsCardDescription` / `PawsCardContent`. (There is no
+/// `PawsCardFooter`: deleted in the Phase 18 integration, see the
+/// note where it used to be; re-add over `SsCardFooter` if needed.)
+#[component]
+pub fn PawsCard(children: Children, #[prop(default = "")] class: &'static str) -> impl IntoView {
+    view! { <SsCard class=class>{children()}</SsCard> }
+}
+
+/// Card header (title + description row).
+#[component]
+pub fn PawsCardHeader(children: Children) -> impl IntoView {
+    view! { <SsCardHeader>{children()}</SsCardHeader> }
+}
+
+/// Card title.
+#[component]
+pub fn PawsCardTitle(children: Children) -> impl IntoView {
+    view! { <SsCardTitle>{children()}</SsCardTitle> }
+}
+
+/// Card description (subtitle under the title).
+#[component]
+pub fn PawsCardDescription(children: Children) -> impl IntoView {
+    view! { <SsCardDescription>{children()}</SsCardDescription> }
+}
+
+/// Card body.
+#[component]
+pub fn PawsCardContent(children: Children) -> impl IntoView {
+    view! { <SsCardContent>{children()}</SsCardContent> }
+}
+
+/// Card footer (actions row).
+///
+/// NOTE (Phase 18 integrasi, 25 Nov 2026): `PawsCardFooter` DIHAPUS.
+/// No screen instantiates it (actions live in `PawsCardContent`),
+/// so after `paws_wrappers_compile_proof` was deleted it was the
+/// only wrapper left warning (`children` never read), and
+/// `#[allow(dead_code)]` on the component does NOT silence the
+/// props-struct warning (same finding as the audit §4). Re-add it
+/// as a one-liner over `SsCardFooter` (same shape as the other Card
+/// parts above) the moment a screen needs a card footer.
+
+/// Status badge. `tone` mirrors the hand-rolled `Badge` tones:
+/// "" (default, neutral), "success", "warning", "info", "danger".
+/// singlestage has no success/warning/info variant; those three render
+/// on variant "primary" plus a `paws-tone-*` class, and the bridge
+/// rules in `style.css` repaint them with the exact v19 soft colours.
+#[component]
+pub fn PawsBadge(
+    #[prop(into)] text: String,
+    #[prop(default = "")] tone: &'static str,
+) -> impl IntoView {
+    let (variant, class) = match tone {
+        "success" => ("primary", "paws-tone-success"),
+        "warning" => ("primary", "paws-tone-warning"),
+        "info" => ("primary", "paws-tone-info"),
+        "danger" => ("destructive", ""),
+        _ => ("secondary", ""),
+    };
+    view! { <SsBadge variant=variant class=class>{text}</SsBadge> }
+}
+
+/// Confirm dialog, the singlestage replacement for `ConfirmModal`
+/// (same `show` / `title` / `body` / `confirm_label` contract).
+/// The confirm button is red ("danger") instead of `ConfirmModal`'s
+/// cyan primary: a delete confirm should read as destructive.
+/// "Batal" closes without running `on_confirm`.
+///
+/// Known upstream gap (singlestage 0.4.1): closing the native
+/// `<dialog>` with Esc or a backdrop click does NOT reset `show`,
+/// so a second `show.set(true)` without an intermediate `set(false)`
+/// will not reopen it. Button closes (the path every `ConfirmModal`
+/// call site uses) always reset `show`. Until upstream syncs the
+/// native close event back to the signal, keep `ConfirmModal` for
+/// flows where Esc/backdrop reopen matters.
+#[component]
+pub fn PawsDialog(
+    show: RwSignal<bool>,
+    #[prop(into)] title: String,
+    #[prop(into)] body: String,
+    #[prop(into, default = "Hapus".to_string())] confirm_label: String,
+    #[prop(default = "Batal")] cancel_label: &'static str,
+    on_confirm: Callback<()>,
+) -> impl IntoView {
+    // Typed explicitly: `Signal::from(show)` alone is ambiguous
+    // between `Signal<bool>` and `Signal<Option<bool>>` for the
+    // dialog's `MaybeProp<bool>` prop.
+    let open: Signal<bool> = Signal::from(show);
+    view! {
+        <SsDialog open=open>
+            <DialogTrigger slot><span aria-hidden="true"/></DialogTrigger>
+            <SsDialogContent>
+                <SsDialogHeader>
+                    <SsDialogTitle>{title}</SsDialogTitle>
+                    <SsDialogDescription>{body}</SsDialogDescription>
+                </SsDialogHeader>
+                <SsDialogFooter>
+                    <PawsButton variant="outline" on_click=Callback::new(move |_| show.set(false))>
+                        {cancel_label}
+                    </PawsButton>
+                    <PawsButton variant="danger" on_click=Callback::new(move |_| {
+                        show.set(false);
+                        on_confirm.run(());
+                    })>
+                        {confirm_label}
+                    </PawsButton>
+                </SsDialogFooter>
+            </SsDialogContent>
+        </SsDialog>
+    }
+}
+
+/// On/off switch, two-way bound to `checked` (Settings toggles,
+/// routine active flags). Renders the singlestage checkbox-as-switch;
+/// the checked state follows the Paws `--primary` (cyan) token.
+#[component]
+pub fn PawsSwitch(
+    checked: RwSignal<bool>,
+    #[prop(default = false)] disabled: bool,
+) -> impl IntoView {
+    view! { <SsSwitch checked={Reactive::from(checked)} disabled=disabled/> }
+}
+
+/// Loading placeholder. singlestage Skeleton is `bg-accent` (cyan in
+/// the Paws theme); this wrapper pins the warm `--surface-warm`
+/// background instead. Size it with `style`, e.g.
+/// `style="width: 120px; height: 16px;"` (Tailwind sizing utilities
+/// do not exist in the singlestage bundle, so `class="w-32"` will not
+/// work). Extra `style` is appended after the background.
+#[component]
+pub fn PawsSkeleton(
+    #[prop(default = "")] class: &'static str,
+    #[prop(default = "")] style: &'static str,
+) -> impl IntoView {
+    let style = format!("background: var(--surface-warm); {style}");
+    view! { <SsSkeleton class=class style=style/> }
+}
+
+/// Tab set, controlled by `value` (the selected tab's id).
+/// Compose with `PawsTabsList` / `PawsTabsTrigger` / `PawsTabsContent`.
+/// This replaces the Board's hand-rolled view switcher (pills).
+#[component]
+pub fn PawsTabs(value: RwSignal<String>, children: Children) -> impl IntoView {
+    view! { <SsTabs value={Reactive::from(value)}>{children()}</SsTabs> }
+}
+
+/// Tab strip. singlestage TabsList is `bg-muted`, and Paws `--muted`
+/// is a text colour, so the strip would render mid-taupe; this
+/// wrapper pins the warm `--surface-warm` strip with a Paws border.
+#[component]
+pub fn PawsTabsList(children: Children) -> impl IntoView {
+    view! {
+        <SsTabsList style="background: var(--surface-warm); border: 1px solid var(--border);">
+            {children()}
+        </SsTabsList>
+    }
+}
+
+/// One tab in the strip. `value` must match a `PawsTabsContent` value.
+#[component]
+pub fn PawsTabsTrigger(#[prop(into)] value: String, children: Children) -> impl IntoView {
+    view! { <SsTabsTrigger value=value>{children()}</SsTabsTrigger> }
+}
+
+/// Panel shown when its `value` is the selected tab.
+#[component]
+pub fn PawsTabsContent(#[prop(into)] value: String, children: Children) -> impl IntoView {
+    view! { <SsTabsContent value=value>{children()}</SsTabsContent> }
+}
+
+/// Data table. Compose with `PawsTableHeader` (`<thead>`),
+/// `PawsTableBody`, `PawsTableRow`, `PawsTableHead` (`<th>`) and
+/// `PawsTableCell` (`<td>`). Header rows render on a `bg-muted/50`
+/// wash; with the Paws `--muted` that is a pale warm wash, readable
+/// with `--muted-foreground` text.
+#[component]
+pub fn PawsTable(children: Children, #[prop(default = "")] class: &'static str) -> impl IntoView {
+    view! { <SsTable class=class>{children()}</SsTable> }
+}
+
+/// Table header group (`<thead>`).
+#[component]
+pub fn PawsTableHeader(children: Children) -> impl IntoView {
+    view! { <SsTableHeader>{children()}</SsTableHeader> }
+}
+
+/// Table body group (`<tbody>`).
+#[component]
+pub fn PawsTableBody(children: Children) -> impl IntoView {
+    view! { <SsTableBody>{children()}</SsTableBody> }
+}
+
+/// Table row (`<tr>`). `on_click` makes the whole row clickable
+/// (Board list/table views open the task drawer); `class`/`style`
+/// pass through to the upstream row, which renders a bare `<tr>`.
+/// The click handler attaches to the component root (Leptos 0.8
+/// forwards `on:` handlers on components to their root node).
+#[component]
+pub fn PawsTableRow(
+    children: Children,
+    #[prop(optional, into)] on_click: Option<Callback<MouseEvent>>,
+    #[prop(default = "")] class: &'static str,
+    #[prop(default = "")] style: &'static str,
+) -> impl IntoView {
+    view! {
+        <SsTableRow
+            class=class
+            style=style
+            on:click=move |ev| {
+                if let Some(cb) = on_click {
+                    cb.run(ev);
+                }
+            }
+        >
+            {children()}
+        </SsTableRow>
+    }
+}
+
+/// Table header cell (`<th>`).
+#[component]
+pub fn PawsTableHead(children: Children) -> impl IntoView {
+    view! { <SsTableHead>{children()}</SsTableHead> }
+}
+
+/// Table data cell (`<td>`). `colspan` covers the empty-state rows;
+/// `class`/`style` pass through.
+#[component]
+pub fn PawsTableCell(
+    children: Children,
+    #[prop(into, default = None)] colspan: Option<usize>,
+    #[prop(default = "")] class: &'static str,
+    #[prop(default = "")] style: &'static str,
+) -> impl IntoView {
+    view! {
+        <SsTableCell colspan=colspan class=class style=style>
+            {children()}
+        </SsTableCell>
+    }
+}
+
+// =====================================================================
+// Phase 21: Slack shell + agent connections (DESIGN.md v20-v24).
+//
+// All shared shell pieces live here so desktop and mobile render
+// the same components: the logo (verbatim PNG, never a redraw),
+// the agent card, the approval-mode picker, the WorkingBar, and
+// the diff view. Status text comes from the server as-is:
+// `Unknown` renders "Belum terverifikasi", never "Tersambung".
+// =====================================================================
+
+/// Verbatim logo PNG for a builtin agent slug, or `None` for the
+/// ACP generik card and custom agents (those get the neutral
+/// Lucide `plug`, never a brand logo and never Mochi).
+pub fn agent_logo_src(agent_id: &str) -> Option<&'static str> {
+    match agent_id {
+        "claude-code" => Some("/assets/logos/claude-v22.png"),
+        "codex" => Some("/assets/logos/codex-v22.png"),
+        "cursor" => Some("/assets/logos/cursor-v22.png"),
+        "opencode" => Some("/assets/logos/opencode-v22.png"),
+        "grok-build" => Some("/assets/logos/grok-build-v22.png"),
+        "antigravity" => Some("/assets/logos/antigravity-v22.png"),
+        "kiro" => Some("/assets/logos/kiro-v22.png"),
+        "pi" => Some("/assets/logos/pi-v22.png"),
+        "muse-code" => Some("/assets/logos/muse-v22.png"),
+        "fx" => Some("/assets/logos/fx-v22.png"),
+        _ => None,
+    }
+}
+
+/// Logo chip for one agent connection: the verbatim PNG on a
+/// white chip for builtins, the neutral `plug` on a grey chip
+/// for ACP generik / custom.
+#[component]
+pub fn AgentLogo(
+    #[prop(into)] agent_id: String,
+    #[prop(into)] name: String,
+    #[prop(default = 32)] size: u32,
+) -> impl IntoView {
+    let src = agent_logo_src(&agent_id);
+    let style = format!(
+        "width: {size}px; height: {size}px; border-radius: 6px; background: #FFFFFF; \
+         display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; overflow: hidden;"
+    );
+    view! {
+        <span class="agent-logo-chip" style=style>
+            {match src {
+                Some(src) => view! {
+                    <img src=src alt=format!("Logo {name}") width=size height=size
+                        style="width: 100%; height: 100%; object-fit: contain;"/>
+                }
+                .into_any(),
+                None => view! { <Icon name="plug" size=18/> }.into_any(),
+            }}
+        </span>
+    }
+}
+
+/// Status pill class for a connection status (Discord tokens,
+/// scoped CSS in style.css under `[data-shell="slack"]`).
+fn status_pill_class(status: AgentConnectionStatus) -> &'static str {
+    match status {
+        AgentConnectionStatus::Connected => "slack-pill slack-pill-connected",
+        AgentConnectionStatus::Working => "slack-pill slack-pill-working",
+        AgentConnectionStatus::Idle => "slack-pill slack-pill-idle",
+        AgentConnectionStatus::NotLoggedIn => "slack-pill slack-pill-notlogged",
+        AgentConnectionStatus::Unknown => "slack-pill slack-pill-unknown",
+    }
+}
+
+/// One Sambungan Agent card (DESIGN.md v22-v24): logo, pill
+/// status, login row, model row (only verified models, the rest
+/// "Model: bawaan"), action Lihat thread / Sambung, and for a
+/// custom agent a two-step Hapus. "Sambung" runs the server test
+/// and shows its result as-is; it never claims Connected on its
+/// own. The card is `data-connection="<id>"` so the Playwright
+/// check can count the 11 builtin cards + the add card.
+#[component]
+pub fn AgentCard(conn: AgentConnection) -> impl IntoView {
+    let store = use_context::<RwSignal<MemoryStore>>().expect("store context");
+    let id = conn.id.clone();
+    let agent_slug = conn.agent_id.slug();
+    let name = conn.name.clone();
+    let status = conn.status;
+    let login_row = match status {
+        AgentConnectionStatus::Connected
+        | AgentConnectionStatus::Working
+        | AgentConnectionStatus::Idle => conn
+            .login_hint
+            .clone()
+            .unwrap_or_else(|| "Tersambung · login VPS".to_string()),
+        AgentConnectionStatus::NotLoggedIn => "Belum login · login di VPS dulu".to_string(),
+        AgentConnectionStatus::Unknown => conn
+            .login_hint
+            .clone()
+            .unwrap_or_else(|| "Belum terverifikasi".to_string()),
+    };
+    let model_row = match &conn.default_model {
+        Some(model) => format!("Model: {model}"),
+        None => "Model: bawaan".to_string(),
+    };
+    let is_custom = conn.kind == paws_core::AgentConnectionKind::Custom;
+    let test_result: RwSignal<Option<(bool, String)>> = RwSignal::new(None);
+    let testing = RwSignal::new(false);
+    let delete_armed = RwSignal::new(false);
+    let delete_error: RwSignal<Option<String>> = RwSignal::new(None);
+    let agent_slug_href = agent_slug.clone();
+    let thread_href = move || {
+        let slug = agent_slug_href.clone();
+        store
+            .with(|s| s.agent_threads())
+            .into_iter()
+            .find(|t| t.agent_id.slug() == slug)
+            .map(|t| format!("/threads/{}/diff", t.id))
+    };
+    let id_test = id.clone();
+    let on_test = move |_| {
+        if testing.get() {
+            return;
+        }
+        testing.set(true);
+        test_result.set(None);
+        let id = id_test.clone();
+        leptos::task::spawn_local(async move {
+            match sync::post_agent_connection_test(&id).await {
+                Ok(value) => {
+                    let ok = value.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+                    let detail = value
+                        .get("detail")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    test_result.set(Some((ok, detail)));
+                }
+                Err(error) => test_result.set(Some((false, error))),
+            }
+            testing.set(false);
+        });
+    };
+    let id_del = id.clone();
+    let on_delete = move |_| {
+        if !delete_armed.get() {
+            delete_armed.set(true);
+            return;
+        }
+        delete_armed.set(false);
+        let id = id_del.clone();
+        leptos::task::spawn_local(async move {
+            if let Err(error) = sync::post_agent_connection_delete(&id).await {
+                delete_error.set(Some(error));
+            }
+        });
+    };
+    let name_head = name.clone();
+    view! {
+        <article class="slack-agent-card" data-connection=id.clone()>
+            <div style="display: flex; gap: 10px; align-items: center;">
+                <AgentLogo agent_id=agent_slug.clone() name=name_head size=32/>
+                <div style="flex: 1; min-width: 0;">
+                    <div style="display: flex; gap: 8px; align-items: center;">
+                        <strong>{name.clone()}</strong>
+                        <span class=status_pill_class(status)>{status.label()}</span>
+                    </div>
+                    <p class="slack-card-sub">{login_row}</p>
+                    <p class="slack-card-sub slack-card-model">{model_row}</p>
+                </div>
+            </div>
+            {move || test_result.get().map(|(ok, detail)| view! {
+                <p class=if ok { "slack-test-ok" } else { "slack-test-fail" }>
+                    {if ok { "Tersambung · " } else { "Gagal: " }}{detail}
+                </p>
+            })}
+            {move || delete_error.get().map(|error| view! {
+                <p class="slack-test-fail">{error}</p>
+            })}
+            <div style="display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap;">
+                {move || match thread_href() {
+                    Some(href) => view! { <A href=href attr:class="btn btn-primary slack-card-btn">"Lihat thread"</A> }.into_any(),
+                    None => view! { <span class="btn slack-card-btn" aria-disabled="true">"Belum ada thread"</span> }.into_any(),
+                }}
+                {match status {
+                    AgentConnectionStatus::Connected | AgentConnectionStatus::Working | AgentConnectionStatus::Idle => view! {
+                        <button class="btn slack-card-btn" disabled=true>"Tersambung"</button>
+                    }.into_any(),
+                    _ => view! {
+                        <button class="btn slack-card-btn" disabled=move || testing.get() on:click=on_test>
+                            {move || if testing.get() { "Menguji..." } else { "Sambung" }}
+                        </button>
+                    }.into_any(),
+                }}
+                {is_custom.then(|| view! {
+                    <button class="btn slack-card-btn" on:click=on_delete>
+                        {move || if delete_armed.get() { "Yakin hapus?" } else { "Hapus" }}
+                    </button>
+                })}
+            </div>
+        </article>
+    }
+}
+
+/// Approval-mode picker for one thread (DESIGN.md v23-v24):
+/// radio Tanya dulu (default) / Bypass, with the olive warning
+/// strip while Bypass is on. The picker lives on the Thread Diff
+/// page; the shell and mobile drawer only mirror the mode.
+/// The PATCH goes through the server, and a server refusal is
+/// shown instead of flipping the radio. On success the picker
+/// calls `on_saved` so the owner refetches the thread: `mode`
+/// is a signal the owner derives from its own thread fetch,
+/// and without the refetch the radio and the warning strip
+/// would stay stale (found by the p21 verify run, 30 Nov 2026).
+#[component]
+pub fn ModePicker(
+    #[prop(into)] thread_id: String,
+    #[prop(into)] mode: Signal<ApprovalMode>,
+    #[prop(into)] on_saved: Callback<()>,
+) -> impl IntoView {
+    let busy = RwSignal::new(false);
+    let error: RwSignal<Option<String>> = RwSignal::new(None);
+    let thread_id_name = thread_id.clone();
+    // Callback is Copy, so both radios can share the setter;
+    // a plain closure would move `thread_id` into the first.
+    let set_mode = Callback::new(move |want: ApprovalMode| {
+        if busy.get() || mode.get() == want {
+            return;
+        }
+        busy.set(true);
+        error.set(None);
+        let id = thread_id.clone();
+        let label = want.label().to_string();
+        leptos::task::spawn_local(async move {
+            let mode_str = if label == "Bypass" {
+                "Bypass"
+            } else {
+                "AskFirst"
+            };
+            match sync::patch_thread_mode(&id, mode_str).await {
+                Ok(_) => on_saved.run(()),
+                Err(err) => error.set(Some(err)),
+            }
+            busy.set(false);
+        });
+    });
+    let set_ask = move |_| set_mode.run(ApprovalMode::AskFirst);
+    let set_bypass = move |_| set_mode.run(ApprovalMode::Bypass);
+    view! {
+        <div class="slack-mode-picker">
+            <p class="slack-section-label">"MODE PERSETUJUAN"</p>
+            <label class="slack-radio">
+                <input type="radio" name=format!("mode-{thread_id_name}") checked=move || mode.get() == ApprovalMode::AskFirst
+                    disabled=move || busy.get() on:change=set_ask/>
+                <span><strong>"Tanya dulu"</strong><span class="slack-radio-sub">"Tiap aksi butuh Setujui"</span></span>
+            </label>
+            <label class="slack-radio">
+                <input type="radio" name=format!("mode-{thread_id_name}") checked=move || mode.get() == ApprovalMode::Bypass
+                    disabled=move || busy.get() on:change=set_bypass/>
+                <span><strong>"Bypass"</strong><span class="slack-radio-sub">"Agent jalan tanpa tanya tiap aksi"</span></span>
+            </label>
+            <Show when=move || mode.get() == ApprovalMode::Bypass fallback=|| ()>
+                <p class="slack-bypass-warning">"Bypass: agent commit, push, dan buka PR tanpa bertanya."</p>
+            </Show>
+            {move || error.get().map(|err| view! { <p class="slack-test-fail">{err}</p> })}
+        </div>
+    }
+}
+
+/// Olive WorkingBar (DESIGN.md v20): one working indicator, not
+/// two. Shown only when the caller has something real to say.
+#[component]
+pub fn WorkingBar(#[prop(into)] text: String) -> impl IntoView {
+    view! { <div class="slack-workingbar">{text}</div> }
+}
+
+/// One parsed file block of a unified diff: header + lines.
+/// `kind`: `+` added, `-` removed, ` ` context, `@` hunk header.
+fn parse_diff(text: &str) -> Vec<(String, Vec<(char, String)>)> {
+    let mut files: Vec<(String, Vec<(char, String)>)> = Vec::new();
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("diff --git ") {
+            let name = rest
+                .split_whitespace()
+                .last()
+                .unwrap_or(rest)
+                .strip_prefix("b/")
+                .unwrap_or(rest)
+                .to_string();
+            files.push((name, Vec::new()));
+            continue;
+        }
+        if line.starts_with("+++ ") {
+            if let Some((_, lines)) = files.last_mut() {
+                let _ = lines;
+            }
+            continue;
+        }
+        if line.starts_with("--- ") {
+            continue;
+        }
+        let Some((_, lines)) = files.last_mut() else {
+            continue;
+        };
+        let (kind, content) = match line.chars().next() {
+            Some('+') => ('+', line[1..].to_string()),
+            Some('-') => ('-', line[1..].to_string()),
+            Some(' ') => (' ', line[1..].to_string()),
+            Some('@') => ('@', line.to_string()),
+            _ => (' ', line.to_string()),
+        };
+        lines.push((kind, content));
+    }
+    files
+}
+
+/// Diff view: one block per file, added / removed / context
+/// lines in the v21 diff colours. `diff` is the raw unified
+/// text from the server (never invented); `files` is the
+/// cumulative `git status` list for the "Semua yang belum
+/// commit" tab. Either may be empty, and the empty state says
+/// so honestly.
+#[component]
+pub fn DiffView(
+    #[prop(into, default = String::new())] diff: String,
+    #[prop(into, default = Vec::new())] files: Vec<String>,
+) -> impl IntoView {
+    let blocks = RwSignal::new(parse_diff(&diff));
+    let files = RwSignal::new(files);
+    let has_diff = !blocks.get_untracked().is_empty();
+    let has_files = !files.get_untracked().is_empty();
+    view! {
+        <div class="slack-diff">
+            <Show when=move || has_diff fallback=|| ()>
+                <For
+                    each=move || blocks.get()
+                    key=|(name, _)| name.clone()
+                    children=move |(name, lines)| {
+                        let lines = RwSignal::new(lines);
+                        view! {
+                            <div class="slack-diff-file">
+                                <p class="slack-diff-filehead">{name}</p>
+                                <For
+                                    each=move || lines.get()
+                                    key=|(_, content)| content.clone()
+                                    children=move |(kind, content)| {
+                                        let class = match kind {
+                                            '+' => "slack-diff-add",
+                                            '-' => "slack-diff-del",
+                                            '@' => "slack-diff-hunk",
+                                            _ => "slack-diff-ctx",
+                                        };
+                                        let sign = match kind {
+                                            '+' => "+",
+                                            '-' => "-",
+                                            '@' => "",
+                                            _ => " ",
+                                        };
+                                        view! { <p class=class><span class="slack-diff-sign">{sign}</span>{content}</p> }
+                                    }
+                                />
+                            </div>
+                        }
+                    }
+                />
+            </Show>
+            <Show when=move || has_files fallback=|| ()>
+                <div class="slack-diff-file">
+                    <p class="slack-diff-filehead">"File berubah (git status worktree)"</p>
+                    <For
+                        each=move || files.get()
+                        key=|f| f.clone()
+                        children=move |f| {
+                            view! { <p class="slack-diff-ctx">{f}</p> }
+                        }
+                    />
+                </div>
+            </Show>
+            <Show when=move || !has_diff && !has_files fallback=|| ()>
+                <p class="muted">"Belum ada perubahan."</p>
+            </Show>
+        </div>
+    }
+}
+
+/// Slack shell, 3 kolom (DESIGN.md v20-v24): kiri channel +
+/// thread bersarang + Sambungan Agent + kartu pemilik; tengah
+/// header channel + strip thread + pesan + kartu agent + bar
+/// Handoff + kartu diff ringkas + WorkingBar + chip + composer;
+/// kanan anggota + agent tersambung + belum login + cerminan mode.
+/// Satu shell untuk `/` (Slack, layar default) dan `/majelis`
+/// (varian Majelis: panel Ringkasan Tugas di tengah, tanpa strip
+/// thread). Mobile: kolom kiri jadi drawer, kolom kanan jadi
+/// sheet dari bawah, keduanya dibuka dari bar tombol di atas.
+///
+/// Semua yang ditampilkan berasal dari store snapshot (proyek,
+/// room, pesan, thread, koneksi) atau dari endpoint Phase 21
+/// (buat thread, handoff, Setujui/Tolak). Tidak ada pesan,
+/// thread, atau status karangan: ruang kosong menampilkan
+/// keadaan kosong yang jujur.
+#[component]
+pub fn SlackShell(#[prop(default = false)] majelis: bool) -> impl IntoView {
+    let store = use_context::<RwSignal<MemoryStore>>().expect("store context");
+    let navigate = use_navigate();
+    let room_id: RwSignal<Option<String>> = RwSignal::new(None);
+    let thread_id: RwSignal<Option<String>> = RwSignal::new(None);
+    let picker_agent = RwSignal::new("claude-code".to_string());
+    let draft = RwSignal::new(String::new());
+    let filter = RwSignal::new(String::new());
+    let drawer_open = RwSignal::new(false);
+    let sheet_open = RwSignal::new(false);
+    let thread_error: RwSignal<Option<String>> = RwSignal::new(None);
+    let handoff_error: RwSignal<Option<String>> = RwSignal::new(None);
+    let decide_error: RwSignal<Option<String>> = RwSignal::new(None);
+
+    // Default room: the first room of the first project, once
+    // the async state load has filled the store. Reactive, not
+    // once-on-mount (same pattern as ChannelPage).
+    Effect::new(move |_| {
+        if room_id.get().is_some() {
+            return;
+        }
+        if let Some(first) = store.with(|s| {
+            s.projects()
+                .into_iter()
+                .next()
+                .and_then(|p| s.rooms_for_project(&p.id).into_iter().next())
+        }) {
+            room_id.set(Some(first.id));
+        }
+    });
+    // Default thread: the first thread of the selected room.
+    Effect::new(move |_| {
+        let Some(rid) = room_id.get() else { return };
+        if thread_id.get().is_some() {
+            return;
+        }
+        if let Some(first) = store.with(|s| s.threads_for_room(&rid).into_iter().next()) {
+            thread_id.set(Some(first.id.clone()));
+            picker_agent.set(first.agent_id.slug());
+        }
+    });
+
+    let project = move || store.with(|s| s.projects().into_iter().next());
+    let rooms = move || {
+        let Some(p) = project() else {
+            return Vec::new();
+        };
+        let q = filter.get().to_lowercase();
+        store
+            .with(|s| s.rooms_for_project(&p.id))
+            .into_iter()
+            .filter(|r| q.is_empty() || r.name.to_lowercase().contains(&q))
+            .collect::<Vec<_>>()
+    };
+    let room = move || {
+        let rid = room_id.get()?;
+        store.with(|s| s.rooms().into_iter().find(|r| r.id == rid))
+    };
+    let threads = move || {
+        let Some(rid) = room_id.get() else {
+            return Vec::new();
+        };
+        store.with(|s| s.threads_for_room(&rid))
+    };
+    let thread = move || {
+        let tid = thread_id.get()?;
+        store.with(|s| s.agent_thread(&tid))
+    };
+    let turns = move || {
+        let Some(t) = thread() else { return Vec::new() };
+        store.with(|s| s.thread_turns(&t.id))
+    };
+    let latest_turn = move || turns().into_iter().last();
+    let connections = move || store.with(|s| s.agent_connections());
+    let connected = move || {
+        connections()
+            .into_iter()
+            .filter(|c| {
+                matches!(
+                    c.status,
+                    AgentConnectionStatus::Connected
+                        | AgentConnectionStatus::Working
+                        | AgentConnectionStatus::Idle
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let not_logged_in = move || {
+        connections()
+            .into_iter()
+            .filter(|c| {
+                matches!(
+                    c.status,
+                    AgentConnectionStatus::NotLoggedIn | AgentConnectionStatus::Unknown
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let messages = move || {
+        let Some(rid) = room_id.get() else {
+            return Vec::new();
+        };
+        store.with(|s| s.messages_for_room(&rid))
+    };
+    let working = move || {
+        let Some(rid) = room_id.get() else {
+            return None;
+        };
+        store
+            .with(|s| s.progress_for_room(&rid))
+            .into_iter()
+            .find(|c| c.state == paws_core::ProgressState::Running)
+            .map(|c| format!("{} sedang mengerjakan: {}", c.agent, c.title))
+    };
+    let summary = move || {
+        let Some(p) = project() else {
+            return (0, 0, None);
+        };
+        let tasks = store.with(|s| s.tasks_for_project(&p.id));
+        let doing = tasks
+            .iter()
+            .filter(|t| t.status == TaskStatus::InProgress)
+            .count();
+        let done = tasks
+            .iter()
+            .filter(|t| t.status == TaskStatus::Done)
+            .count();
+        let first = tasks
+            .into_iter()
+            .find(|t| t.status == TaskStatus::InProgress)
+            .map(|t| t.title);
+        (doing, done, first)
+    };
+
+    let create_thread = Callback::new(move |_| {
+        let (Some(p), Some(rid)) = (project(), room_id.get()) else {
+            thread_error.set(Some("Buat proyek dan room dulu.".to_string()));
+            return;
+        };
+        thread_error.set(None);
+        let agent = picker_agent.get();
+        leptos::task::spawn_local(async move {
+            match sync::post_thread(&rid, &p.id, &agent, "Thread baru").await {
+                Ok(value) => {
+                    if let Some(id) = value.get("id").and_then(|v| v.as_str()) {
+                        thread_id.set(Some(id.to_string()));
+                    }
+                    if let Some(err) = value.get("worktree_error").and_then(|v| v.as_str()) {
+                        thread_error.set(Some(err.to_string()));
+                    }
+                }
+                Err(err) => thread_error.set(Some(err)),
+            }
+        });
+    });
+    let do_handoff = Callback::new(move |_| {
+        let Some(t) = thread() else { return };
+        let want = picker_agent.get();
+        if want == t.agent_id.slug() {
+            return;
+        }
+        handoff_error.set(None);
+        let id = t.id.clone();
+        leptos::task::spawn_local(async move {
+            if let Err(err) = sync::post_thread_handoff(&id, &want).await {
+                handoff_error.set(Some(err));
+            }
+        });
+    });
+    let decide = Callback::new(move |approved: bool| {
+        let Some(turn) = latest_turn() else { return };
+        let tid = turn.thread_id.clone();
+        let n = turn.n;
+        decide_error.set(None);
+        leptos::task::spawn_local(async move {
+            if let Err(err) = sync::post_turn_decision(&tid, n, approved).await {
+                decide_error.set(Some(err));
+            }
+        });
+    });
+    let decide_approve = move |_| decide.run(true);
+    let decide_reject = move |_| decide.run(false);
+    // Callback is Copy: the composer submit and the chip
+    // handlers share it without moving it.
+    let send = Callback::new(move |_| {
+        let text = draft.get().trim().to_string();
+        let Some(rid) = room_id.get() else { return };
+        if text.is_empty() {
+            return;
+        }
+        store.update(|s| {
+            s.add_message(&rid, "Arya", &text, None);
+        });
+        draft.set(String::new());
+    });
+    let send_submit = send;
+    let chip_mention = move |_| {
+        draft.update(|d| {
+            if !d.is_empty() {
+                d.push(' ');
+            }
+            d.push('@');
+        });
+    };
+    let chip_progress = {
+        let store = store;
+        move |_| {
+            let agent = store
+                .with(|s| s.agent_connections())
+                .into_iter()
+                .find(|c| c.agent_id.slug() == picker_agent.get())
+                .map(|c| c.name)
+                .unwrap_or_else(|| "Agent".to_string());
+            draft.set(format!("@{agent} Bagaimana progresnya?"));
+        }
+    };
+    // Callback (Copy): the closure moves `navigate`, so a plain
+    // closure would make the room closure FnOnce.
+    let chip_task = {
+        let navigate = navigate.clone();
+        Callback::new(move |_| {
+            if let Some(p) = project() {
+                navigate(&format!("/project/{}/board", p.id), Default::default());
+            }
+        })
+    };
+
+    view! {
+        <div class="slack-shell" data-shell="slack">
+            <div class="slack-mobile-bar">
+                <button class="btn slack-mobile-btn" on:click=move |_| drawer_open.set(true)>
+                    <Icon name="menu" size=16/><span>"Channel"</span>
+                </button>
+                <button class="btn slack-mobile-btn" on:click=move |_| sheet_open.set(true)>
+                    <Icon name="users" size=16/><span>"Anggota"</span>
+                </button>
+            </div>
+            <div class="slack-backdrop" class:visible=move || drawer_open.get() || sheet_open.get()
+                on:click=move |_| { drawer_open.set(false); sheet_open.set(false); }/>
+            <aside class="slack-col slack-left" class:open=move || drawer_open.get()>
+                <div class="slack-brand">
+                    <img src="/assets/meowlabs-mark-paper.png" alt="Meow Labs" width=28 height=28/>
+                    <strong>"Paws"</strong>
+                    <button class="slack-close" aria-label="Tutup menu" on:click=move |_| drawer_open.set(false)>
+                        <Icon name="x" size=16/>
+                    </button>
+                </div>
+                <div class="slack-search">
+                    <Icon name="search" size=14/>
+                    <input type="search" placeholder="Cari channel..." prop:value=move || filter.get()
+                        on:input=move |ev| filter.set(event_target_value(&ev))/>
+                </div>
+                {move || match project() {
+                    Some(_p) => view! {
+                        <div>
+                            <p class="slack-section-label">{if majelis { "KERJAAN" } else { "CHANNEL" }}" — " {rooms().len()}</p>
+                            <For each=rooms key=|r| r.id.clone()
+                                children=move |r| {
+                                    let rid = r.id.clone();
+                                    let name = r.name.clone();
+                                    let active = room_id.get().as_deref() == Some(rid.as_str());
+                                    view! {
+                                        <button class="slack-channel" class:active=active
+                                            on:click=move |_| { room_id.set(Some(rid.clone())); thread_id.set(None); drawer_open.set(false); }>
+                                            "# " {name}
+                                        </button>
+                                    }
+                                }
+                            />
+                            <p class="slack-section-label">"THREAD — " {threads().len()}</p>
+                            <For each=threads key=|t| t.id.clone()
+                                children=move |t| {
+                                    let tid = t.id.clone();
+                                    let title = t.title.clone();
+                                    let branch = t.branch.clone();
+                                    let active = thread_id.get().as_deref() == Some(tid.as_str());
+                                    view! {
+                                        <button class="slack-thread" class:active=active
+                                            on:click=move |_| { thread_id.set(Some(tid.clone())); drawer_open.set(false); }>
+                                            <span>{title}</span>
+                                            <span class="slack-branch">{branch}</span>
+                                        </button>
+                                    }
+                                }
+                            />
+                            <button class="slack-add" on:click=move |_| create_thread.run(())>"+ Thread baru"</button>
+                            {move || thread_error.get().map(|err| view! { <p class="slack-test-fail">{err}</p> })}
+                            <p class="slack-section-label">"SAMBUNGAN AGENT — " {connections().len()}</p>
+                            <For each=connections key=|c| c.id.clone()
+                                children=move |c| {
+                                    let dot = match c.status {
+                                        AgentConnectionStatus::Connected => "slack-dot slack-dot-connected",
+                                        AgentConnectionStatus::Working => "slack-dot slack-dot-working",
+                                        _ => "slack-dot slack-dot-off",
+                                    };
+                                    view! {
+                                        <div class="slack-conn-row">
+                                            <AgentLogo agent_id=c.agent_id.slug() name=c.name.clone() size=20/>
+                                            <span>{c.name}</span>
+                                            <span class=dot/>
+                                        </div>
+                                    }
+                                }
+                            />
+                            <A href="/agents/connections/new" attr:class="slack-add">"Sambung agent"</A>
+                            <div class="slack-owner">
+                                <MemberAvatar id="arya" name="Arya" size=28/>
+                                <span><strong>"Arya"</strong><span class="slack-owner-sub">"Pemilik · online"</span></span>
+                                <A href="/settings" attr:class="slack-owner-gear" attr:aria-label="Pengaturan"><Icon name="settings" size=16/></A>
+                            </div>
+                        </div>
+                    }.into_any(),
+                    None => view! {
+                        <div>
+                            <p class="slack-note">"Belum ada proyek. Buat yang pertama dari Dashboard."</p>
+                            <A href="/dashboard" attr:class="btn btn-primary">"Buka Dashboard"</A>
+                        </div>
+                    }.into_any(),
+                }}
+            </aside>
+
+            <section class="slack-col slack-center">
+                {move || match room() {
+                    Some(r) => {
+                        let name = r.name.clone();
+                        let thread_count = threads().len();
+                        let worktrees = threads().iter().filter(|t| t.worktree_path.is_some()).count();
+                        view! {
+                            <div>
+                                <header class="slack-header">
+                                    <h1>"# " {name}</h1>
+                                    <span class="slack-header-meta">
+                                        {format!("3 anggota · {thread_count} thread aktif · {worktrees} worktree")}
+                                    </span>
+                                    {(!majelis).then(|| view! { <span class="slack-pill slack-pill-default">"Layar default"</span> })}
+                                </header>
+                                {if majelis {
+                                    let (doing, done, first) = summary();
+                                    view! {
+                                        <div class="slack-summary">
+                                            <div style="display: flex; gap: 8px; align-items: center;">
+                                                <strong>"Ringkasan Tugas"</strong>
+                                                <span class="slack-header-meta">{format!("{doing} sedang dikerjakan · {done} beres")}</span>
+                                            </div>
+                                            {first.map(|title| view! {
+                                                <div class="slack-task-row">
+                                                    <span>{title}</span>
+                                                    <span class="slack-pill slack-pill-amber">"Dikerjakan"</span>
+                                                </div>
+                                            })}
+                                        </div>
+                                    }.into_any()
+                                } else {
+                                    view! {
+                                        <div>
+                                            {move || thread().map(|t| {
+                                                let title = t.title.clone();
+                                                let branch = t.branch.clone();
+                                                let turn_count = t.turn_count;
+                                                let max_turns = t.max_turns;
+                                                let running_turn = t.running_turn;
+                                                let diff_href = format!("/threads/{}/diff", t.id);
+                                                view! {
+                                                    <div class="slack-thread-strip">
+                                                        <div style="flex: 1; min-width: 0;">
+                                                            <strong>{title}</strong>
+                                                            <span class="slack-branch">{branch}</span>
+                                                        </div>
+                                                        <select class="slack-select" aria-label="Agent thread"
+                                                            prop:value=move || picker_agent.get()
+                                                            on:change=move |ev| picker_agent.set(event_target_value(&ev))>
+                                                            <For each=move || connections() key=|c| c.id.clone()
+                                                                children=move |c| {
+                                                                    let v = c.agent_id.slug();
+                                                                    let label = format!("{} · Model: {}", c.name, c.default_model.clone().unwrap_or_else(|| "bawaan".to_string()));
+                                                                    view! { <option value=v>{label}</option> }
+                                                                }
+                                                            />
+                                                        </select>
+                                                        <span class="slack-header-meta">{format!("Turn {turn_count} dari {max_turns}")}</span>
+                                                        {running_turn.map(|n| view! { <span class="slack-pill slack-pill-agent">{format!("Turn {n} berjalan")}</span> })}
+                                                        <button class="btn" on:click=move |_| do_handoff.run(())>"Ganti agent"</button>
+                                                        <A href=diff_href attr:class="btn">"Lihat diff"</A>
+                                                    </div>
+                                                }
+                                            })}
+                                            {move || handoff_error.get().map(|err| view! { <p class="slack-test-fail">{err}</p> })}
+                                        </div>
+                                    }.into_any()
+                                }}
+                                <div class="slack-messages">
+                                    <For each=messages key=|m| m.id.clone()
+                                        children=move |msg| {
+                                            let sender = msg.sender.clone();
+                                            let color = msg.sender_color.clone();
+                                            let is_agent = msg.is_agent;
+                                            let logo = connections().into_iter().find(|c| c.name == sender).map(|c| c.agent_id.slug());
+                                            view! {
+                                                <article class="slack-message">
+                                                    <div class="slack-message-head">
+                                                        {match sender.as_str() {
+                                                            "Arya" => view! { <MemberAvatar id="arya" name="Arya" size=32/> }.into_any(),
+                                                            "mus" => view! { <MemberAvatar id="mus" name="mus" size=32/> }.into_any(),
+                                                            "Meow" => view! { <MemberAvatar id="meow" name="Meow" size=32/> }.into_any(),
+                                                            _ => match logo {
+                                                                Some(slug) => view! { <AgentLogo agent_id=slug name=sender.clone() size=32/> }.into_any(),
+                                                                None => view! { <Avatar name=sender.clone() color=color.clone() size=32/> }.into_any(),
+                                                            },
+                                                        }}
+                                                        <strong style=format!("color: {color}")>{sender}</strong>
+                                                        {is_agent.then(|| view! { <span class="slack-pill slack-pill-agent">"AGENT"</span> })}
+                                                        <span class="slack-header-meta">{msg.time.clone()}</span>
+                                                    </div>
+                                                    <p class="slack-message-text">{msg.text.clone()}</p>
+                                                </article>
+                                            }
+                                        }
+                                    />
+                                    <Show when=move || messages().is_empty() fallback=|| ()>
+                                        <p class="slack-note">"Belum ada pesan di channel ini. Sapa agent-nya di bawah."</p>
+                                    </Show>
+                                    {move || thread().and_then(|t| {
+                                        let agent = connections().into_iter().find(|c| c.agent_id == t.agent_id)?;
+                                        let status = agent.status;
+                                        let model = agent.default_model.clone().unwrap_or_else(|| "bawaan".to_string());
+                                        let name = agent.name.clone();
+                                        Some(view! {
+                                            <div class="slack-agent-strip">
+                                                <AgentLogo agent_id=t.agent_id.slug() name=name.clone() size=32/>
+                                                <div style="flex: 1; min-width: 0;">
+                                                    <strong>{name}</strong>
+                                                    <span class=status_pill_class(status)>{status.label()}</span>
+                                                    <p class="slack-card-sub">{format!("Model: {model} · branch {}", t.branch)}</p>
+                                                </div>
+                                            </div>
+                                        })
+                                    })}
+                                    {move || latest_turn().and_then(|turn| {
+                                        let handoffs = thread().map(|t| t.handoffs.clone()).unwrap_or_default();
+                                        let handoff = handoffs.into_iter().last();
+                                        let turn_n = turn.n;
+                                        let files = turn.files_changed;
+                                        let added = turn.added;
+                                        let removed = turn.removed;
+                                        let pending = turn.status == TurnStatus::PendingReview;
+                                        let diff_href = format!("/threads/{}/diff", turn.thread_id);
+                                        Some(view! {
+                                            <div>
+                                                {handoff.map(|h| view! {
+                                                    <div class="slack-handoff">
+                                                        {format!("Turn {} · {} → {}", h.at_turn, h.from_agent.display_name(), h.to_agent.display_name())}
+                                                    </div>
+                                                })}
+                                                <div class="slack-diff-mini">
+                                                    <div style="flex: 1; min-width: 0;">
+                                                        <strong>{format!("Diff turn {turn_n}")}</strong>
+                                                        <span class="slack-header-meta">{format!("{files} file · +{added} -{removed} · {}", turn.status.label())}</span>
+                                                    </div>
+                                                    <button class="btn btn-primary" disabled=!pending on:click=decide_approve>"Setujui"</button>
+                                                    <button class="btn" disabled=!pending on:click=decide_reject>"Tolak"</button>
+                                                    <A href=diff_href attr:class="btn">"Lihat diff"</A>
+                                                </div>
+                                                {move || decide_error.get().map(|err| view! { <p class="slack-test-fail">{err}</p> })}
+                                            </div>
+                                        })
+                                    })}
+                                    {move || working().map(|text| view! { <WorkingBar text=text/> })}
+                                    {move || {
+                                        let pending = latest_turn().map(|t| t.status == TurnStatus::PendingReview).unwrap_or(false);
+                                        pending.then(|| view! {
+                                            <p class="slack-note">"Turn terakhir menunggu persetujuan di kartu diff di atas."</p>
+                                        })
+                                    }}
+                                </div>
+                                <div class="slack-chips">
+                                    <button class="slack-chip" on:click=chip_mention><Icon name="at-sign" size=14/><span>"@ Agent"</span></button>
+                                    <button class="slack-chip" on:click=chip_progress><Icon name="activity" size=14/><span>"Tanya Progres"</span></button>
+                                    <button class="slack-chip" on:click=move |_| chip_task.run(())><Icon name="check-square" size=14/><span>"Buat Task"</span></button>
+                                </div>
+                                <form class="slack-composer" on:submit=move |ev| { ev.prevent_default(); send_submit.run(()); }>
+                                    <input class="slack-composer-input" type="text" placeholder="Ketik pesan..."
+                                        prop:value=move || draft.get()
+                                        on:input=move |ev| draft.set(event_target_value(&ev))/>
+                                    <button class="slack-send" type="submit" aria-label="Kirim"><Icon name="send" size=16/></button>
+                                </form>
+                                <p class="slack-hint">"Enter kirim · @ untuk panggil anggota dan agent"</p>
+                            </div>
+                        }.into_any()
+                    }
+                    None => view! {
+                        <div>
+                            <p class="slack-note">"Pilih channel di kiri, atau buat proyek dulu dari Dashboard."</p>
+                            <A href="/dashboard" attr:class="btn btn-primary">"Buka Dashboard"</A>
+                        </div>
+                    }.into_any()
+                }}
+            </section>
+
+            <aside class="slack-col slack-right" class:open=move || sheet_open.get()>
+                <div class="slack-brand">
+                    <strong>"Anggota"</strong>
+                    <button class="slack-close" aria-label="Tutup anggota" on:click=move |_| sheet_open.set(false)>
+                        <Icon name="x" size=16/>
+                    </button>
+                </div>
+                <p class="slack-section-label">"ANGGOTA — 3"</p>
+                <For each=move || MEMBERS.to_vec() key=|m| m.id
+                    children=move |member| {
+                        view! {
+                            <div class="slack-member-row">
+                                <MemberAvatar id=member.id name=member.name size=26/>
+                                <span>{member.name}</span>
+                                <span class="slack-header-meta">{member.presence.label()}</span>
+                            </div>
+                        }
+                    }
+                />
+                <p class="slack-section-label">"AGENT TERSAMBUNG — " {connected().len()}</p>
+                <For each=connected key=|c| c.id.clone()
+                    children=move |c| {
+                        view! {
+                            <div class="slack-member-row">
+                                <AgentLogo agent_id=c.agent_id.slug() name=c.name.clone() size=26/>
+                                <span>{c.name}</span>
+                                <span class="slack-header-meta">{c.default_model.clone().unwrap_or_else(|| "bawaan".to_string())}</span>
+                            </div>
+                        }
+                    }
+                />
+                <Show when=move || connected().is_empty() fallback=|| ()>
+                    <p class="slack-note">"Belum ada agent tersambung."</p>
+                </Show>
+                <p class="slack-section-label">"BELUM LOGIN — " {not_logged_in().len()}</p>
+                <For each=not_logged_in key=|c| c.id.clone()
+                    children=move |c| {
+                        view! {
+                            <div class="slack-member-row">
+                                <AgentLogo agent_id=c.agent_id.slug() name=c.name.clone() size=26/>
+                                <span>{c.name}</span>
+                                <span class="slack-header-meta">"Belum login"</span>
+                            </div>
+                        }
+                    }
+                />
+                {move || thread().map(|t| {
+                    let mode = t.approval_mode;
+                    let diff_href = format!("/threads/{}/diff", t.id);
+                    view! {
+                        <div>
+                            <p class="slack-section-label">"MODE PERSETUJUAN"</p>
+                            <p><span class="slack-pill slack-pill-default">{format!("Mode aktif: {}", mode.label())}</span></p>
+                            <p class="slack-note">"Atur mode di Thread Diff."</p>
+                            <A href=diff_href attr:class="btn">"Buka Thread Diff"</A>
+                        </div>
+                    }
+                })}
+                <A href="/settings" attr:class="btn">"Ubah Anggota Grup"</A>
+                <A href="/agents/connections/new" attr:class="btn btn-primary">"+ Sambung agent"</A>
+            </aside>
+        </div>
+    }
+}
