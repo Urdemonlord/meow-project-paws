@@ -543,6 +543,60 @@ pub struct ZapsendClient {
     version_cache: tokio::sync::Mutex<Option<Option<String>>>,
 }
 
+/// Outcome of waiting for a spawned child while draining its pipes.
+enum WaitDrained {
+    /// The child exited; stdout/stderr fully drained.
+    Exited(std::process::ExitStatus, Vec<u8>, Vec<u8>),
+    /// `wait()` itself failed.
+    WaitFailed(std::io::Error),
+    /// The timeout fired; the child was killed and reaped.
+    TimedOut,
+}
+
+/// Wait for a spawned child while draining its stdout and stderr
+/// concurrently, all under one timeout.
+///
+/// The pipes must be drained *during* the wait, not after it: a
+/// child that writes more than the 64 KiB pipe buffer blocks in
+/// `write()` until someone reads, so waiting first deadlocks and
+/// the timeout fires on a child that was only stuck on a full
+/// pipe (tokio's process docs warn about this). The child handle
+/// is kept (never `cmd.output()`): on timeout the child is killed
+/// explicitly and reaped, so it cannot survive orphaned.
+async fn wait_drained(
+    child: &mut tokio::process::Child,
+    timeout: std::time::Duration,
+) -> WaitDrained {
+    use tokio::io::AsyncReadExt;
+    let mut stdout_pipe = child.stdout.take();
+    let mut stderr_pipe = child.stderr.take();
+    let mut stdout_bytes = Vec::new();
+    let mut stderr_bytes = Vec::new();
+    let drain_out = async {
+        if let Some(mut pipe) = stdout_pipe.take() {
+            let _ = pipe.read_to_end(&mut stdout_bytes).await;
+        }
+    };
+    let drain_err = async {
+        if let Some(mut pipe) = stderr_pipe.take() {
+            let _ = pipe.read_to_end(&mut stderr_bytes).await;
+        }
+    };
+    let outcome = {
+        let joined = async { tokio::join!(drain_out, drain_err, child.wait()) };
+        tokio::time::timeout(timeout, joined).await
+    };
+    match outcome {
+        Ok(((), (), Ok(status))) => WaitDrained::Exited(status, stdout_bytes, stderr_bytes),
+        Ok(((), (), Err(e))) => WaitDrained::WaitFailed(e),
+        Err(_) => {
+            let _ = child.kill().await;
+            let _ = child.wait().await;
+            WaitDrained::TimedOut
+        }
+    }
+}
+
 impl ZapsendClient {
     pub fn new(config: ZapsendConfig) -> Self {
         Self {
@@ -581,38 +635,26 @@ impl ZapsendClient {
         // Spawn first and keep the handle: `cmd.output()` hides the
         // child, and dropping it on timeout does NOT kill the
         // process in tokio, it keeps running orphaned. On timeout
-        // kill the child explicitly, then reap it.
+        // kill the child explicitly, then reap it. The pipes are
+        // drained concurrently with the wait (see `wait_drained`),
+        // never after it.
         let mut child = cmd
             .spawn()
             .map_err(|e| ZapsendError::Transient(format!("zapsend tidak bisa dijalankan: {e}")))?;
-        let status =
-            match tokio::time::timeout(std::time::Duration::from_secs(timeout_secs), child.wait())
-                .await
-            {
-                Ok(Ok(status)) => status,
-                Ok(Err(e)) => {
+        let (status, stdout_bytes, stderr_bytes) =
+            match wait_drained(&mut child, std::time::Duration::from_secs(timeout_secs)).await {
+                WaitDrained::Exited(status, stdout, stderr) => (status, stdout, stderr),
+                WaitDrained::WaitFailed(e) => {
                     return Err(ZapsendError::Transient(format!(
                         "zapsend tidak bisa dijalankan: {e}"
                     )));
                 }
-                Err(_) => {
-                    let _ = child.kill().await;
-                    let _ = child.wait().await;
+                WaitDrained::TimedOut => {
                     return Err(ZapsendError::Transient(format!(
                         "zapsend tidak menjawab dalam {timeout_secs} detik: {args:?}"
                     )));
                 }
             };
-        let mut stdout_bytes = Vec::new();
-        if let Some(mut pipe) = child.stdout.take() {
-            use tokio::io::AsyncReadExt;
-            let _ = pipe.read_to_end(&mut stdout_bytes).await;
-        }
-        let mut stderr_bytes = Vec::new();
-        if let Some(mut pipe) = child.stderr.take() {
-            use tokio::io::AsyncReadExt;
-            let _ = pipe.read_to_end(&mut stderr_bytes).await;
-        }
         let stdout = String::from_utf8_lossy(&stdout_bytes).into_owned();
         let stderr = String::from_utf8_lossy(&stderr_bytes).into_owned();
         Ok((stdout, stderr, status.success()))
@@ -639,24 +681,17 @@ impl ZapsendClient {
         cmd.stdout(std::process::Stdio::piped());
         cmd.stderr(std::process::Stdio::piped());
         // Same as run_cli: keep the handle so a timeout kills the
-        // child instead of orphaning it.
+        // child instead of orphaning it. The pipe is drained
+        // concurrently with the wait (see `wait_drained`), never
+        // after it.
         let mut child = cmd.spawn().ok()?;
-        let status =
-            match tokio::time::timeout(std::time::Duration::from_secs(10), child.wait()).await {
-                Ok(Ok(status)) => status,
-                _ => {
-                    let _ = child.kill().await;
-                    let _ = child.wait().await;
-                    return None;
-                }
+        let (status, stdout_bytes, _) =
+            match wait_drained(&mut child, std::time::Duration::from_secs(10)).await {
+                WaitDrained::Exited(status, stdout, stderr) => (status, stdout, stderr),
+                _ => return None,
             };
         if !status.success() {
             return None;
-        }
-        let mut stdout_bytes = Vec::new();
-        if let Some(mut pipe) = child.stdout.take() {
-            use tokio::io::AsyncReadExt;
-            let _ = pipe.read_to_end(&mut stdout_bytes).await;
         }
         parse_version_output(&String::from_utf8_lossy(&stdout_bytes))
     }
@@ -1080,5 +1115,67 @@ mod tests {
         assert_eq!(files[1].size_bytes, 10);
         // A missing directory is an empty listing, not an error.
         assert!(list_dir_files(&dir.path().join("belum-ada")).is_empty());
+    }
+
+    /// A fake CLI that writes 200 KiB to stdout and exits 0. More
+    /// than the 64 KiB pipe buffer: the old spawn-wait-then-read
+    /// order blocked the child on a full pipe and reported a
+    /// timeout instead of the output.
+    fn fake_big_output_script(dir: &std::path::Path) -> std::path::PathBuf {
+        let path = dir.join("fake-big");
+        std::fs::write(
+            &path,
+            "#!/usr/bin/env python3\nimport sys\nsys.stdout.write(\"x\" * 204800)\nsys.stdout.flush()\n",
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        path
+    }
+
+    fn fake_client(bin: &std::path::Path, dir: &std::path::Path) -> ZapsendClient {
+        ZapsendClient::new(ZapsendConfig {
+            bin: bin.to_string_lossy().into_owned(),
+            config_path: None,
+            inbox_dir: dir.join("inbox"),
+            outbox_dir: dir.join("outbox"),
+            receive_port: 53317,
+        })
+    }
+
+    #[tokio::test]
+    async fn run_cli_returns_large_stdout_instead_of_timing_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = fake_big_output_script(dir.path());
+        let client = fake_client(&bin, dir.path());
+        let (stdout, stderr, success) = client.run_cli(&["hosts"], 5).await.unwrap();
+        assert!(success);
+        assert!(stderr.is_empty());
+        assert_eq!(stdout.len(), 204800);
+        assert!(stdout.bytes().all(|b| b == b'x'));
+    }
+
+    #[tokio::test]
+    async fn probe_version_returns_version_despite_large_output() {
+        // Valid version line first, then 200 KiB of junk: the probe
+        // only reads the first line, but the child must still be
+        // drained while it writes, or it blocks on a full pipe.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("fake-version-big");
+        std::fs::write(
+            &path,
+            "#!/usr/bin/env python3\nimport sys\nif \"--version\" in sys.argv:\n    sys.stdout.write(\"zapsend 0.1.0\\n\" + \"x\" * 204800)\n    sys.stdout.flush()\n",
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let client = fake_client(&path, dir.path());
+        assert_eq!(client.binary_version().await.as_deref(), Some("0.1.0"));
     }
 }
