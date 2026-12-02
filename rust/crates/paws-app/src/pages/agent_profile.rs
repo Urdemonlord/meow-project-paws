@@ -120,7 +120,7 @@ pub fn AgentProfilePage() -> impl IntoView {
                         <PageHeader title=format!("Agent Profile, {}", agent.name) subtitle=format!("Agent Directory / {} · panggil dengan @{} di Room", agent.name, agent.name)/>
                         <section class="card">
                             <div class="agent-head">
-                                <img src=format!("/assets/{}.png", agent_pose(agent.id)) alt=format!("Pose Mochi {}", agent.name) width=64 height=64 style="width: 64px; height: 64px; object-fit: contain; flex-shrink: 0;"/>
+                                <img src=format!("/assets/{}.png", agent_pose(agent.id)) alt=format!("Blob {}", agent.name) width=64 height=64 style="width: 64px; height: 64px; object-fit: contain; flex-shrink: 0;"/>
                                 <div style="flex: 1; min-width: 0;">
                                     <h2 class="panel-title" style="font-size: 22px;">{agent.name}</h2>
                                     <div style="display: flex; gap: 4px; margin: 4px 0;">

@@ -43,7 +43,7 @@ pub fn AgentsPage() -> impl IntoView {
                             <article class="card agent-card" style=edge>
                                 <A href=href attr:class="agent-card-link">
                                     <div class="agent-head">
-                                        <img src=format!("/assets/{}.png", agent_pose(agent.id)) alt=format!("Pose Mochi {}", agent.name) width=40 height=40 style="width: 40px; height: 40px; object-fit: contain; flex-shrink: 0;"/>
+                                        <img src=format!("/assets/{}.png", agent_pose(agent.id)) alt=format!("Blob {}", agent.name) width=40 height=40 style="width: 40px; height: 40px; object-fit: contain; flex-shrink: 0;"/>
                                         <div>
                                             <h2 class="panel-title">{agent.name}</h2>
                                             <Badge text=agent.status.label() tone=status_tone/>

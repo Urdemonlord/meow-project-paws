@@ -635,13 +635,13 @@ pub struct AgentDefinition {
 /// definitions override this; nothing is stored until Arya edits it.
 pub fn default_agent_definition(agent: &Agent) -> AgentDefinition {
     let pose = match agent.id {
-        "task-agent" => "working",
-        "research-agent" => "thinking",
-        "code-agent" => "wizard",
-        "knowledge-agent" => "reading",
-        "pm-agent" => "idea",
-        "qa-agent" => "sunglasses",
-        _ => "working",
+        "task-agent" => "blob-teal",
+        "research-agent" => "blob-cyan",
+        "code-agent" => "blob-green",
+        "knowledge-agent" => "blob-orange",
+        "pm-agent" => "blob-pink",
+        "qa-agent" => "blob-black",
+        _ => "blob-teal",
     };
     AgentDefinition {
         agent_id: agent.id.to_string(),
@@ -1320,7 +1320,7 @@ mod tests {
         // 3-layer definition: runtime, identity, repo instructions.
         let def = store.agent_definition("research-agent");
         assert!(def.runtime.contains("VPS bersama"));
-        assert_eq!(def.pose, "thinking");
+        assert_eq!(def.pose, "blob-cyan");
         assert!(def.workspace_path.contains("research-agent"));
         assert!(def.repo_instructions.contains("AGENTS.md"));
         assert!(store.update_agent_definition(

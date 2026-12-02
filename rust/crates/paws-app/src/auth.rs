@@ -57,7 +57,7 @@ fn AuthForm(
         <div class="auth-page">
             <div class="auth-card">
                 <div class="brand" style="margin-bottom: 16px;">
-                    <span class="brand-mark"><img src="/assets/meowlabs-mark-paper.png" alt="Meow Labs" width=32 height=32/></span>
+                    <span class="brand-mark"><img src="/assets/paws-logo-c-512.png" alt="Paws" width=32 height=32/></span>
                     <span class="brand-text">
                         <span class="brand-name">"Paws"</span>
                         <span class="brand-tagline">"Workspace, CoPilot, Knowledge"</span>

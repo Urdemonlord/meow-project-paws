@@ -170,7 +170,7 @@ pub fn DelegatePage() -> impl IntoView {
                                             agent_id.set(id_for_change.clone());
                                         }
                                     />
-                                    <img src=format!("/assets/{}.png", agent_pose(agent.id)) alt=format!("Pose Mochi {}", agent.name) width=32 height=32 style="width: 32px; height: 32px; object-fit: contain; flex-shrink: 0;"/>
+                                    <img src=format!("/assets/{}.png", agent_pose(agent.id)) alt=format!("Blob {}", agent.name) width=32 height=32 style="width: 32px; height: 32px; object-fit: contain; flex-shrink: 0;"/>
                                     <span>
                                         <strong>{agent.name}</strong>
                                         <br/>
