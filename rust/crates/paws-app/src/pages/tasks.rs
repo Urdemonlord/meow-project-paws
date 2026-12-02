@@ -223,7 +223,7 @@ fn TaskGroup(title: &'static str, which: GroupKind, #[prop(into)] empty: String)
                         let pose = agent_pose(&row.agent_id);
                         view! {
                             <div class="list-row" style="align-items: flex-start;">
-                                <img src=format!("/assets/{pose}.png") alt="Pose Mochi" width=28 height=28 style="width: 28px; height: 28px; object-fit: contain; flex-shrink: 0;"/>
+                                <img src=format!("/assets/{pose}.png") alt="Blob" width=28 height=28 style="width: 28px; height: 28px; object-fit: contain; flex-shrink: 0;"/>
                                 <div style="flex: 1; min-width: 0;">
                                     <span class="list-row-title">{row.title}</span>
                                     <br/>
@@ -284,7 +284,7 @@ pub fn TasksPage() -> impl IntoView {
 
             <section class="card">
                 <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-                    <img src=format!("/assets/{}.png", agent_pose(&agent_id.get())) alt="Pose Mochi agent dipilih" width=32 height=32 style="width: 32px; height: 32px; object-fit: contain; flex-shrink: 0;"/>
+                    <img src=format!("/assets/{}.png", agent_pose(&agent_id.get())) alt="Blob agent dipilih" width=32 height=32 style="width: 32px; height: 32px; object-fit: contain; flex-shrink: 0;"/>
                     <input
                         type="text"
                         placeholder="Mau dikerjakan apa?"
@@ -313,7 +313,7 @@ pub fn TasksPage() -> impl IntoView {
                                     class:pill-primary=move || agent_id.get() == id_for_class
                                     on:click=move |_| agent_id.set(id_for_click.clone())
                                 >
-                                    <img src=format!("/assets/{}.png", agent_pose(agent.id)) alt=format!("Pose Mochi {}", agent.name) width=20 height=20 style="width: 20px; height: 20px; object-fit: contain; vertical-align: -5px; margin-right: 4px;"/>
+                                    <img src=format!("/assets/{}.png", agent_pose(agent.id)) alt=format!("Blob {}", agent.name) width=20 height=20 style="width: 20px; height: 20px; object-fit: contain; vertical-align: -5px; margin-right: 4px;"/>
                                     {agent.name}
                                 </button>
                             }

@@ -29,20 +29,21 @@ use singlestage::{
     Textarea as SsTextarea,
 };
 
-/// Pose Mochi FigCraft v15 per agent id (locked 21 Nov 2026: Code
-/// Agent is the wizard, not the laptop). The Agent seed record has
-/// no pose field, so the mapping lives here, next to the UI that
-/// uses it. Working is a wide crop, so the img uses object-fit
-/// contain in a fixed slot and stays legible.
+/// Blob Grokbot per agent id (dipilih Arya 2 Des 2026, keluarga blob
+/// dari paws-mascot-blobs-final-v1.webp). Mapping mengikuti warna seed
+/// agent di seed.rs sedekat mungkin: Task teal, Research biru/cyan,
+/// Code hijau, Knowledge oranye, PM pink, QA hitam (netral, tidak ada
+/// blob pink gelap di keluarga). Member (Arya, mus, Meow) tetap Mochi,
+/// lihat `member_pose` di bawah, tidak berubah.
 pub fn agent_pose(id: &str) -> &'static str {
     match id {
-        "task-agent" => "working",
-        "research-agent" => "thinking",
-        "code-agent" => "wizard",
-        "knowledge-agent" => "reading",
-        "pm-agent" => "idea",
-        "qa-agent" => "sunglasses",
-        _ => "working",
+        "task-agent" => "blob-teal",
+        "research-agent" => "blob-cyan",
+        "code-agent" => "blob-green",
+        "knowledge-agent" => "blob-orange",
+        "pm-agent" => "blob-pink",
+        "qa-agent" => "blob-black",
+        _ => "blob-teal",
     }
 }
 
@@ -191,7 +192,7 @@ pub fn Sidebar(drawer: RwSignal<bool>) -> impl IntoView {
         />
         <aside class="sidebar" class:open=move || drawer.get()>
             <div class="brand">
-                <span class="brand-mark"><img src="/assets/meowlabs-mark-paper.png" alt="Meow Labs" width=32 height=32/></span>
+                <span class="brand-mark"><img src="/assets/paws-logo-c-dark-512.png" alt="Paws" width=32 height=32/></span>
                 <span class="brand-text">
                     <span class="brand-name">"Paws"</span>
                 </span>
@@ -1604,7 +1605,7 @@ pub fn SlackShell(#[prop(default = false)] majelis: bool) -> impl IntoView {
                 on:click=move |_| { drawer_open.set(false); sheet_open.set(false); }/>
             <aside class="slack-col slack-left" class:open=move || drawer_open.get()>
                 <div class="slack-brand">
-                    <img src="/assets/meowlabs-mark-paper.png" alt="Meow Labs" width=28 height=28/>
+                    <img src="/assets/paws-logo-c-dark-512.png" alt="Paws" width=28 height=28/>
                     <strong>"Paws"</strong>
                     <button class="slack-close" aria-label="Tutup menu" on:click=move |_| drawer_open.set(false)>
                         <Icon name="x" size=16/>

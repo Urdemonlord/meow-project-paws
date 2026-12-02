@@ -138,7 +138,7 @@ pub fn ChannelPage() -> impl IntoView {
                                     let href = format!("/channel/{id}");
                                     view! {
                                         <A href=href attr:class="pill" class:pill-primary=move || agent_id() == id>
-                                            <img src=format!("/assets/{}.png", agent_pose(other.id)) alt=format!("Pose Mochi {}", other.name) width=20 height=20 style="width: 20px; height: 20px; object-fit: contain; vertical-align: -5px; margin-right: 4px;"/>
+                                            <img src=format!("/assets/{}.png", agent_pose(other.id)) alt=format!("Blob {}", other.name) width=20 height=20 style="width: 20px; height: 20px; object-fit: contain; vertical-align: -5px; margin-right: 4px;"/>
                                             {other.name}
                                         </A>
                                     }
@@ -148,7 +148,7 @@ pub fn ChannelPage() -> impl IntoView {
 
                         <PawsCard>
                             <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
-                                <img src=format!("/assets/{}.png", agent_pose(&aid_head)) alt=format!("Pose Mochi {}", name_head) width=48 height=48 style="width: 48px; height: 48px; object-fit: contain; flex-shrink: 0;"/>
+                                <img src=format!("/assets/{}.png", agent_pose(&aid_head)) alt=format!("Blob {}", name_head) width=48 height=48 style="width: 48px; height: 48px; object-fit: contain; flex-shrink: 0;"/>
                                 <div style="flex: 1; min-width: 200px;">
                                     <div style="display: flex; gap: 8px; align-items: center;">
                                         <h2 class="panel-title">{name_head.clone()}</h2>
@@ -182,7 +182,7 @@ pub fn ChannelPage() -> impl IntoView {
                                         <div class="message-head">
                                             {if sender == name_msg {
                                                 view! {
-                                                    <img src=format!("/assets/{}.png", agent_pose(&aid_msg)) alt=format!("Pose Mochi {}", name_msg) width=26 height=26 style="width: 26px; height: 26px; object-fit: contain; flex-shrink: 0;"/>
+                                                    <img src=format!("/assets/{}.png", agent_pose(&aid_msg)) alt=format!("Blob {}", name_msg) width=26 height=26 style="width: 26px; height: 26px; object-fit: contain; flex-shrink: 0;"/>
                                                 }
                                                 .into_any()
                                             } else if sender == "Arya" {
