@@ -56,8 +56,8 @@ use std::{env, net::SocketAddr, path::PathBuf, sync::Arc};
 
 use auth::{
     clear_cookie_header, count_users, create_session, create_user, delete_session, find_user,
-    hash_password, load_or_create_secret, set_cookie_header, token_from_headers, validate_token,
-    verify_cookie, verify_password,
+    hash_password, load_or_create_secret, request_is_secure, set_cookie_header, token_from_headers,
+    validate_token, verify_cookie, verify_password,
 };
 use axum::{
     extract::State,
@@ -660,6 +660,7 @@ struct SetupBody {
 
 async fn setup(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(body): Json<SetupBody>,
 ) -> Result<Response, (StatusCode, Json<serde_json::Value>)> {
     if count_users(&state.pool).await.unwrap_or(0) > 0 {
@@ -696,9 +697,10 @@ async fn setup(
         )
     })?;
     let mut response = Json(json!({"ok": true, "username": username})).into_response();
-    response
-        .headers_mut()
-        .insert(header::SET_COOKIE, set_cookie_header(&state.secret, &token));
+    response.headers_mut().insert(
+        header::SET_COOKIE,
+        set_cookie_header(&state.secret, &token, request_is_secure(&headers)),
+    );
     Ok(response)
 }
 
@@ -710,6 +712,7 @@ struct LoginBody {
 
 async fn login(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(body): Json<LoginBody>,
 ) -> Result<Response, (StatusCode, Json<serde_json::Value>)> {
     // One generic error for an unknown user and a wrong password.
@@ -732,9 +735,10 @@ async fn login(
         )
     })?;
     let mut response = Json(json!({"ok": true, "username": username})).into_response();
-    response
-        .headers_mut()
-        .insert(header::SET_COOKIE, set_cookie_header(&state.secret, &token));
+    response.headers_mut().insert(
+        header::SET_COOKIE,
+        set_cookie_header(&state.secret, &token, request_is_secure(&headers)),
+    );
     Ok(response)
 }
 
@@ -745,9 +749,10 @@ async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
         }
     }
     let mut response = Json(json!({"ok": true})).into_response();
-    response
-        .headers_mut()
-        .insert(header::SET_COOKIE, clear_cookie_header());
+    response.headers_mut().insert(
+        header::SET_COOKIE,
+        clear_cookie_header(request_is_secure(&headers)),
+    );
     response
 }
 
