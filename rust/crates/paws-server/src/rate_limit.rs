@@ -41,20 +41,33 @@ impl RateLimiter {
         Self::default()
     }
 
-    fn bucket(&mut self, ip: IpAddr, now: Instant) -> &mut VecDeque<Instant> {
+    /// Drop timestamps older than the window for one IP, and drop the
+    /// IP's bucket entirely once nothing is left in it, so an idle IP
+    /// does not keep an entry in the map forever.
+    fn prune(&mut self, ip: IpAddr, now: Instant) {
         let cutoff = now - Duration::from_secs(WINDOW_SECS);
-        let queue = self.attempts.entry(ip).or_default();
-        while queue.front().is_some_and(|t| *t <= cutoff) {
-            queue.pop_front();
+        let empty = match self.attempts.get_mut(&ip) {
+            Some(queue) => {
+                while queue.front().is_some_and(|t| *t <= cutoff) {
+                    queue.pop_front();
+                }
+                queue.is_empty()
+            }
+            None => false,
+        };
+        if empty {
+            self.attempts.remove(&ip);
         }
-        queue
     }
 
     /// Check before auth. `Ok` means the attempt may proceed;
     /// `Err(retry_after_secs)` means the IP is over the limit, and
     /// the caller must answer 429. Checking never records anything.
     pub fn check(&mut self, ip: IpAddr, now: Instant) -> Result<(), u64> {
-        let queue = self.bucket(ip, now);
+        self.prune(ip, now);
+        let Some(queue) = self.attempts.get(&ip) else {
+            return Ok(());
+        };
         if queue.len() >= MAX_FAILED_ATTEMPTS {
             let oldest = queue.front().copied().unwrap_or(now);
             let retry_after = WINDOW_SECS
@@ -68,7 +81,8 @@ impl RateLimiter {
 
     /// Record one failed login (unknown user or wrong password).
     pub fn record_failure(&mut self, ip: IpAddr, now: Instant) {
-        self.bucket(ip, now).push_back(now);
+        self.prune(ip, now);
+        self.attempts.entry(ip).or_default().push_back(now);
     }
 
     /// A successful login clears the IP's failures.
@@ -167,6 +181,34 @@ mod tests {
         assert!(limiter.check(ip(1), start).is_err());
         let later = start + Duration::from_secs(WINDOW_SECS + 1);
         assert!(limiter.check(ip(1), later).is_ok());
+    }
+
+    #[test]
+    fn idle_bucket_is_removed_after_window_slides() {
+        let mut limiter = RateLimiter::new();
+        let start = Instant::now();
+        for _ in 0..MAX_FAILED_ATTEMPTS {
+            limiter.record_failure(ip(1), start);
+        }
+        assert_eq!(limiter.attempts.len(), 1);
+        let later = start + Duration::from_secs(WINDOW_SECS + 1);
+        assert!(limiter.check(ip(1), later).is_ok());
+        assert!(
+            limiter.attempts.is_empty(),
+            "idle bucket must be removed, still has {} entries",
+            limiter.attempts.len()
+        );
+    }
+
+    #[test]
+    fn check_alone_leaves_no_bucket_behind() {
+        let mut limiter = RateLimiter::new();
+        let now = Instant::now();
+        assert!(limiter.check(ip(1), now).is_ok());
+        assert!(
+            limiter.attempts.is_empty(),
+            "a read-only check must not create a bucket entry"
+        );
     }
 
     #[test]
