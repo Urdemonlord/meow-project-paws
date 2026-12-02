@@ -15,6 +15,16 @@
 //! proxy. Fallback is the last `X-Forwarded-For` entry (nginx appends
 //! the real client IP there with `$proxy_add_x_forwarded_for`; any
 //! client-supplied entries sit in front of it), then the socket peer.
+//!
+//! Headers are only trusted when the peer is loopback. The app binds
+//! 127.0.0.1 only (main.rs), so live the only peer is nginx on
+//! 127.0.0.1, and the headers it sets are its own `$remote_addr`.
+//! If the bind ever changes so a remote peer can connect, the headers
+//! are ignored and the peer IP is used instead, so a spoofed header
+//! can never pick the bucket. A local process other than nginx can
+//! still send a spoofed header over loopback; that is the local trust
+//! boundary (single-tenant VPS), not something this function can tell
+//! apart from nginx.
 
 use std::collections::{HashMap, VecDeque};
 use std::net::{IpAddr, SocketAddr};
@@ -94,22 +104,27 @@ impl RateLimiter {
 /// The IP to rate-limit a request by: `X-Real-IP` when present
 /// (nginx sets it to the real client IP), else the last
 /// `X-Forwarded-For` entry, else the socket peer. An unparsable
-/// header value falls through to the next source.
+/// header value falls through to the next source. Headers are only
+/// read when the peer is loopback (the local nginx); a remote peer's
+/// headers are ignored and the peer IP is used, so a spoofed header
+/// from outside can never choose the bucket.
 pub fn client_ip(headers: &HeaderMap, peer: SocketAddr) -> IpAddr {
-    if let Some(real) = headers
-        .get("x-real-ip")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.trim().parse::<IpAddr>().ok())
-    {
-        return real;
-    }
-    if let Some(forwarded) = headers
-        .get("x-forwarded-for")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.rsplit(',').next())
-        .and_then(|s| s.trim().parse::<IpAddr>().ok())
-    {
-        return forwarded;
+    if peer.ip().is_loopback() {
+        if let Some(real) = headers
+            .get("x-real-ip")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.trim().parse::<IpAddr>().ok())
+        {
+            return real;
+        }
+        if let Some(forwarded) = headers
+            .get("x-forwarded-for")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.rsplit(',').next())
+            .and_then(|s| s.trim().parse::<IpAddr>().ok())
+        {
+            return forwarded;
+        }
     }
     peer.ip()
 }
@@ -125,6 +140,11 @@ mod tests {
 
     fn peer(n: u8) -> SocketAddr {
         SocketAddr::new(ip(n), 52341)
+    }
+
+    /// The peer as the app sees it live: nginx on loopback.
+    fn loopback_peer() -> SocketAddr {
+        SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)), 52341)
     }
 
     #[test]
@@ -220,7 +240,7 @@ mod tests {
             "203.0.113.9, 198.51.100.7".parse().unwrap(),
         );
         assert_eq!(
-            client_ip(&headers, peer(1)),
+            client_ip(&headers, loopback_peer()),
             "198.51.100.7".parse::<IpAddr>().unwrap()
         );
     }
@@ -233,7 +253,29 @@ mod tests {
             "203.0.113.99, 198.51.100.7".parse().unwrap(),
         );
         assert_eq!(
-            client_ip(&headers, peer(1)),
+            client_ip(&headers, loopback_peer()),
+            "198.51.100.7".parse::<IpAddr>().unwrap()
+        );
+    }
+
+    #[test]
+    fn client_ip_ignores_spoofed_headers_from_non_loopback_peer() {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-real-ip", "198.51.100.7".parse().unwrap());
+        headers.insert(
+            "x-forwarded-for",
+            "203.0.113.99, 198.51.100.7".parse().unwrap(),
+        );
+        assert_eq!(client_ip(&headers, peer(50)), ip(50));
+    }
+
+    #[test]
+    fn client_ip_trusts_headers_from_ipv6_loopback_peer() {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-real-ip", "198.51.100.7".parse().unwrap());
+        let peer = SocketAddr::new("::1".parse().unwrap(), 52341);
+        assert_eq!(
+            client_ip(&headers, peer),
             "198.51.100.7".parse::<IpAddr>().unwrap()
         );
     }
