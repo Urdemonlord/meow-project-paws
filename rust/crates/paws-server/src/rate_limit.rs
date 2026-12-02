@@ -1,0 +1,203 @@
+//! Per-IP failed-auth rate limiting (A8, strategi 3 reel, temuan 012).
+//!
+//! The login endpoint had no application rate limit: fail2ban banned
+//! Arya's own IP (114.10.4.235) on 1 Dec 2026 after 5x `POST
+//! /api/login` 401 in 10 minutes. This limiter stops brute force in
+//! the app itself, without banning the owner: 5 failed attempts per
+//! 60 seconds per IP, the 6th is rejected with 429 and a `Retry-After`
+//! delay, and a successful login clears the IP's failures.
+//!
+//! Only failures count. A successful login never locks anyone out,
+//! and a different IP is never affected by another IP's failures.
+//!
+//! The client IP comes from `X-Real-IP` first: nginx overwrites that
+//! header with `$remote_addr`, so it cannot be spoofed through the
+//! proxy. Fallback is the last `X-Forwarded-For` entry (nginx appends
+//! the real client IP there with `$proxy_add_x_forwarded_for`; any
+//! client-supplied entries sit in front of it), then the socket peer.
+
+use std::collections::{HashMap, VecDeque};
+use std::net::{IpAddr, SocketAddr};
+use std::time::{Duration, Instant};
+
+use axum::http::HeaderMap;
+
+/// Failed attempts allowed per IP inside one window (OWASP
+/// Authentication Cheat Sheet starting point: 5 per minute per IP).
+pub const MAX_FAILED_ATTEMPTS: usize = 5;
+/// The window those attempts are counted in.
+pub const WINDOW_SECS: u64 = 60;
+
+/// In-memory failed-attempt buckets, one queue of timestamps per IP.
+/// Timestamps older than the window are pruned on every use, so an
+/// idle IP's bucket disappears instead of growing forever.
+#[derive(Default)]
+pub struct RateLimiter {
+    attempts: HashMap<IpAddr, VecDeque<Instant>>,
+}
+
+impl RateLimiter {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn bucket(&mut self, ip: IpAddr, now: Instant) -> &mut VecDeque<Instant> {
+        let cutoff = now - Duration::from_secs(WINDOW_SECS);
+        let queue = self.attempts.entry(ip).or_default();
+        while queue.front().is_some_and(|t| *t <= cutoff) {
+            queue.pop_front();
+        }
+        queue
+    }
+
+    /// Check before auth. `Ok` means the attempt may proceed;
+    /// `Err(retry_after_secs)` means the IP is over the limit, and
+    /// the caller must answer 429. Checking never records anything.
+    pub fn check(&mut self, ip: IpAddr, now: Instant) -> Result<(), u64> {
+        let queue = self.bucket(ip, now);
+        if queue.len() >= MAX_FAILED_ATTEMPTS {
+            let oldest = queue.front().copied().unwrap_or(now);
+            let retry_after = WINDOW_SECS
+                .saturating_sub(now.duration_since(oldest).as_secs())
+                .max(1);
+            Err(retry_after)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Record one failed login (unknown user or wrong password).
+    pub fn record_failure(&mut self, ip: IpAddr, now: Instant) {
+        self.bucket(ip, now).push_back(now);
+    }
+
+    /// A successful login clears the IP's failures.
+    pub fn record_success(&mut self, ip: IpAddr) {
+        self.attempts.remove(&ip);
+    }
+}
+
+/// The IP to rate-limit a request by: `X-Real-IP` when present
+/// (nginx sets it to the real client IP), else the last
+/// `X-Forwarded-For` entry, else the socket peer. An unparsable
+/// header value falls through to the next source.
+pub fn client_ip(headers: &HeaderMap, peer: SocketAddr) -> IpAddr {
+    if let Some(real) = headers
+        .get("x-real-ip")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<IpAddr>().ok())
+    {
+        return real;
+    }
+    if let Some(forwarded) = headers
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.rsplit(',').next())
+        .and_then(|s| s.trim().parse::<IpAddr>().ok())
+    {
+        return forwarded;
+    }
+    peer.ip()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::{IpAddr, Ipv4Addr};
+
+    fn ip(n: u8) -> IpAddr {
+        IpAddr::V4(Ipv4Addr::new(203, 0, 113, n))
+    }
+
+    fn peer(n: u8) -> SocketAddr {
+        SocketAddr::new(ip(n), 52341)
+    }
+
+    #[test]
+    fn sixth_failure_in_a_minute_is_rejected() {
+        let mut limiter = RateLimiter::new();
+        let now = Instant::now();
+        for _ in 0..MAX_FAILED_ATTEMPTS {
+            assert!(limiter.check(ip(1), now).is_ok());
+            limiter.record_failure(ip(1), now);
+        }
+        let retry_after = limiter.check(ip(1), now).unwrap_err();
+        assert!((1..=WINDOW_SECS).contains(&retry_after), "{retry_after}");
+    }
+
+    #[test]
+    fn checking_alone_never_fills_the_bucket() {
+        let mut limiter = RateLimiter::new();
+        let now = Instant::now();
+        for _ in 0..MAX_FAILED_ATTEMPTS + 2 {
+            assert!(limiter.check(ip(1), now).is_ok());
+        }
+    }
+
+    #[test]
+    fn success_clears_the_bucket() {
+        let mut limiter = RateLimiter::new();
+        let now = Instant::now();
+        for _ in 0..MAX_FAILED_ATTEMPTS {
+            limiter.record_failure(ip(1), now);
+        }
+        assert!(limiter.check(ip(1), now).is_err());
+        limiter.record_success(ip(1));
+        assert!(limiter.check(ip(1), now).is_ok());
+    }
+
+    #[test]
+    fn another_ip_is_not_affected() {
+        let mut limiter = RateLimiter::new();
+        let now = Instant::now();
+        for _ in 0..MAX_FAILED_ATTEMPTS {
+            limiter.record_failure(ip(1), now);
+        }
+        assert!(limiter.check(ip(1), now).is_err());
+        assert!(limiter.check(ip(2), now).is_ok());
+    }
+
+    #[test]
+    fn window_slides_after_sixty_seconds() {
+        let mut limiter = RateLimiter::new();
+        let start = Instant::now();
+        for _ in 0..MAX_FAILED_ATTEMPTS {
+            limiter.record_failure(ip(1), start);
+        }
+        assert!(limiter.check(ip(1), start).is_err());
+        let later = start + Duration::from_secs(WINDOW_SECS + 1);
+        assert!(limiter.check(ip(1), later).is_ok());
+    }
+
+    #[test]
+    fn client_ip_prefers_x_real_ip() {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-real-ip", "198.51.100.7".parse().unwrap());
+        headers.insert(
+            "x-forwarded-for",
+            "203.0.113.9, 198.51.100.7".parse().unwrap(),
+        );
+        assert_eq!(
+            client_ip(&headers, peer(1)),
+            "198.51.100.7".parse::<IpAddr>().unwrap()
+        );
+    }
+
+    #[test]
+    fn client_ip_takes_last_forwarded_entry_not_spoofed_first() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "x-forwarded-for",
+            "203.0.113.99, 198.51.100.7".parse().unwrap(),
+        );
+        assert_eq!(
+            client_ip(&headers, peer(1)),
+            "198.51.100.7".parse::<IpAddr>().unwrap()
+        );
+    }
+
+    #[test]
+    fn client_ip_falls_back_to_peer() {
+        assert_eq!(client_ip(&HeaderMap::new(), peer(5)), ip(5));
+    }
+}
