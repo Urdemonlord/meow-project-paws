@@ -98,21 +98,46 @@ pub fn verify_cookie(secret: &[u8], value: &str) -> Option<String> {
     Some(token.to_string())
 }
 
+/// Whether this request arrived over HTTPS, from the header the
+/// fronting proxy sets. Paws binds 127.0.0.1 only (main.rs), so the
+/// only caller that can reach it is nginx, which overwrites
+/// `X-Forwarded-Proto` with `$scheme`; a client cannot spoof it.
+/// Plain localhost dev sends no such header, so the cookie stays
+/// usable there.
+pub fn request_is_secure(headers: &HeaderMap) -> bool {
+    let Some(value) = headers
+        .get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+    else {
+        return false;
+    };
+    value
+        .split(',')
+        .next()
+        .map(str::trim)
+        .is_some_and(|proto| proto.eq_ignore_ascii_case("https"))
+}
+
 /// The `Set-Cookie` header for a fresh session: HttpOnly, same-site
-/// lax, path `/`, 30 days. No `Secure` flag: Paws serves plain HTTP
-/// on localhost in this phase, and `Secure` would drop the cookie
-/// there. Revisit when the public domain lands.
-pub fn set_cookie_header(secret: &[u8], token: &str) -> HeaderValue {
+/// lax, path `/`, 30 days, plus `Secure` when the request arrived
+/// over HTTPS (live, behind nginx) so the cookie is never sent over
+/// plain HTTP. Localhost dev stays plain HTTP and keeps working.
+pub fn set_cookie_header(secret: &[u8], token: &str, secure: bool) -> HeaderValue {
     let value = format!(
-        "{COOKIE_NAME}={}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_TTL_SECS}",
-        cookie_value(secret, token)
+        "{COOKIE_NAME}={}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_TTL_SECS}{}",
+        cookie_value(secret, token),
+        if secure { "; Secure" } else { "" }
     );
     HeaderValue::from_str(&value).expect("cookie header")
 }
 
-/// Expire the session cookie.
-pub fn clear_cookie_header() -> HeaderValue {
-    let value = format!("{COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0");
+/// Expire the session cookie. Carries the same `Secure` flag as the
+/// cookie being cleared, or the browser may keep the secure one.
+pub fn clear_cookie_header(secure: bool) -> HeaderValue {
+    let value = format!(
+        "{COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0{}",
+        if secure { "; Secure" } else { "" }
+    );
     HeaderValue::from_str(&value).expect("cookie header")
 }
 
@@ -314,6 +339,43 @@ mod tests {
         // Logout deletes the session.
         delete_session(&pool, &token).await.unwrap();
         assert!(validate_token(&pool, &token).await.is_none());
+    }
+
+    #[test]
+    fn secure_cookie_flag_follows_the_request_scheme() {
+        let secret = test_secret();
+        let plain = set_cookie_header(&secret, "tok", false);
+        assert!(!plain.to_str().unwrap().contains("Secure"));
+        assert!(plain.to_str().unwrap().contains("HttpOnly"));
+        let secure = set_cookie_header(&secret, "tok", true);
+        assert!(secure.to_str().unwrap().contains("; Secure"));
+        assert!(!clear_cookie_header(false)
+            .to_str()
+            .unwrap()
+            .contains("Secure"));
+        assert!(clear_cookie_header(true)
+            .to_str()
+            .unwrap()
+            .contains("; Secure"));
+    }
+
+    #[test]
+    fn request_is_secure_reads_forwarded_proto() {
+        let mut headers = HeaderMap::new();
+        assert!(!request_is_secure(&headers), "no header is plain HTTP");
+        headers.insert("x-forwarded-proto", HeaderValue::from_static("http"));
+        assert!(!request_is_secure(&headers));
+        headers.insert("x-forwarded-proto", HeaderValue::from_static("https"));
+        assert!(request_is_secure(&headers));
+        headers.insert("x-forwarded-proto", HeaderValue::from_static("HTTPS"));
+        assert!(
+            request_is_secure(&headers),
+            "scheme match is case-insensitive"
+        );
+        headers.insert("x-forwarded-proto", HeaderValue::from_static("https, http"));
+        assert!(request_is_secure(&headers), "first value wins");
+        headers.insert("x-forwarded-proto", HeaderValue::from_static("http, https"));
+        assert!(!request_is_secure(&headers));
     }
 
     #[test]
