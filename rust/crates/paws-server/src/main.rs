@@ -46,13 +46,14 @@ mod events;
 mod hermes;
 mod iris;
 mod oauth;
+mod rate_limit;
 mod sebarin;
 mod telegram;
 mod user_ai;
 mod worktree;
 mod zapsend;
 
-use std::{env, net::SocketAddr, path::PathBuf, sync::Arc};
+use std::{env, net::SocketAddr, path::PathBuf, sync::Arc, time::Instant};
 
 use auth::{
     clear_cookie_header, count_users, create_session, create_user, delete_session, find_user,
@@ -60,8 +61,8 @@ use auth::{
     verify_cookie, verify_password,
 };
 use axum::{
-    extract::State,
-    http::{header, HeaderMap, StatusCode, Uri},
+    extract::{ConnectInfo, State},
+    http::{header, HeaderMap, HeaderValue, StatusCode, Uri},
     response::{
         sse::{Event, KeepAlive, Sse},
         IntoResponse, Response,
@@ -89,6 +90,7 @@ use paws_core::{
     SNAPSHOT_VERSION,
 };
 use paws_sqlite::SqliteStore;
+use rate_limit::{client_ip, RateLimiter};
 use sebarin::{first_target_error, read_back_status, SebarinClient};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -539,6 +541,12 @@ struct AppState {
     pool: SqlitePool,
     events: broadcast::Sender<StoreEvent>,
     secret: Arc<Vec<u8>>,
+    /// P1 A8: failed-auth rate limiters, one bucket per IP for
+    /// `/api/login` and one for `/api/setup`, kept separate so
+    /// hammering setup (which answers 409 once the founder exists)
+    /// can never lock out real logins. See `rate_limit.rs`.
+    login_limiter: Arc<Mutex<RateLimiter>>,
+    setup_limiter: Arc<Mutex<RateLimiter>>,
     /// Phase 23: key that encrypts per-user AI account keys
     /// (`user_ai_accounts.credential_enc`). `None` when neither
     /// `PAWS_AI_CREDENTIALS_KEY` nor the 0600 key file next to
@@ -660,8 +668,15 @@ struct SetupBody {
 
 async fn setup(
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(body): Json<SetupBody>,
 ) -> Result<Response, (StatusCode, Json<serde_json::Value>)> {
+    let ip = client_ip(&headers, peer);
+    let now = Instant::now();
+    if let Err(retry_after) = state.setup_limiter.lock().await.check(ip, now) {
+        return Ok(too_many_attempts(retry_after));
+    }
     if count_users(&state.pool).await.unwrap_or(0) > 0 {
         return Err((
             StatusCode::CONFLICT,
@@ -669,6 +684,7 @@ async fn setup(
         ));
     }
     if body.password.len() < 8 {
+        state.setup_limiter.lock().await.record_failure(ip, now);
         return Err((
             StatusCode::BAD_REQUEST,
             Json(json!({"error": "kata sandi minimal 8 karakter"})),
@@ -695,6 +711,7 @@ async fn setup(
             Json(json!({"error": "gagal membuat sesi"})),
         )
     })?;
+    state.setup_limiter.lock().await.record_success(ip);
     let mut response = Json(json!({"ok": true, "username": username})).into_response();
     response
         .headers_mut()
@@ -708,10 +725,33 @@ struct LoginBody {
     password: String,
 }
 
+/// 429 for a rate-limited auth attempt: the same generic shape as
+/// the other auth errors, plus `Retry-After` so the client knows how
+/// long the backoff lasts. Never names the account.
+fn too_many_attempts(retry_after: u64) -> Response {
+    let mut response = (
+        StatusCode::TOO_MANY_REQUESTS,
+        Json(json!({"error": "Terlalu banyak percobaan, coba lagi nanti"})),
+    )
+        .into_response();
+    response.headers_mut().insert(
+        header::RETRY_AFTER,
+        HeaderValue::from_str(&retry_after.to_string()).expect("retry-after"),
+    );
+    response
+}
+
 async fn login(
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(body): Json<LoginBody>,
 ) -> Result<Response, (StatusCode, Json<serde_json::Value>)> {
+    let ip = client_ip(&headers, peer);
+    let now = Instant::now();
+    if let Err(retry_after) = state.login_limiter.lock().await.check(ip, now) {
+        return Ok(too_many_attempts(retry_after));
+    }
     // One generic error for an unknown user and a wrong password.
     let invalid = || {
         (
@@ -720,11 +760,14 @@ async fn login(
         )
     };
     let Some((username, hash)) = find_user(&state.pool, &body.username).await.ok().flatten() else {
+        state.login_limiter.lock().await.record_failure(ip, now);
         return Err(invalid());
     };
     if !verify_password(&hash, &body.password) {
+        state.login_limiter.lock().await.record_failure(ip, now);
         return Err(invalid());
     }
+    state.login_limiter.lock().await.record_success(ip);
     let token = create_session(&state.pool, &username).await.map_err(|_| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -5282,6 +5325,8 @@ async fn main() {
         pool,
         events,
         secret,
+        login_limiter: Arc::new(Mutex::new(RateLimiter::new())),
+        setup_limiter: Arc::new(Mutex::new(RateLimiter::new())),
         // Phase 23: the key that encrypts per-user AI account keys.
         // Loaded once here (env, else the 0600 file next to the
         // DB, created on first use). `None` means the account
@@ -5453,5 +5498,174 @@ async fn main() {
         dist.display()
     );
     let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
-    axum::serve(listener, app).await.unwrap();
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
+    .unwrap();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use paws_core::MemoryStore;
+
+    async fn test_pool() -> SqlitePool {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("auth.db");
+        let _ = Box::leak(Box::new(dir));
+        tokio::task::spawn_blocking(move || {
+            let store = SqliteStore::open(&path).unwrap();
+            store.pool().clone()
+        })
+        .await
+        .unwrap()
+    }
+
+    async fn test_state(pool: SqlitePool) -> AppState {
+        let (events, _) = broadcast::channel::<StoreEvent>(64);
+        AppState {
+            store: Arc::new(Mutex::new(ServerStore::Memory(MemoryStore::new()))),
+            pool: pool.clone(),
+            events,
+            secret: Arc::new(vec![7u8; 32]),
+            login_limiter: Arc::new(Mutex::new(RateLimiter::new())),
+            setup_limiter: Arc::new(Mutex::new(RateLimiter::new())),
+            credentials_key: None,
+            oauth_refresh_locks: oauth::new_refresh_locks(),
+            oauth_mock_base: None,
+            iris: Arc::new(IrisClient::from_env_with_pool(pool.clone())),
+            sebarin: Arc::new(SebarinClient::from_env()),
+            zapsend: Arc::new(ZapsendClient::from_env()),
+            telegram: Arc::new(TelegramClient::from_env_with_pool(pool.clone())),
+            hermes: Arc::new(HermesClient::from_env()),
+            hermes_enabled: Arc::new(Mutex::new(false)),
+            hermes_flight: Arc::new(Mutex::new(None)),
+            chat_hermes_busy: Arc::new(Mutex::new(false)),
+            runner_token: None,
+            runner_lease_secs: 900,
+            a2a_token: None,
+            a2a_enabled: Arc::new(Mutex::new(false)),
+            a2a_block_secs: 5,
+            a2a_client_poll_secs: 10,
+            a2a_client_timeout_secs: 900,
+            a2a_flight: Arc::new(Mutex::new(None)),
+            a2a_last_error: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    fn headers_for(ip: &str) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-real-ip", ip.parse().unwrap());
+        headers
+    }
+
+    fn peer() -> ConnectInfo<SocketAddr> {
+        ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 52341)))
+    }
+
+    async fn attempt_login(
+        state: &AppState,
+        ip: &str,
+        username: &str,
+        password: &str,
+    ) -> Result<Response, (StatusCode, Json<serde_json::Value>)> {
+        login(
+            State(state.clone()),
+            peer(),
+            headers_for(ip),
+            Json(LoginBody {
+                username: username.to_string(),
+                password: password.to_string(),
+            }),
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn login_sixth_failure_is_429_with_retry_after() {
+        let pool = test_pool().await;
+        let state = test_state(pool.clone()).await;
+        let hash = hash_password("founder-password-1").unwrap();
+        create_user(&pool, "Arya", &hash, "Founder").await.unwrap();
+        for _ in 0..5 {
+            let err = attempt_login(&state, "203.0.113.1", "Arya", "wrong-password")
+                .await
+                .unwrap_err();
+            assert_eq!(err.0, StatusCode::UNAUTHORIZED);
+            let Json(body) = err.1;
+            assert_eq!(body["error"], "Nama atau kata sandi salah");
+        }
+        let limited = attempt_login(&state, "203.0.113.1", "Arya", "wrong-password")
+            .await
+            .unwrap();
+        assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert!(limited.headers().contains_key(header::RETRY_AFTER));
+    }
+
+    #[tokio::test]
+    async fn login_success_clears_failures_and_other_ip_unaffected() {
+        let pool = test_pool().await;
+        let state = test_state(pool.clone()).await;
+        let hash = hash_password("founder-password-1").unwrap();
+        create_user(&pool, "Arya", &hash, "Founder").await.unwrap();
+        // One unknown user plus three wrong passwords: all 401,
+        // all counted.
+        let unknown = attempt_login(&state, "203.0.113.1", "mus", "whatever").await;
+        assert!(unknown.is_err());
+        for _ in 0..3 {
+            let wrong = attempt_login(&state, "203.0.113.1", "Arya", "wrong-password").await;
+            assert!(wrong.is_err());
+        }
+        // The correct password still works on the 5th attempt and
+        // clears the bucket: the next wrong password is 401, not 429.
+        let ok = attempt_login(&state, "203.0.113.1", "Arya", "founder-password-1")
+            .await
+            .unwrap();
+        assert_eq!(ok.status(), StatusCode::OK);
+        assert!(ok.headers().contains_key(header::SET_COOKIE));
+        let err = attempt_login(&state, "203.0.113.1", "Arya", "wrong-password")
+            .await
+            .unwrap_err();
+        assert_eq!(err.0, StatusCode::UNAUTHORIZED);
+        // A different IP was never affected.
+        let err = attempt_login(&state, "203.0.113.2", "Arya", "wrong-password")
+            .await
+            .unwrap_err();
+        assert_eq!(err.0, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn setup_sixth_short_password_is_429() {
+        let pool = test_pool().await;
+        let state = test_state(pool).await;
+        for _ in 0..5 {
+            let err = setup(
+                State(state.clone()),
+                peer(),
+                headers_for("203.0.113.1"),
+                Json(SetupBody {
+                    password: ["sh", "ort"].concat(),
+                    username: None,
+                }),
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(err.0, StatusCode::BAD_REQUEST);
+        }
+        let limited = setup(
+            State(state.clone()),
+            peer(),
+            headers_for("203.0.113.1"),
+            Json(SetupBody {
+                password: ["sh", "ort"].concat(),
+                username: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert!(limited.headers().contains_key(header::RETRY_AFTER));
+    }
 }
