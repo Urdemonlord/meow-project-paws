@@ -43,6 +43,7 @@ mod agent21;
 mod agent22;
 mod auth;
 mod events;
+mod external_agent;
 mod hermes;
 mod iris;
 mod oauth;
@@ -90,7 +91,7 @@ use paws_core::{
     SNAPSHOT_VERSION,
 };
 use paws_sqlite::SqliteStore;
-use rate_limit::{client_ip, RateLimiter};
+use rate_limit::{client_ip, KeyRateLimiter, RateLimiter};
 use sebarin::{first_target_error, read_back_status, SebarinClient};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -547,6 +548,12 @@ struct AppState {
     /// can never lock out real logins. See `rate_limit.rs`.
     login_limiter: Arc<Mutex<RateLimiter>>,
     setup_limiter: Arc<Mutex<RateLimiter>>,
+    /// Phase 31: failed-auth rate limiter for external-agent
+    /// tokens, one bucket per token hash (see
+    /// `external_agent::resolve_runner_caller`). Kept separate
+    /// from the login/setup limiters so guessing an agent token
+    /// can never lock out Arya's login, and vice versa.
+    agent_token_limiter: Arc<Mutex<KeyRateLimiter>>,
     /// Phase 23: key that encrypts per-user AI account keys
     /// (`user_ai_accounts.credential_enc`). `None` when neither
     /// `PAWS_AI_CREDENTIALS_KEY` nor the 0600 key file next to
@@ -1353,11 +1360,22 @@ async fn runner_queue(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    if state.runner_token.is_none() {
-        return Err(runner_unconfigured());
-    }
-    if !authed_or_runner(&state, &headers).await {
-        return Err(unauthorized());
+    // Phase 31: resolve the caller first. An external agent
+    // bypasses the `PAWS_RUNNER_TOKEN` 503 gate (its own token
+    // is its auth); a bad agent token answers 401/429 here, and
+    // a legacy caller falls through to the checks below,
+    // unchanged.
+    let external = match external_agent::resolve_runner_caller(&state, &headers).await? {
+        external_agent::RunnerCaller::External(agent) => Some(agent),
+        external_agent::RunnerCaller::Legacy => None,
+    };
+    if external.is_none() {
+        if state.runner_token.is_none() {
+            return Err(runner_unconfigured());
+        }
+        if !authed_or_runner(&state, &headers).await {
+            return Err(unauthorized());
+        }
     }
     let now = paws_core::now_unix();
     let store = state.store.clone();
@@ -1382,6 +1400,14 @@ async fn runner_queue(
                 q.status,
                 paws_core::QueueStatus::Queued | paws_core::QueueStatus::Running
             )
+        })
+        // Phase 31: an external agent sees only its own items
+        // in scope; everyone else sees the whole queue.
+        .filter(|q| match &external {
+            Some(agent) => {
+                external_agent::queue_item_visible_to_external(&snap, q, agent)
+            }
+            None => true,
         })
         .map(|q| {
             let claim = snap.runner_claims.iter().find(|c| c.queue_id == q.id);
@@ -1422,28 +1448,76 @@ async fn runner_status(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    if state.runner_token.is_none() {
-        return Err(runner_unconfigured());
-    }
-    if !authed_or_runner(&state, &headers).await {
-        return Err(unauthorized());
+    // Phase 31: same resolve-first shape as `runner_queue`.
+    let external = match external_agent::resolve_runner_caller(&state, &headers).await? {
+        external_agent::RunnerCaller::External(agent) => Some(agent),
+        external_agent::RunnerCaller::Legacy => None,
+    };
+    if external.is_none() {
+        if state.runner_token.is_none() {
+            return Err(runner_unconfigured());
+        }
+        if !authed_or_runner(&state, &headers).await {
+            return Err(unauthorized());
+        }
     }
     let now = paws_core::now_unix();
     let store = state.store.clone();
-    let views = tokio::task::spawn_blocking(move || store.blocking_lock().snapshot())
+    let snap = tokio::task::spawn_blocking(move || store.blocking_lock().snapshot())
         .await
         .map_err(|_| {
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(json!({"error": "gagal membaca status runner"})),
             )
-        })
-        .map(|snap| {
-            // Views are derived from the stored states, not the
-            // snapshot: recompute here from the same rows.
-            let store = MemoryStore::from_snapshot(snap);
-            store.runner_status_views(now)
         })?;
+    // Phase 31: an external agent sees only its own runner
+    // state (same shape as a `runner_status_views` row), never
+    // mus/Hermes or the Hermes executor config.
+    if let Some(agent) = &external {
+        let (display, last_seen, secs_ago, last_task, last_error) =
+            match snap
+                .runner_states
+                .iter()
+                .find(|s| s.runner == RunnerId::External)
+            {
+                None => ("never".to_string(), None, None, None, None),
+                Some(s) => {
+                    let secs = now.saturating_sub(s.last_seen);
+                    let display = if secs > paws_core::RUNNER_OFFLINE_AFTER_SECS {
+                        "offline".to_string()
+                    } else {
+                        match s.status {
+                            RunnerStatus::Active => "active".to_string(),
+                            RunnerStatus::Idle => "idle".to_string(),
+                        }
+                    };
+                    (
+                        display,
+                        Some(s.last_seen),
+                        Some(secs),
+                        s.last_task.clone(),
+                        s.last_error.clone(),
+                    )
+                }
+            };
+        return Ok(Json(json!({
+            "runners": [{
+                "runner": RunnerId::External.label(),
+                "display": display,
+                "last_seen": last_seen,
+                "secs_ago": secs_ago,
+                "last_task": last_task,
+                "last_error": last_error,
+            }],
+            "runner_token_configured": true,
+            "agent": agent.name,
+        })));
+    }
+    let views = {
+        let store = MemoryStore::from_snapshot(snap);
+        store.runner_status_views(now)
+    };
     let hermes = state.hermes.status().await;
     let enabled = *state.hermes_enabled.lock().await;
     let flight = state.hermes_flight.lock().await;
@@ -1487,18 +1561,31 @@ async fn runner_heartbeat(
     headers: HeaderMap,
     Json(body): Json<RunnerHeartbeatBody>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    if state.runner_token.is_none() {
-        return Err(runner_unconfigured());
-    }
-    if !valid_runner_token(&state, &headers) {
-        return Err(unauthorized());
-    }
-    let Some(runner) = RunnerId::parse_runner_api(&body.runner) else {
-        return Err(runner_error(
-            StatusCode::BAD_REQUEST,
-            "bad_runner",
-            "runner harus \"mus\" atau \"hermes\"",
-        ));
+    // Phase 31: an external agent bypasses the 503 gate and
+    // heartbeats as `RunnerId::External`; the body's `runner`
+    // field is ignored for it. Legacy callers keep the exact
+    // existing behavior.
+    let external = match external_agent::resolve_runner_caller(&state, &headers).await? {
+        external_agent::RunnerCaller::External(agent) => Some(agent),
+        external_agent::RunnerCaller::Legacy => None,
+    };
+    let runner = if external.is_some() {
+        RunnerId::External
+    } else {
+        if state.runner_token.is_none() {
+            return Err(runner_unconfigured());
+        }
+        if !valid_runner_token(&state, &headers) {
+            return Err(unauthorized());
+        }
+        let Some(runner) = RunnerId::parse_runner_api(&body.runner) else {
+            return Err(runner_error(
+                StatusCode::BAD_REQUEST,
+                "bad_runner",
+                "runner harus \"mus\" atau \"hermes\"",
+            ));
+        };
+        runner
     };
     let status = body
         .status
@@ -1527,27 +1614,68 @@ async fn runner_claim(
     headers: HeaderMap,
     Json(body): Json<RunnerClaimBody>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    if state.runner_token.is_none() {
-        return Err(runner_unconfigured());
-    }
-    if !valid_runner_token(&state, &headers) {
-        return Err(unauthorized());
-    }
-    let Some(runner) = RunnerId::parse_runner_api(&body.runner) else {
-        return Err(runner_error(
-            StatusCode::BAD_REQUEST,
-            "bad_runner",
-            "runner harus \"mus\" atau \"hermes\"",
-        ));
+    // Phase 31: same resolve-first shape as `runner_heartbeat`.
+    let external = match external_agent::resolve_runner_caller(&state, &headers).await? {
+        external_agent::RunnerCaller::External(agent) => Some(agent),
+        external_agent::RunnerCaller::Legacy => None,
+    };
+    let runner = if external.is_some() {
+        RunnerId::External
+    } else {
+        if state.runner_token.is_none() {
+            return Err(runner_unconfigured());
+        }
+        if !valid_runner_token(&state, &headers) {
+            return Err(unauthorized());
+        }
+        let Some(runner) = RunnerId::parse_runner_api(&body.runner) else {
+            return Err(runner_error(
+                StatusCode::BAD_REQUEST,
+                "bad_runner",
+                "runner harus \"mus\" atau \"hermes\"",
+            ));
+        };
+        runner
     };
     let now = paws_core::now_unix();
     let lease_secs = state.runner_lease_secs;
     let store = state.store.clone();
     let queue_id = body.queue_id.clone();
     let outcome = tokio::task::spawn_blocking(move || {
-        store
-            .blocking_lock()
-            .runner_claim(&queue_id, runner, now, lease_secs)
+        let mut guard = store.blocking_lock();
+        // Phase 31: an external agent may only claim its own
+        // items. Anything else (missing, another agent's, or a
+        // mus/Hermes item) answers NotFound, so the caller
+        // cannot even confirm the item exists. The check and
+        // the claim run under the same lock, so no race.
+        if let Some(agent) = &external {
+            let snap = guard.snapshot();
+            let mine = snap
+                .queue_items
+                .iter()
+                .find(|q| q.id == queue_id)
+                .map(|q| {
+                    q.runner == Some(RunnerId::External)
+                        && q.remote_agent.as_deref() == Some(agent.id.as_str())
+                })
+                .unwrap_or(false);
+            if !mine {
+                return Err(ClaimError::NotFound);
+            }
+        }
+        let outcome = guard.runner_claim(&queue_id, runner, now, lease_secs);
+        // Phase 31: first successful claim flips the agent
+        // Pending to Active. Never revives a revoked agent
+        // (core: activation is Pending to Active only).
+        if outcome.is_ok() {
+            if let Some(agent) = &external {
+                let id = agent.id.clone();
+                guard.with_store(|s| {
+                    s.activate_external_agent(&id);
+                });
+            }
+        }
+        outcome
     })
     .await
     .map_err(|_| {
@@ -1616,18 +1744,28 @@ async fn runner_report(
     headers: HeaderMap,
     Json(body): Json<RunnerReportBody>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    if state.runner_token.is_none() {
-        return Err(runner_unconfigured());
-    }
-    if !valid_runner_token(&state, &headers) {
-        return Err(unauthorized());
-    }
-    let Some(runner) = RunnerId::parse_runner_api(&body.runner) else {
-        return Err(runner_error(
-            StatusCode::BAD_REQUEST,
-            "bad_runner",
-            "runner harus \"mus\" atau \"hermes\"",
-        ));
+    // Phase 31: same resolve-first shape as `runner_claim`.
+    let external = match external_agent::resolve_runner_caller(&state, &headers).await? {
+        external_agent::RunnerCaller::External(agent) => Some(agent),
+        external_agent::RunnerCaller::Legacy => None,
+    };
+    let runner = if external.is_some() {
+        RunnerId::External
+    } else {
+        if state.runner_token.is_none() {
+            return Err(runner_unconfigured());
+        }
+        if !valid_runner_token(&state, &headers) {
+            return Err(unauthorized());
+        }
+        let Some(runner) = RunnerId::parse_runner_api(&body.runner) else {
+            return Err(runner_error(
+                StatusCode::BAD_REQUEST,
+                "bad_runner",
+                "runner harus \"mus\" atau \"hermes\"",
+            ));
+        };
+        runner
     };
     let Some(outcome) = ReportOutcome::parse(&body.outcome) else {
         return Err(runner_error(
@@ -1653,7 +1791,41 @@ async fn runner_report(
     let store = state.store.clone();
     let queue_id = body.queue_id.clone();
     let outcome_result = tokio::task::spawn_blocking(move || {
-        store.blocking_lock().runner_report(
+        let mut guard = store.blocking_lock();
+        // Phase 31: same ownership pre-check as `runner_claim`
+        // (404 for another agent's item).
+        if let Some(agent) = &external {
+            let snap = guard.snapshot();
+            let mine = snap
+                .queue_items
+                .iter()
+                .find(|q| q.id == queue_id)
+                .map(|q| {
+                    q.runner == Some(RunnerId::External)
+                        && q.remote_agent.as_deref() == Some(agent.id.as_str())
+                })
+                .unwrap_or(false);
+            if !mine {
+                return Err(ReportError::NotFound);
+            }
+            // Phase 31: the report is written under the agent's
+            // name (room message, approval agent, activity
+            // actor), never the shared "external" fallback.
+            let name = agent.name.clone();
+            return guard.with_store(|s| {
+                s.report_runner_result_named(
+                    &queue_id,
+                    runner,
+                    &name,
+                    outcome,
+                    &body.summary,
+                    &body.detail,
+                    needs_approval,
+                    now,
+                )
+            });
+        }
+        guard.runner_report(
             &queue_id,
             runner,
             outcome,
@@ -1690,6 +1862,13 @@ async fn runner_report(
             ReportError::WrongRunner { .. } => {
                 runner_error(StatusCode::FORBIDDEN, e.code(), &e.message())
             }
+            // Phase 31: a Deny rule (or the per-tool approval
+            // flag) refused this agent's submission. 403, same
+            // as a wrong-runner report: the caller must not be
+            // able to tell the two apart.
+            ReportError::PolicyRefused { .. } => {
+                runner_error(StatusCode::FORBIDDEN, e.code(), &e.message())
+            }
         }),
     }
 }
@@ -1707,26 +1886,52 @@ async fn runner_progress(
     headers: HeaderMap,
     Json(body): Json<RunnerProgressBody>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    if state.runner_token.is_none() {
-        return Err(runner_unconfigured());
-    }
-    if !valid_runner_token(&state, &headers) {
-        return Err(unauthorized());
-    }
-    let Some(runner) = RunnerId::parse_runner_api(&body.runner) else {
-        return Err(runner_error(
-            StatusCode::BAD_REQUEST,
-            "bad_runner",
-            "runner harus \"mus\" atau \"hermes\"",
-        ));
+    // Phase 31: same resolve-first shape as `runner_claim`.
+    let external = match external_agent::resolve_runner_caller(&state, &headers).await? {
+        external_agent::RunnerCaller::External(agent) => Some(agent),
+        external_agent::RunnerCaller::Legacy => None,
+    };
+    let runner = if external.is_some() {
+        RunnerId::External
+    } else {
+        if state.runner_token.is_none() {
+            return Err(runner_unconfigured());
+        }
+        if !valid_runner_token(&state, &headers) {
+            return Err(unauthorized());
+        }
+        let Some(runner) = RunnerId::parse_runner_api(&body.runner) else {
+            return Err(runner_error(
+                StatusCode::BAD_REQUEST,
+                "bad_runner",
+                "runner harus \"mus\" atau \"hermes\"",
+            ));
+        };
+        runner
     };
     let now = paws_core::now_unix();
     let store = state.store.clone();
     let queue_id = body.queue_id.clone();
     let outcome = tokio::task::spawn_blocking(move || {
-        store
-            .blocking_lock()
-            .runner_progress(&queue_id, runner, &body.step, now)
+        let mut guard = store.blocking_lock();
+        // Phase 31: same ownership pre-check as `runner_claim`
+        // (404 for another agent's item).
+        if let Some(agent) = &external {
+            let snap = guard.snapshot();
+            let mine = snap
+                .queue_items
+                .iter()
+                .find(|q| q.id == queue_id)
+                .map(|q| {
+                    q.runner == Some(RunnerId::External)
+                        && q.remote_agent.as_deref() == Some(agent.id.as_str())
+                })
+                .unwrap_or(false);
+            if !mine {
+                return Err(RunnerProgressError::NotFound);
+            }
+        }
+        guard.runner_progress(&queue_id, runner, &body.step, now)
     })
     .await
     .map_err(|_| {
@@ -5327,6 +5532,7 @@ async fn main() {
         secret,
         login_limiter: Arc::new(Mutex::new(RateLimiter::new())),
         setup_limiter: Arc::new(Mutex::new(RateLimiter::new())),
+        agent_token_limiter: Arc::new(Mutex::new(KeyRateLimiter::new())),
         // Phase 23: the key that encrypts per-user AI account keys.
         // Loaded once here (env, else the 0600 file next to the
         // DB, created on first use). `None` means the account
@@ -5489,6 +5695,17 @@ async fn main() {
             get(a2a::api_list_remotes).post(a2a::api_add_remote),
         )
         .route("/api/a2a/remotes/{id}", delete(a2a::api_delete_remote))
+        // Phase 31: invited external agents (runner-relay).
+        // Session only; the runner token must not manage agents.
+        .route(
+            "/api/external-agents",
+            get(external_agent::api_list_external_agents)
+                .post(external_agent::api_create_external_agent),
+        )
+        .route(
+            "/api/external-agents/{id}/revoke",
+            post(external_agent::api_revoke_external_agent),
+        )
         .fallback(spa_fallback)
         .with_state(state);
 
@@ -5532,6 +5749,7 @@ mod tests {
             secret: Arc::new(vec![7u8; 32]),
             login_limiter: Arc::new(Mutex::new(RateLimiter::new())),
             setup_limiter: Arc::new(Mutex::new(RateLimiter::new())),
+            agent_token_limiter: Arc::new(Mutex::new(KeyRateLimiter::new())),
             credentials_key: None,
             oauth_refresh_locks: oauth::new_refresh_locks(),
             oauth_mock_base: None,

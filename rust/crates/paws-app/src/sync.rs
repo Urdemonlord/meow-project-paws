@@ -676,6 +676,82 @@ pub async fn delete_a2a_remote(id: &str) -> Result<(), String> {
     }
 }
 
+/// Phase 31: invited external agents (runner-relay) through the
+/// Paws server (`/api/external-agents`). All calls are
+/// same-origin with the Paws session cookie. The create response
+/// carries the raw token once (`{ agent, token }`): the caller
+/// must show it once and drop it, never store it. The list
+/// returns public records only, never a hash.
+pub async fn fetch_external_agents() -> Result<serde_json::Value, String> {
+    let resp = Request::get("/api/external-agents")
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if resp.status() == 401 {
+        return Err("login dulu".to_string());
+    }
+    let body: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    if !resp.ok() {
+        return Err(a2a_error(&body));
+    }
+    Ok(body)
+}
+
+/// `POST /api/external-agents { name, rooms?, tenants?,
+/// require_approval? }` → `{ agent, token }`. `rooms` omitted
+/// (empty selection) means the server default (first room);
+/// `tenants` omitted means `["task-agent"]`.
+pub async fn create_external_agent(
+    name: &str,
+    rooms: Option<Vec<String>>,
+    tenants: Option<Vec<String>>,
+    require_approval: bool,
+) -> Result<serde_json::Value, String> {
+    let mut body = json!({ "name": name, "require_approval": require_approval });
+    if let Some(rooms) = rooms {
+        body["rooms"] = json!(rooms);
+    }
+    if let Some(tenants) = tenants {
+        body["tenants"] = json!(tenants);
+    }
+    let resp = Request::post("/api/external-agents")
+        .header("Content-Type", "application/json")
+        .body(serde_json::to_string(&body).unwrap())
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if resp.status() == 401 {
+        return Err("login dulu".to_string());
+    }
+    let resp_body: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    if !resp.ok() {
+        return Err(a2a_error(&resp_body));
+    }
+    Ok(resp_body)
+}
+
+/// `POST /api/external-agents/:id/revoke` → the revoked agent's
+/// public record. The token stops working at once.
+pub async fn revoke_external_agent(id: &str) -> Result<serde_json::Value, String> {
+    let url = format!("/api/external-agents/{id}/revoke");
+    let resp = Request::post(&url)
+        .header("Content-Type", "application/json")
+        .body("{}")
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if resp.status() == 401 {
+        return Err("login dulu".to_string());
+    }
+    let body: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    if !resp.ok() {
+        return Err(a2a_error(&body));
+    }
+    Ok(body)
+}
+
 /// Phase 21: agent connections + threads through the Paws server
 /// (`/api/agents/*`, `/api/threads/*`). All calls are same-origin
 /// with the Paws session cookie. The server's own `error` string

@@ -50,6 +50,8 @@ pub mod phase21;
 pub use phase21::*;
 pub mod phase23;
 pub mod phase24;
+pub mod phase31;
+pub use phase31::*;
 pub mod seed;
 
 /// A workspace member: a human founder or an agent identity.
@@ -1111,6 +1113,13 @@ pub struct Snapshot {
     pub a2a_tasks: Vec<A2aTask>,
     #[serde(default)]
     pub remote_agents: Vec<RemoteAgent>,
+    /// Phase 31: invited external agents (runner-relay).
+    /// Server-created collection (see `merge_server_created`);
+    /// defaults to empty for snapshots written before Phase 31.
+    /// The rows' `token_hash` is `#[serde(skip)]`, so it never
+    /// leaves the server in a snapshot.
+    #[serde(default)]
+    pub external_agents: Vec<ExternalAgent>,
     /// Phase 21: external agent connections, agent threads, and
     /// thread turns. Server-created collections (see
     /// `merge_server_created`); default to empty for snapshots
@@ -1135,6 +1144,9 @@ pub struct Snapshot {
     pub next_a2a_num: u32,
     #[serde(default)]
     pub next_remote_agent_num: u32,
+    /// Phase 31: external agent ids (`ea<N>`). Seeds at 1.
+    #[serde(default)]
+    pub next_external_agent_num: u32,
     /// Phase 21: agent thread ids (`th<N>`). Seeds at 1.
     #[serde(default)]
     pub next_thread_num: u32,
@@ -1194,8 +1206,9 @@ impl Snapshot {
     ///   `runner_runs` [id], `runner_states` [runner],
     ///   `queue_items` [id], `progress_cards` [id],
     ///   `policy_audit` [id], `a2a_tasks` [id],
-    ///   `remote_agents` [id], `agent_connections` [id],
-    ///   `agent_threads` [id], `thread_turns` [id];
+    ///   `remote_agents` [id], `external_agents` [id],
+    ///   `agent_connections` [id], `agent_threads` [id],
+    ///   `thread_turns` [id];
     /// - `agent_connections` are unioned whole-row (Phase 21):
     ///   the probe status (`status`, `last_checked`) is
     ///   server-owned, and connections have no edit path, so the
@@ -1295,6 +1308,18 @@ impl Snapshot {
             union_by_key(&current.remote_agents, &incoming.remote_agents, |r| {
                 r.id.clone()
             });
+        // Phase 31: external agents are server-created too, and
+        // the union is load-bearing for security, not just
+        // freshness: the server copy carries the token hash
+        // (`#[serde(skip)]`, so a browser push never has it) and
+        // the current status. Without this union a stale push
+        // would wipe the hashes (locking every agent out) or
+        // resurrect a revoked agent.
+        incoming.external_agents = union_by_key(
+            &current.external_agents,
+            &incoming.external_agents,
+            |r| r.id.clone(),
+        );
         // Phase 21: connections (probe status is server-owned),
         // threads, and turns are server-created: union by id,
         // server copy wins on collision.
@@ -1436,6 +1461,7 @@ impl Snapshot {
         max_counter!(next_inbox_num);
         max_counter!(next_a2a_num);
         max_counter!(next_remote_agent_num);
+        max_counter!(next_external_agent_num);
         max_counter!(next_thread_num);
         incoming.snapshot_version = SNAPSHOT_VERSION;
         incoming
@@ -2147,6 +2173,22 @@ pub trait WorkspaceStore {
         needs_approval: Option<RunnerApprovalRequest>,
         now: u64,
     ) -> Result<(), ReportError>;
+    /// Phase 31: same as `report_runner_result`, but the room
+    /// message (and approval agent / activity actor) use the
+    /// given display name. The server passes the external
+    /// agent's name here; `report_runner_result` passes
+    /// `runner.sender()`.
+    fn report_runner_result_named(
+        &mut self,
+        queue_id: &str,
+        runner: RunnerId,
+        sender: &str,
+        outcome: ReportOutcome,
+        summary: &str,
+        detail: &str,
+        needs_approval: Option<RunnerApprovalRequest>,
+        now: u64,
+    ) -> Result<(), ReportError>;
     fn runner_progress(
         &mut self,
         queue_id: &str,
@@ -2209,6 +2251,35 @@ pub trait WorkspaceStore {
         task_id: &str,
         agent_name: &str,
         remote_agent_id: &str,
+    ) -> Option<String>;
+    /// Phase 31: external agents (runner-relay invitations).
+    /// See `phase31.rs` for the rules; `token_hash` is the
+    /// SHA-256 hex of the token, never the token itself.
+    fn take_next_external_agent_num(&mut self) -> u32;
+    fn external_agents(&self) -> Vec<ExternalAgent>;
+    fn external_agent(&self, id: &str) -> Option<ExternalAgent>;
+    fn add_external_agent(
+        &mut self,
+        name: &str,
+        token_hash: &str,
+        rooms: Vec<String>,
+        tenants: Vec<String>,
+        require_approval: bool,
+        created_at: u64,
+    ) -> String;
+    fn revoke_external_agent(&mut self, id: &str) -> bool;
+    fn activate_external_agent(&mut self, id: &str) -> bool;
+    /// Phase 31: delegate a board task to an external agent
+    /// (runner `external`, agent id recorded on the queue item).
+    /// Returns the queue id, or `None` when the task is unknown,
+    /// the agent is unknown/revoked, the tenant is outside the
+    /// agent's allowlist, or the task's room is outside scope.
+    fn delegate_task_external(
+        &mut self,
+        task_id: &str,
+        agent_name: &str,
+        external_agent_id: &str,
+        tenant: &str,
     ) -> Option<String>;
     /// Phase 16: return a Done/Paused queue item to Queued.
     fn requeue_queue_item(&mut self, id: &str) -> bool;
@@ -2410,6 +2481,8 @@ pub struct MemoryStore {
     /// Phase 16: A2A task rows + remote agents.
     a2a_tasks: Vec<A2aTask>,
     remote_agents: Vec<RemoteAgent>,
+    /// Phase 31: invited external agents (runner-relay).
+    external_agents: Vec<ExternalAgent>,
     /// Phase 21: external agent connections, agent threads, and
     /// thread turns. Connections seed with the 11 builtin agents.
     agent_connections: Vec<AgentConnection>,
@@ -2421,6 +2494,7 @@ pub struct MemoryStore {
     next_run_num: u32,
     next_a2a_num: u32,
     next_remote_agent_num: u32,
+    next_external_agent_num: u32,
     next_thread_num: u32,
     next_task_num: u32,
     next_message_num: u32,
@@ -2492,6 +2566,7 @@ impl MemoryStore {
             chat_intents: Vec::new(),
             a2a_tasks: Vec::new(),
             remote_agents: Vec::new(),
+            external_agents: Vec::new(),
             agent_connections: seed_agent_connections(),
             agent_threads: Vec::new(),
             thread_turns: Vec::new(),
@@ -2500,6 +2575,7 @@ impl MemoryStore {
             next_run_num: 1,
             next_a2a_num: 1,
             next_remote_agent_num: 1,
+            next_external_agent_num: 1,
             next_thread_num: 1,
             next_social_num: 1,
             next_transfer_num: 1,
@@ -2640,6 +2716,7 @@ impl MemoryStore {
             chat_intents: self.chat_intents.clone(),
             a2a_tasks: self.a2a_tasks.clone(),
             remote_agents: self.remote_agents.clone(),
+            external_agents: self.external_agents.clone(),
             agent_connections: self.agent_connections.clone(),
             agent_threads: self.agent_threads.clone(),
             thread_turns: self.thread_turns.clone(),
@@ -2648,6 +2725,7 @@ impl MemoryStore {
             next_run_num: self.next_run_num,
             next_a2a_num: self.next_a2a_num,
             next_remote_agent_num: self.next_remote_agent_num,
+            next_external_agent_num: self.next_external_agent_num,
             next_thread_num: self.next_thread_num,
             next_task_num: self.next_task_num,
             next_message_num: self.next_message_num,
@@ -2796,6 +2874,16 @@ impl MemoryStore {
                 .map(|r| r.id.clone())
                 .collect::<Vec<_>>(),
             "ra",
+        );
+        // Phase 31: external agent ids are `ea<N>`.
+        let next_external_agent_num = clamp_counter(
+            snap.next_external_agent_num,
+            &snap
+                .external_agents
+                .iter()
+                .map(|a| a.id.clone())
+                .collect::<Vec<_>>(),
+            "ea",
         );
         // Phase 21: thread ids are `th<N>`.
         let next_thread_num = clamp_counter(
@@ -2967,6 +3055,7 @@ impl MemoryStore {
             chat_intents: snap.chat_intents,
             a2a_tasks: snap.a2a_tasks,
             remote_agents: snap.remote_agents,
+            external_agents: snap.external_agents,
             // Phase 21: the 11 builtin connections are system
             // definitions, like the policy rules: a snapshot
             // with none (written before Phase 21) is seeded,
@@ -2983,6 +3072,7 @@ impl MemoryStore {
             next_run_num,
             next_a2a_num,
             next_remote_agent_num,
+            next_external_agent_num,
             next_thread_num,
             next_task_num,
             next_message_num,
@@ -5964,6 +6054,30 @@ impl WorkspaceStore for MemoryStore {
         )
     }
 
+    fn report_runner_result_named(
+        &mut self,
+        queue_id: &str,
+        runner: RunnerId,
+        sender: &str,
+        outcome: ReportOutcome,
+        summary: &str,
+        detail: &str,
+        needs_approval: Option<RunnerApprovalRequest>,
+        now: u64,
+    ) -> Result<(), ReportError> {
+        MemoryStore::report_runner_result_named(
+            self,
+            queue_id,
+            runner,
+            sender,
+            outcome,
+            summary,
+            detail,
+            needs_approval,
+            now,
+        )
+    }
+
     fn runner_progress(
         &mut self,
         queue_id: &str,
@@ -6076,6 +6190,56 @@ impl WorkspaceStore for MemoryStore {
         remote_agent_id: &str,
     ) -> Option<String> {
         MemoryStore::delegate_task_a2a(self, task_id, agent_name, remote_agent_id)
+    }
+
+    fn take_next_external_agent_num(&mut self) -> u32 {
+        MemoryStore::take_next_external_agent_num(self)
+    }
+
+    fn external_agents(&self) -> Vec<ExternalAgent> {
+        MemoryStore::external_agents(self)
+    }
+
+    fn external_agent(&self, id: &str) -> Option<ExternalAgent> {
+        MemoryStore::external_agent(self, id)
+    }
+
+    fn add_external_agent(
+        &mut self,
+        name: &str,
+        token_hash: &str,
+        rooms: Vec<String>,
+        tenants: Vec<String>,
+        require_approval: bool,
+        created_at: u64,
+    ) -> String {
+        MemoryStore::add_external_agent(
+            self,
+            name,
+            token_hash,
+            rooms,
+            tenants,
+            require_approval,
+            created_at,
+        )
+    }
+
+    fn revoke_external_agent(&mut self, id: &str) -> bool {
+        MemoryStore::revoke_external_agent(self, id)
+    }
+
+    fn activate_external_agent(&mut self, id: &str) -> bool {
+        MemoryStore::activate_external_agent(self, id)
+    }
+
+    fn delegate_task_external(
+        &mut self,
+        task_id: &str,
+        agent_name: &str,
+        external_agent_id: &str,
+        tenant: &str,
+    ) -> Option<String> {
+        MemoryStore::delegate_task_external(self, task_id, agent_name, external_agent_id, tenant)
     }
 
     fn requeue_queue_item(&mut self, id: &str) -> bool {

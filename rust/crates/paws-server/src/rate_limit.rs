@@ -101,6 +101,75 @@ impl RateLimiter {
     }
 }
 
+/// Phase 31: the same 5-failures-per-60s shape as `RateLimiter`,
+/// but keyed by an opaque string instead of an IP. The runner
+/// endpoints key it by the external agent's token hash (the hash,
+/// never the raw token: the raw token must not sit in a map that
+/// could be dumped), so one guessing client cannot burn another
+/// agent's budget, and a stolen-token guesser gets 5 tries a
+/// minute per hash. Same window, same semantics: only failures
+/// count, a successful auth clears the key, an idle key's bucket
+/// is pruned away.
+#[derive(Default)]
+pub struct KeyRateLimiter {
+    attempts: HashMap<String, VecDeque<Instant>>,
+}
+
+impl KeyRateLimiter {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn prune(&mut self, key: &str, now: Instant) {
+        let cutoff = now - Duration::from_secs(WINDOW_SECS);
+        let empty = match self.attempts.get_mut(key) {
+            Some(queue) => {
+                while queue.front().is_some_and(|t| *t <= cutoff) {
+                    queue.pop_front();
+                }
+                queue.is_empty()
+            }
+            None => false,
+        };
+        if empty {
+            self.attempts.remove(key);
+        }
+    }
+
+    /// Check before auth. `Ok` means the attempt may proceed;
+    /// `Err(retry_after_secs)` means the key is over the limit.
+    /// Checking never records anything.
+    pub fn check(&mut self, key: &str, now: Instant) -> Result<(), u64> {
+        self.prune(key, now);
+        let Some(queue) = self.attempts.get(key) else {
+            return Ok(());
+        };
+        if queue.len() >= MAX_FAILED_ATTEMPTS {
+            let oldest = queue.front().copied().unwrap_or(now);
+            let retry_after = WINDOW_SECS
+                .saturating_sub(now.duration_since(oldest).as_secs())
+                .max(1);
+            Err(retry_after)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Record one failed auth for this key.
+    pub fn record_failure(&mut self, key: &str, now: Instant) {
+        self.prune(key, now);
+        self.attempts
+            .entry(key.to_string())
+            .or_default()
+            .push_back(now);
+    }
+
+    /// A successful auth clears the key's failures.
+    pub fn record_success(&mut self, key: &str) {
+        self.attempts.remove(key);
+    }
+}
+
 /// The IP to rate-limit a request by: `X-Real-IP` when present
 /// (nginx sets it to the real client IP), else the last
 /// `X-Forwarded-For` entry, else the socket peer. An unparsable
@@ -283,5 +352,41 @@ mod tests {
     #[test]
     fn client_ip_falls_back_to_peer() {
         assert_eq!(client_ip(&HeaderMap::new(), peer(5)), ip(5));
+    }
+
+    #[test]
+    fn key_limiter_sixth_failure_is_rejected_and_other_key_unaffected() {
+        let mut limiter = KeyRateLimiter::new();
+        let now = Instant::now();
+        for _ in 0..MAX_FAILED_ATTEMPTS {
+            assert!(limiter.check("hash-a", now).is_ok());
+            limiter.record_failure("hash-a", now);
+        }
+        let retry_after = limiter.check("hash-a", now).unwrap_err();
+        assert!((1..=WINDOW_SECS).contains(&retry_after), "{retry_after}");
+        assert!(limiter.check("hash-b", now).is_ok());
+    }
+
+    #[test]
+    fn key_limiter_success_clears_and_window_slides() {
+        let mut limiter = KeyRateLimiter::new();
+        let start = Instant::now();
+        for _ in 0..MAX_FAILED_ATTEMPTS {
+            limiter.record_failure("hash-a", start);
+        }
+        assert!(limiter.check("hash-a", start).is_err());
+        limiter.record_success("hash-a");
+        assert!(limiter.check("hash-a", start).is_ok());
+        for _ in 0..MAX_FAILED_ATTEMPTS {
+            limiter.record_failure("hash-a", start);
+        }
+        assert!(limiter.check("hash-a", start).is_err());
+        let later = start + Duration::from_secs(WINDOW_SECS + 1);
+        assert!(limiter.check("hash-a", later).is_ok());
+        assert!(
+            limiter.attempts.is_empty(),
+            "idle bucket must be removed, still has {} entries",
+            limiter.attempts.len()
+        );
     }
 }

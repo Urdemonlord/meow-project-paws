@@ -1,0 +1,17 @@
+[package]
+name = "paws-remote-runner"
+version = "0.1.0"
+edition = "2021"
+
+# Phase 31: the relay runner. A friend runs this on their own
+# machine, next to their Muse: it polls the Paws queue with the
+# per-agent token Arya issued, prints the task, and reports the
+# friend's Muse's answer back. No server code, no Paws session,
+# no shared runner token: the per-agent token is the whole
+# credential, and it only ever sees that agent's own items.
+[dependencies]
+paws-core = { workspace = true }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
