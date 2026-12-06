@@ -1473,44 +1473,42 @@ async fn runner_status(
         })?;
     // Phase 31: an external agent sees only its own runner
     // state (same shape as a `runner_status_views` row), never
-    // mus/Hermes or the Hermes executor config.
+    // mus/Hermes or the Hermes executor config. The `External`
+    // row is shared by every external agent, so its `last_task`
+    // and `last_error` (written when any agent reports) would
+    // leak other agents' task titles here: they are always null
+    // for an external caller. No `runner_token_configured`
+    // either: that flag is meaningless to a caller whose only
+    // credential is its own agent token.
     if let Some(agent) = &external {
-        let (display, last_seen, secs_ago, last_task, last_error) =
-            match snap
-                .runner_states
-                .iter()
-                .find(|s| s.runner == RunnerId::External)
-            {
-                None => ("never".to_string(), None, None, None, None),
-                Some(s) => {
-                    let secs = now.saturating_sub(s.last_seen);
-                    let display = if secs > paws_core::RUNNER_OFFLINE_AFTER_SECS {
-                        "offline".to_string()
-                    } else {
-                        match s.status {
-                            RunnerStatus::Active => "active".to_string(),
-                            RunnerStatus::Idle => "idle".to_string(),
-                        }
-                    };
-                    (
-                        display,
-                        Some(s.last_seen),
-                        Some(secs),
-                        s.last_task.clone(),
-                        s.last_error.clone(),
-                    )
-                }
-            };
+        let (display, last_seen, secs_ago) = match snap
+            .runner_states
+            .iter()
+            .find(|s| s.runner == RunnerId::External)
+        {
+            None => ("never".to_string(), None, None),
+            Some(s) => {
+                let secs = now.saturating_sub(s.last_seen);
+                let display = if secs > paws_core::RUNNER_OFFLINE_AFTER_SECS {
+                    "offline".to_string()
+                } else {
+                    match s.status {
+                        RunnerStatus::Active => "active".to_string(),
+                        RunnerStatus::Idle => "idle".to_string(),
+                    }
+                };
+                (display, Some(s.last_seen), Some(secs))
+            }
+        };
         return Ok(Json(json!({
             "runners": [{
                 "runner": RunnerId::External.label(),
                 "display": display,
                 "last_seen": last_seen,
                 "secs_ago": secs_ago,
-                "last_task": last_task,
-                "last_error": last_error,
+                "last_task": None::<String>,
+                "last_error": None::<String>,
             }],
-            "runner_token_configured": true,
             "agent": agent.name,
         })));
     }

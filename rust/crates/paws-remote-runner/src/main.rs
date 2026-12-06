@@ -35,6 +35,10 @@ use serde_json::{json, Value};
 
 const POLL_SECS: u64 = 10;
 const RETRY_AFTER_RATE_LIMIT_SECS: u64 = 60;
+/// One HTTP call never stalls the polling loop forever:
+/// `Client::new()` has no timeout, so a hung connection
+/// would hang `run` without an error.
+const HTTP_TIMEOUT_SECS: u64 = 15;
 
 fn base_url() -> String {
     std::env::var("PAWS_URL")
@@ -360,7 +364,10 @@ async fn main() {
             std::process::exit(1);
         }
     };
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(HTTP_TIMEOUT_SECS))
+        .build()
+        .expect("remote runner HTTP client");
     let cmd = args.first().map(|s| s.as_str()).unwrap_or("");
     let result = match cmd {
         "queue" => cmd_queue(&client, &url, &token).await,
