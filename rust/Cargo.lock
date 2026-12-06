@@ -1812,6 +1812,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "paws-remote-runner"
+version = "0.1.0"
+dependencies = [
+ "paws-core",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "paws-server"
 version = "0.1.0"
 dependencies = [

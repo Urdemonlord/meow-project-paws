@@ -49,6 +49,17 @@ pub fn DelegatePage() -> impl IntoView {
     let a2a_selected = RwSignal::new(None::<(String, String)>);
     let a2a_remotes = RwSignal::new(Vec::<serde_json::Value>::new());
     let a2a_remotes_error = RwSignal::new(None::<String>);
+    // Phase 31: a selected invited external agent (relay) is
+    // (agent id, agent name). Same exclusivity as the A2A pick:
+    // while one is selected the local radio is unchecked and
+    // the Runner picker does not apply. The specialist-agent
+    // radio still matters: it is the tenant the task is
+    // delegated under, and the agent's tenant allowlist must
+    // contain it.
+    let ext_selected = RwSignal::new(None::<(String, String)>);
+    let ext_agents = RwSignal::new(Vec::<serde_json::Value>::new());
+    let ext_agents_error = RwSignal::new(None::<String>);
+    let delegate_error = RwSignal::new(None::<String>);
     let done = RwSignal::new(None::<(String, String, String)>);
 
     // Phase 16: registered remote agents, loaded once when the
@@ -69,6 +80,21 @@ pub fn DelegatePage() -> impl IntoView {
                 Err(e) => a2a_remotes_error.set(Some(e)),
             }
         });
+        // Phase 31: invited external agents, same load-on-open.
+        leptos::task::spawn_local(async move {
+            match sync::fetch_external_agents().await {
+                Ok(value) => {
+                    let agents = value
+                        .get("agents")
+                        .and_then(|v| v.as_array())
+                        .cloned()
+                        .unwrap_or_default();
+                    ext_agents.set(agents);
+                    ext_agents_error.set(None);
+                }
+                Err(e) => ext_agents_error.set(Some(e)),
+            }
+        });
     });
 
     let delegate = move || {
@@ -76,9 +102,51 @@ pub fn DelegatePage() -> impl IntoView {
         if task_title.is_empty() {
             return;
         }
+        delegate_error.set(None);
         let prio = priority.get();
         let mut new_id = String::new();
         let mut project_id = String::new();
+        // Phase 31: an invited external agent (relay) is
+        // delegated by NAME (so the board shows the agent name
+        // as assignee) via delegate_task_external; the agent id
+        // rides in the queue item and the specialist-agent radio
+        // is the tenant. A `None` return means the delegation
+        // was refused (tenant outside the allowlist, task room
+        // outside scope, or agent revoked): the task itself was
+        // already created above, so report it and stop instead
+        // of showing a fake success.
+        if let Some((ea_id, ea_name)) = ext_selected.get() {
+            let tenant = agent_id.get();
+            let mut delegated = false;
+            store.update(|s| {
+                project_id = s
+                    .projects()
+                    .into_iter()
+                    .next()
+                    .map(|p| p.id)
+                    .unwrap_or_else(|| s.add_project("Paws Rewrite"));
+                new_id = s.add_task(&project_id, &task_title);
+                s.update_task(
+                    &new_id,
+                    TaskUpdate {
+                        priority: Some(prio),
+                        ..Default::default()
+                    },
+                );
+                delegated = s
+                    .delegate_task_external(&new_id, &ea_name, &ea_id, &tenant)
+                    .is_some();
+            });
+            if delegated {
+                delegate_error.set(None);
+                done.set(Some((new_id, ea_name, project_id)));
+            } else {
+                delegate_error.set(Some(format!(
+                    "Tugas dibuat, tapi tidak bisa didelegasikan ke {ea_name}: tenant di luar izin, room di luar scope, atau agent dicabut. Periksa undangan agent di Settings."
+                )));
+            }
+            return;
+        }
         // Phase 16: an external A2A remote is delegated by its
         // NAME (so the board shows the remote name as assignee)
         // via delegate_task_a2a; the remote id rides in the
@@ -164,9 +232,10 @@ pub fn DelegatePage() -> impl IntoView {
                                         type="radio"
                                         name="delegate-agent"
                                         value=id.clone()
-                                        checked=move || a2a_selected.get().is_none() && agent_id.get() == id_for_checked
+                                        checked=move || a2a_selected.get().is_none() && ext_selected.get().is_none() && agent_id.get() == id_for_checked
                                         on:change=move |_| {
                                             a2a_selected.set(None);
+                                            ext_selected.set(None);
                                             agent_id.set(id_for_change.clone());
                                         }
                                     />
@@ -226,7 +295,10 @@ pub fn DelegatePage() -> impl IntoView {
                                     <button
                                         class="pill"
                                         class:pill-primary=move || a2a_selected.get().as_ref().map(|(rid, _)| rid == &id_for_class).unwrap_or(false)
-                                        on:click=move |_| a2a_selected.set(Some((id.clone(), name.clone())))
+                                        on:click=move |_| {
+                                            ext_selected.set(None);
+                                            a2a_selected.set(Some((id.clone(), name.clone())));
+                                        }
                                     >{name_for_class}</button>
                                 }
                             }
@@ -251,6 +323,65 @@ pub fn DelegatePage() -> impl IntoView {
                     }}</p>
                 </Show>
 
+                <h2 class="panel-title panel-title-spaced">"Agent luar (relay)"</h2>
+                <Show
+                    when=move || ext_agents_error.get().is_some()
+                    fallback=move || view! { <></> }
+                >
+                    <p class="muted">{move || ext_agents_error.get().unwrap_or_default()}</p>
+                </Show>
+                <Show
+                    when=move || !ext_agents.get().is_empty()
+                    fallback=move || view! {
+                        <p class="muted">"Belum ada agent luar, undang di Settings."</p>
+                    }
+                >
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                        <For
+                            each=move || ext_agents.get()
+                            key=|a| a.get("id").and_then(|v| v.as_str()).unwrap_or_default().to_string()
+                            children=move |agent| {
+                                let id = agent.get("id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+                                let name = agent.get("name").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+                                let status = agent.get("status").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+                                let revoked = status == "Dicabut";
+                                let id_for_class = id.clone();
+                                let name_for_class = name.clone();
+                                view! {
+                                    <button
+                                        class="pill"
+                                        disabled=revoked
+                                        class:pill-primary=move || ext_selected.get().as_ref().map(|(aid, _)| aid == &id_for_class).unwrap_or(false)
+                                        on:click=move |_| {
+                                            a2a_selected.set(None);
+                                            ext_selected.set(Some((id.clone(), name.clone())));
+                                        }
+                                    >{format!("{name_for_class}{}", if revoked { " (dicabut)" } else { "" })}</button>
+                                }
+                            }
+                        />
+                    </div>
+                </Show>
+                <Show
+                    when=move || ext_selected.get().is_some()
+                    fallback=move || view! { <></> }
+                >
+                    <p class="muted">{move || {
+                        let (id, name) = ext_selected.get().unwrap_or_default();
+                        let agent = ext_agents.get().into_iter()
+                            .find(|a| a.get("id").and_then(|v| v.as_str()) == Some(id.as_str()));
+                        let require_approval = agent
+                            .as_ref()
+                            .and_then(|a| a.get("require_approval"))
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(true);
+                        format!(
+                            "Mengirim ke {name} lewat relay (runner external). Agent mengambil tugas dari antrean dengan tokennya. {}. Pilihan Runner di atas tidak berlaku; agent spesialis di atas adalah tenant tugas ini.",
+                            if require_approval { "Hasilnya masuk Persetujuan dulu." } else { "Hasilnya langsung Done." }
+                        )
+                    }}</p>
+                </Show>
+
                 <h2 class="panel-title panel-title-spaced">"Prioritas"</h2>
                 <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                     <For
@@ -272,6 +403,12 @@ pub fn DelegatePage() -> impl IntoView {
                     <button class="btn btn-primary" on:click=move |_| delegate()>"Delegasikan"</button>
                     <A href="/agents" attr:class="btn">"Batal"</A>
                 </div>
+                <Show
+                    when=move || delegate_error.get().is_some()
+                    fallback=move || view! { <></> }
+                >
+                    <p class="muted">{move || delegate_error.get().unwrap_or_default()}</p>
+                </Show>
             </section>
 
             <Show when=move || done.get().is_some() fallback=|| ()>

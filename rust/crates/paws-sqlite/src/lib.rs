@@ -39,7 +39,8 @@ use paws_core::{
     AgentSkill, AgentStatus, AgentThread, AgentThreadStatus, Approval, ApprovalMode,
     ChatIntentKind, ChatIntentRecord, ChatIntentStatus, ChatProcessOutcome, ClaimError,
     ClaimReceipt, CommandDef, CommandLayer, CommandResult, Delegation, Document, EmailMessage,
-    ExternalAgentId, HandoffOutcome, InboxItem, InitiatorKind, McpLoad, McpTool, Member, MemberDto,
+    ExternalAgent, ExternalAgentId, ExternalAgentStatus, HandoffOutcome, InboxItem,
+    InitiatorKind, McpLoad, McpTool, Member, MemberDto,
     MemoryEntry, MemoryStore, Message, Notification, NotificationDto, NotificationKind,
     NotificationTarget, OwnerState, PolicyAudit, PolicyDecision, PolicyEffect, PolicyRule,
     Presence, Priority, ProgressCard, ProgressState, ProgressStep, ProgressStepState, Project,
@@ -520,7 +521,7 @@ fn actor_kind_str(k: ActorKind) -> &'static str {
 
 /// The id counters, stored in `meta` so a reopened store hands out
 /// the same next ids as before the restart.
-const COUNTER_KEYS: [&str; 26] = [
+const COUNTER_KEYS: [&str; 27] = [
     "next_task_num",
     "next_message_num",
     "next_comment_num",
@@ -547,6 +548,7 @@ const COUNTER_KEYS: [&str; 26] = [
     "next_a2a_num",
     "next_remote_agent_num",
     "next_thread_num",
+    "next_external_agent_num",
 ];
 
 impl SqliteStore {
@@ -666,7 +668,7 @@ async fn load_snapshot(pool: &SqlitePool) -> Result<Option<Snapshot>, sqlx::Erro
     if member_count == 0 {
         return Ok(None);
     }
-    let mut counters = [0u32; 26];
+    let mut counters = [0u32; COUNTER_KEYS.len()];
     for (i, key) in COUNTER_KEYS.iter().enumerate() {
         let value: Option<String> = sqlx::query_scalar("SELECT value FROM meta WHERE key = ?")
             .bind(key)
@@ -1470,6 +1472,50 @@ async fn load_snapshot(pool: &SqlitePool) -> Result<Option<Snapshot>, sqlx::Erro
     })
     .collect();
 
+    // Phase 31: invited external agents. The token hash rides
+    // along in memory (auth needs it) but never serializes into
+    // a snapshot (`#[serde(skip)]` on the field). A row whose
+    // status does not parse is treated as Revoked (fail-closed:
+    // the column is server-written, so an unknown value can only
+    // come from a hand edit, and a mistyped status must lock the
+    // agent out, never silently keep it working).
+    let external_agents: Vec<ExternalAgent> = sqlx::query(
+        "SELECT id, name, token_hash, rooms_json, tenants_json, status, require_approval, created_at FROM external_agents ORDER BY rowid",
+    )
+    .fetch_all(pool)
+    .await?
+    .iter()
+    .map(|r| {
+        let rooms: Vec<String> = r
+            .try_get::<Option<String>, _>("rooms_json")
+            .ok()
+            .flatten()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        let tenants: Vec<String> = r
+            .try_get::<Option<String>, _>("tenants_json")
+            .ok()
+            .flatten()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        ExternalAgent {
+            id: r.get("id"),
+            name: r.get("name"),
+            token_hash: r.get("token_hash"),
+            rooms,
+            tenants,
+            status: match r.get::<String, _>("status").as_str() {
+                "pending" => ExternalAgentStatus::Pending,
+                "active" => ExternalAgentStatus::Active,
+                "revoked" => ExternalAgentStatus::Revoked,
+                _ => ExternalAgentStatus::Revoked,
+            },
+            require_approval: r.get::<i64, _>("require_approval") != 0,
+            created_at: r.get::<i64, _>("created_at").max(0) as u64,
+        }
+    })
+    .collect();
+
     // Phase 21: agent connections, threads, and turns. A
     // database written before Phase 21 has no rows here, and
     // `from_snapshot` seeds the 11 builtin connections. A row
@@ -1635,6 +1681,7 @@ async fn load_snapshot(pool: &SqlitePool) -> Result<Option<Snapshot>, sqlx::Erro
         chat_intents,
         a2a_tasks,
         remote_agents,
+        external_agents,
         agent_connections,
         agent_threads,
         thread_turns,
@@ -1665,6 +1712,7 @@ async fn load_snapshot(pool: &SqlitePool) -> Result<Option<Snapshot>, sqlx::Erro
         next_a2a_num: counters[23],
         next_remote_agent_num: counters[24],
         next_thread_num: counters[25],
+        next_external_agent_num: counters[26],
     }))
 }
 
@@ -1711,6 +1759,7 @@ async fn persist_snapshot(pool: &SqlitePool, snap: &Snapshot) -> Result<(), sqlx
         "chat_intents",
         "a2a_tasks",
         "a2a_remote_agents",
+        "external_agents",
         "thread_turns",
         "agent_threads",
         "agent_connections",
@@ -2322,6 +2371,33 @@ async fn persist_snapshot(pool: &SqlitePool, snap: &Snapshot) -> Result<(), sqlx
         .execute(&mut *tx)
         .await?;
     }
+    // Phase 31: invited external agents. The token hash is
+    // persisted (auth needs it across restarts); the raw token
+    // is never in this table. Status is written lowercase to
+    // match the migration default ('pending').
+    for a in &snap.external_agents {
+        let rooms_json = serde_json::to_string(&a.rooms).unwrap_or_else(|_| "[]".to_string());
+        let tenants_json =
+            serde_json::to_string(&a.tenants).unwrap_or_else(|_| "[]".to_string());
+        let status = match a.status {
+            ExternalAgentStatus::Pending => "pending",
+            ExternalAgentStatus::Active => "active",
+            ExternalAgentStatus::Revoked => "revoked",
+        };
+        sqlx::query(
+            "INSERT INTO external_agents (id, name, token_hash, rooms_json, tenants_json, status, require_approval, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&a.id)
+        .bind(&a.name)
+        .bind(&a.token_hash)
+        .bind(rooms_json)
+        .bind(tenants_json)
+        .bind(status)
+        .bind(a.require_approval as i64)
+        .bind(a.created_at as i64)
+        .execute(&mut *tx)
+        .await?;
+    }
     // Phase 21: agent connections, threads, and turns. The
     // handoff history travels as JSON on the thread row.
     for c in &snap.agent_connections {
@@ -2440,6 +2516,7 @@ async fn persist_snapshot(pool: &SqlitePool, snap: &Snapshot) -> Result<(), sqlx
         ("next_a2a_num", snap.next_a2a_num),
         ("next_remote_agent_num", snap.next_remote_agent_num),
         ("next_thread_num", snap.next_thread_num),
+        ("next_external_agent_num", snap.next_external_agent_num),
     ];
     for (key, value) in counters {
         sqlx::query("INSERT INTO meta (key, value) VALUES (?, ?)")
@@ -3028,6 +3105,31 @@ impl WorkspaceStore for SqliteStore {
             )
         )
     }
+    fn report_runner_result_named(
+        &mut self,
+        queue_id: &str,
+        runner: RunnerId,
+        sender: &str,
+        outcome: ReportOutcome,
+        summary: &str,
+        detail: &str,
+        needs_approval: Option<RunnerApprovalRequest>,
+        now: u64,
+    ) -> Result<(), ReportError> {
+        mutate!(
+            self,
+            self.inner.report_runner_result_named(
+                queue_id,
+                runner,
+                sender,
+                outcome,
+                summary,
+                detail,
+                needs_approval,
+                now
+            )
+        )
+    }
     fn runner_progress(
         &mut self,
         queue_id: &str,
@@ -3140,6 +3242,55 @@ impl WorkspaceStore for SqliteStore {
             self,
             self.inner
                 .delegate_task_a2a(task_id, agent_name, remote_agent_id)
+        )
+    }
+    fn take_next_external_agent_num(&mut self) -> u32 {
+        mutate!(self, self.inner.take_next_external_agent_num())
+    }
+    fn external_agents(&self) -> Vec<ExternalAgent> {
+        self.inner.external_agents()
+    }
+    fn external_agent(&self, id: &str) -> Option<ExternalAgent> {
+        self.inner.external_agent(id)
+    }
+    fn add_external_agent(
+        &mut self,
+        name: &str,
+        token_hash: &str,
+        rooms: Vec<String>,
+        tenants: Vec<String>,
+        require_approval: bool,
+        created_at: u64,
+    ) -> String {
+        mutate!(
+            self,
+            self.inner.add_external_agent(
+                name,
+                token_hash,
+                rooms,
+                tenants,
+                require_approval,
+                created_at
+            )
+        )
+    }
+    fn revoke_external_agent(&mut self, id: &str) -> bool {
+        mutate!(self, self.inner.revoke_external_agent(id))
+    }
+    fn activate_external_agent(&mut self, id: &str) -> bool {
+        mutate!(self, self.inner.activate_external_agent(id))
+    }
+    fn delegate_task_external(
+        &mut self,
+        task_id: &str,
+        agent_name: &str,
+        external_agent_id: &str,
+        tenant: &str,
+    ) -> Option<String> {
+        mutate!(
+            self,
+            self.inner
+                .delegate_task_external(task_id, agent_name, external_agent_id, tenant)
         )
     }
     fn requeue_queue_item(&mut self, id: &str) -> bool {
@@ -3632,6 +3783,8 @@ mod tests {
             "chat_intents",
             "a2a_tasks",
             "a2a_remote_agents",
+            // Migration 027 (Phase 31): invited external agents.
+            "external_agents",
             "user_ai_accounts",
         ] {
             let n: i64 = store
@@ -3975,6 +4128,65 @@ mod tests {
             "ra2"
         );
         assert_eq!(store.take_next_a2a_num(), 2);
+    }
+
+    #[test]
+    fn phase31_external_agents_survive_restart() {
+        let path = temp_path("phase31.db");
+        let ea_id;
+        {
+            let mut store = SqliteStore::open(&path).unwrap();
+            assert_eq!(store.external_agents().len(), 0);
+            ea_id = store.add_external_agent(
+                "Muse Budi",
+                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                vec!["rm1".to_string()],
+                vec!["task-agent".to_string()],
+                true,
+                1_700_000_000,
+            );
+            assert_eq!(ea_id, "ea1");
+            let ea = store.external_agent(&ea_id).unwrap();
+            assert_eq!(ea.status, ExternalAgentStatus::Pending);
+            assert!(ea.require_approval);
+            // Revoke, then reopen: the revocation must survive
+            // (a restart must never resurrect a revoked agent).
+            assert!(store.revoke_external_agent(&ea_id));
+        }
+        let mut store = SqliteStore::open(&path).unwrap();
+        assert_eq!(store.external_agents().len(), 1);
+        let ea = store.external_agent(&ea_id).unwrap();
+        assert_eq!(ea.name, "Muse Budi");
+        assert_eq!(ea.status, ExternalAgentStatus::Revoked);
+        assert_eq!(ea.rooms, vec!["rm1".to_string()]);
+        assert_eq!(ea.tenants, vec!["task-agent".to_string()]);
+        assert!(ea.require_approval);
+        assert_eq!(ea.created_at, 1_700_000_000);
+        // The hash round-trips; the raw token was never stored
+        // anywhere, so there is nothing else to check for.
+        assert_eq!(
+            ea.token_hash,
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        );
+        // Counters never re-issue ids after a restart.
+        let ea2 = store.add_external_agent(
+            "Muse Ani",
+            "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+            vec![],
+            vec!["task-agent".to_string()],
+            false,
+            1_700_000_001,
+        );
+        assert_eq!(ea2, "ea2");
+        // Taking the next number consumes it (the counter moves
+        // to 4), so the snapshot after the take shows 4.
+        assert_eq!(store.take_next_external_agent_num(), 3);
+        // A snapshot written by this store keeps the rows (the
+        // hash is `#[serde(skip)]`, so it is absent from the
+        // JSON, but the in-memory snapshot still carries it).
+        let snap = store.snapshot();
+        assert_eq!(snap.external_agents.len(), 2);
+        assert_eq!(snap.next_external_agent_num, 4);
     }
 
     #[test]

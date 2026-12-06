@@ -4,7 +4,7 @@ use paws_core::{MemoryStore, PermissionKey, SeedCleanup, WorkspaceStore};
 use crate::app::{apply_theme, saved_theme};
 use crate::components::{
     Avatar, ConfirmModal, PageHeader, PawsBadge, PawsButton, PawsCard, PawsCardContent,
-    PawsCardHeader, PawsCardTitle, PawsInput, PawsSwitch,
+    PawsCardHeader, PawsCardTitle, PawsInput, PawsSelect, PawsSwitch,
 };
 use crate::data::*;
 use crate::sync;
@@ -44,6 +44,20 @@ pub fn SettingsPage() -> impl IntoView {
     let a2a_token = RwSignal::new(String::new());
     let a2a_delete_show = RwSignal::new(false);
     let a2a_delete_target = RwSignal::new(None::<(String, String)>);
+    // Phase 31: invited external agents (runner-relay). The
+    // token is shown once, at creation, and never stored in the
+    // app: `ext_token` holds it only while this page is open (a
+    // fresh mount starts empty).
+    let ext_agents = RwSignal::new(Vec::<serde_json::Value>::new());
+    let ext_agents_error = RwSignal::new(None::<String>);
+    let ext_form_error = RwSignal::new(None::<String>);
+    let ext_name = RwSignal::new(String::new());
+    let ext_room = RwSignal::new(String::new());
+    let ext_tenants = RwSignal::new("task-agent".to_string());
+    let ext_require_approval = RwSignal::new(true);
+    let ext_token = RwSignal::new(String::new());
+    let ext_revoke_show = RwSignal::new(false);
+    let ext_revoke_target = RwSignal::new(None::<(String, String)>);
     let theme = RwSignal::new(saved_theme());
     let cleanup_show = RwSignal::new(false);
     let cleanup_result: RwSignal<Option<SeedCleanup>> = RwSignal::new(None);
@@ -122,6 +136,21 @@ pub fn SettingsPage() -> impl IntoView {
                 Err(e) => a2a_remotes_error.set(Some(e)),
             }
         });
+        // Phase 31: invited external agents on mount.
+        leptos::task::spawn_local(async move {
+            match sync::fetch_external_agents().await {
+                Ok(value) => {
+                    let agents = value
+                        .get("agents")
+                        .and_then(|v| v.as_array())
+                        .cloned()
+                        .unwrap_or_default();
+                    ext_agents.set(agents);
+                    ext_agents_error.set(None);
+                }
+                Err(e) => ext_agents_error.set(Some(e)),
+            }
+        });
     });
 
     // Phase 13: refetch the runner status (the "Perbarui" button
@@ -162,6 +191,25 @@ pub fn SettingsPage() -> impl IntoView {
                     a2a_remotes_error.set(None);
                 }
                 Err(e) => a2a_remotes_error.set(Some(e)),
+            }
+        });
+    };
+
+    // Phase 31: refetch the invited external agents (the
+    // "Perbarui" button and after an invite / revoke).
+    let refresh_ext = move || {
+        leptos::task::spawn_local(async move {
+            match sync::fetch_external_agents().await {
+                Ok(value) => {
+                    let agents = value
+                        .get("agents")
+                        .and_then(|v| v.as_array())
+                        .cloned()
+                        .unwrap_or_default();
+                    ext_agents.set(agents);
+                    ext_agents_error.set(None);
+                }
+                Err(e) => ext_agents_error.set(Some(e)),
             }
         });
     };
@@ -826,6 +874,172 @@ pub fn SettingsPage() -> impl IntoView {
 
                 <PawsCard>
                     <PawsCardHeader>
+                        <PawsCardTitle>"Agent luar (join)"</PawsCardTitle>
+                    </PawsCardHeader>
+                    <PawsCardContent>
+                    <div class="list-row">
+                        <span class="list-row-title">"Agent luar diundang"</span>
+                        <button class="pill" on:click=move |_| refresh_ext()>"Perbarui"</button>
+                    </div>
+                    <Show
+                        when=move || ext_agents_error.get().is_some()
+                        fallback=move || view! { <></> }
+                    >
+                        <p class="muted">{move || ext_agents_error.get().unwrap_or_default()}</p>
+                    </Show>
+                    <Show
+                        when=move || !ext_agents.get().is_empty()
+                        fallback=move || view! {
+                            <p class="muted">"Belum ada agent luar, undang di bawah."</p>
+                        }
+                    >
+                        <For
+                            each=move || ext_agents.get()
+                            key=|a| a.get("id").and_then(|v| v.as_str()).unwrap_or_default().to_string()
+                            children=move |agent| {
+                                let id = agent.get("id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+                                let name = agent.get("name").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+                                let status = agent.get("status").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+                                let tone = match status.as_str() {
+                                    "Aktif" => "success",
+                                    "Dicabut" => "danger",
+                                    _ => "warning",
+                                };
+                                let rooms = agent
+                                    .get("rooms")
+                                    .and_then(|v| v.as_array())
+                                    .map(|arr| {
+                                        arr.iter()
+                                            .filter_map(|r| r.as_str().map(str::to_string))
+                                            .map(|rid| {
+                                                store
+                                                    .with(|s| {
+                                                        s.rooms()
+                                                            .into_iter()
+                                                            .find(|r| r.id == rid)
+                                                            .map(|r| r.name)
+                                                    })
+                                                    .unwrap_or(rid)
+                                            })
+                                            .collect::<Vec<_>>()
+                                            .join(", ")
+                                    })
+                                    .unwrap_or_default();
+                                let tenants = agent
+                                    .get("tenants")
+                                    .and_then(|v| v.as_array())
+                                    .map(|arr| {
+                                        arr.iter()
+                                            .filter_map(|t| t.as_str().map(str::to_string))
+                                            .collect::<Vec<_>>()
+                                            .join(", ")
+                                    })
+                                    .unwrap_or_default();
+                                let require_approval = agent.get("require_approval").and_then(|v| v.as_bool()).unwrap_or(true);
+                                let id_for_revoke = id.clone();
+                                let name_for_revoke = name.clone();
+                                view! {
+                                    <div class="list-row" style="align-items: flex-start;">
+                                        <div style="flex: 1; min-width: 0;">
+                                            <span class="list-row-title">{name.clone()}</span>
+                                            <PawsBadge text=status.clone() tone=tone/>
+                                            <br/>
+                                            <span class="muted">{format!("Room: {}", if rooms.is_empty() { "-".to_string() } else { rooms })}</span>
+                                            <br/>
+                                            <span class="muted">{format!("Tenant: {tenants}")}</span>
+                                            <br/>
+                                            <span class="muted">{if require_approval { "Hasil lewat Persetujuan dulu".to_string() } else { "Hasil langsung Done".to_string() }}</span>
+                                        </div>
+                                        <PawsButton variant="secondary" on_click=Callback::new(move |_| {
+                                            ext_revoke_target.set(Some((id_for_revoke.clone(), name_for_revoke.clone())));
+                                            ext_revoke_show.set(true);
+                                        })>"Cabut"</PawsButton>
+                                    </div>
+                                }
+                            }
+                        />
+                    </Show>
+                    <Show
+                        when=move || !ext_token.get().is_empty()
+                        fallback=move || view! { <></> }
+                    >
+                        <p class="muted">"Token agent baru, salin sekarang, tidak akan ditampilkan lagi:"</p>
+                        <input
+                            type="text"
+                            readonly
+                            prop:value=move || ext_token.get()
+                            style="width: 100%; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); font-size: 13px; font-family: monospace;"
+                        />
+                    </Show>
+                    <h2 class="panel-title panel-title-spaced">"Undang agent luar"</h2>
+                    <div style="display: flex; flex-direction: column; gap: 8px;">
+                        <PawsInput value=ext_name placeholder="Nama agent (mis. Muse Budi)"/>
+                        <PawsSelect
+                            value=ext_room
+                            options=Signal::derive(move || {
+                                let mut opts = vec![(String::new(), "Room pertama (default)".to_string())];
+                                opts.extend(
+                                    store
+                                        .with(|s| s.rooms())
+                                        .into_iter()
+                                        .map(|r| (r.id, r.name)),
+                                );
+                                opts
+                            })
+                        />
+                        <PawsInput value=ext_tenants placeholder="Tenant, pisah koma (default: task-agent)"/>
+                        <div class="list-row">
+                            <span class="list-row-title">"Hasil lewat Persetujuan dulu"</span>
+                            <PawsSwitch checked=ext_require_approval/>
+                        </div>
+                        <div>
+                            <PawsButton on_click=Callback::new(move |_| {
+                                let name = ext_name.get().trim().to_string();
+                                if name.is_empty() {
+                                    ext_form_error.set(Some("Nama agent wajib diisi.".to_string()));
+                                    return;
+                                }
+                                let room = ext_room.get();
+                                let rooms = if room.is_empty() { None } else { Some(vec![room]) };
+                                let tenants: Vec<String> = ext_tenants
+                                    .get()
+                                    .split(',')
+                                    .map(|t| t.trim().to_string())
+                                    .filter(|t| !t.is_empty())
+                                    .collect();
+                                let tenants = if tenants.is_empty() { None } else { Some(tenants) };
+                                let require_approval = ext_require_approval.get();
+                                leptos::task::spawn_local(async move {
+                                    match sync::create_external_agent(&name, rooms, tenants, require_approval).await {
+                                        Ok(value) => {
+                                            ext_form_error.set(None);
+                                            ext_name.set(String::new());
+                                            ext_room.set(String::new());
+                                            ext_tenants.set("task-agent".to_string());
+                                            ext_require_approval.set(true);
+                                            if let Some(token) = value.get("token").and_then(|v| v.as_str()) {
+                                                ext_token.set(token.to_string());
+                                            }
+                                            refresh_ext();
+                                        }
+                                        Err(e) => ext_form_error.set(Some(e)),
+                                    }
+                                });
+                            })>"Undang agent"</PawsButton>
+                        </div>
+                    </div>
+                    <Show
+                        when=move || ext_form_error.get().is_some()
+                        fallback=move || view! { <></> }
+                    >
+                        <p class="muted">{move || ext_form_error.get().unwrap_or_default()}</p>
+                    </Show>
+                    <p class="muted">"Token dibuat acak per agent dan hanya ditampilkan sekali di atas; server hanya menyimpan hash-nya. Cabut mematikan token seketika. Agent hanya melihat tugas yang didelegasikan ke dirinya di room scope-nya, dan hasilnya masuk Persetujuan dulu selama switch di atas menyala."</p>
+                    </PawsCardContent>
+                </PawsCard>
+
+                <PawsCard>
+                    <PawsCardHeader>
                         <PawsCardTitle>"Bersihkan data contoh"</PawsCardTitle>
                     </PawsCardHeader>
                     <PawsCardContent>
@@ -871,6 +1085,29 @@ pub fn SettingsPage() -> impl IntoView {
                             leptos::task::spawn_local(async move {
                                 if sync::delete_a2a_remote(&id).await.is_ok() {
                                     refresh_a2a();
+                                }
+                            });
+                        })
+                    />
+                }
+            }}
+            {move || {
+                // Phase 31: revoke an invited external agent.
+                // The token stops working at once; tasks already
+                // delegated to it are not deleted.
+                let (id, name) = ext_revoke_target.get().unwrap_or_default();
+                let id_for_confirm = id.clone();
+                view! {
+                    <ConfirmModal
+                        show=ext_revoke_show
+                        title=format!("Cabut agent luar {name}?")
+                        body=format!("Token {name} langsung tidak berlaku: agent tidak bisa lagi membaca antrean, claim, atau melapor. Tugas yang sudah didelegasikan ke agent ini tidak dihapus. Tindakan ini tidak bisa dibatalkan.")
+                        confirm_label="Cabut"
+                        on_confirm=Callback::new(move |_| {
+                            let id = id_for_confirm.clone();
+                            leptos::task::spawn_local(async move {
+                                if sync::revoke_external_agent(&id).await.is_ok() {
+                                    refresh_ext();
                                 }
                             });
                         })

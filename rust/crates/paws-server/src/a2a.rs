@@ -1821,6 +1821,9 @@ mod tests {
             secret: Arc::new(vec![1u8; 32]),
             login_limiter: Arc::new(Mutex::new(crate::rate_limit::RateLimiter::new())),
             setup_limiter: Arc::new(Mutex::new(crate::rate_limit::RateLimiter::new())),
+            agent_token_limiter: Arc::new(Mutex::new(
+                crate::rate_limit::KeyRateLimiter::new(),
+            )),
             credentials_key: None,
             oauth_refresh_locks: crate::oauth::new_refresh_locks(),
             oauth_mock_base: None,

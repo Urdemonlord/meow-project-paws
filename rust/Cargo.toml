@@ -4,6 +4,7 @@ members = [
     "crates/paws-app",
     "crates/paws-server",
     "crates/paws-sqlite",
+    "crates/paws-remote-runner",
 ]
 resolver = "2"
 

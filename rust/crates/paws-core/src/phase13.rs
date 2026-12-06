@@ -26,8 +26,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    ActivityKind, MemoryStore, ProgressCard, ProgressState, ProgressStep, ProgressStepState,
-    QueueStatus, TaskStatus, WorkspaceStore,
+    ActivityKind, MemoryStore, PolicyDecision, ProgressCard, ProgressState, ProgressStep,
+    ProgressStepState, QueueStatus, TaskStatus, WorkspaceStore,
 };
 
 /// Default claim lease in seconds: 15 minutes. The server reads
@@ -60,6 +60,17 @@ pub enum RunnerId {
     /// value the HTTP Runner API accepts (see `parse_runner_api`),
     /// and never listed by `runner_status_views` (mus/hermes only).
     A2a,
+    /// Phase 31: an invited external agent (a friend's Muse) via
+    /// the relay runner. Several external agents share this one
+    /// value; the per-agent separation is the queue item's
+    /// `remote_agent` (`ea<N>`), checked by the server before
+    /// claim/report/progress, and the item's `runner` target here
+    /// in core (mus/Hermes claims are refused `WrongRunner`).
+    /// Never a value the HTTP Runner API accepts from a body
+    /// (see `parse_runner_api`): the server derives it from the
+    /// agent token instead. Parseable from the stored label so a
+    /// reload round-trips it (see `RunnerId::parse`).
+    External,
 }
 
 impl RunnerId {
@@ -68,18 +79,23 @@ impl RunnerId {
             RunnerId::Mus => "mus",
             RunnerId::Hermes => "Hermes",
             RunnerId::A2a => "a2a",
+            RunnerId::External => "external",
         }
     }
 
     /// The Room sender name for this runner's result messages.
     /// mus is the member "mus"; Hermes is the member "Meow" in
     /// Paws (the Hermes agent's display name since Phase 01).
-    /// The A2A runner reports as "a2a".
+    /// The A2A runner reports as "a2a". An external agent has no
+    /// fixed sender: reports go through
+    /// `report_runner_result_named` with the agent's display name
+    /// instead, and this fallback is never shown for one.
     pub fn sender(&self) -> &'static str {
         match self {
             RunnerId::Mus => "mus",
             RunnerId::Hermes => "Meow",
             RunnerId::A2a => "a2a",
+            RunnerId::External => "external",
         }
     }
 
@@ -88,15 +104,20 @@ impl RunnerId {
             "mus" => Some(RunnerId::Mus),
             "hermes" | "meow" => Some(RunnerId::Hermes),
             "a2a" => Some(RunnerId::A2a),
+            "external" => Some(RunnerId::External),
             _ => None,
         }
     }
 
     /// The HTTP Runner API (`/api/runner/*`) only ever accepts
-    /// mus / hermes: `RunnerId::parse` also accepts "a2a", but an
-    /// A2A queue item is claimed by the server-side A2A client
-    /// watcher, never by an HTTP caller, so the runner endpoints
-    /// keep answering 400 `bad_runner` for it (Phase 16).
+    /// mus / hermes: `RunnerId::parse` also accepts "a2a" and
+    /// "external", but an A2A queue item is claimed by the
+    /// server-side A2A client watcher, never by an HTTP caller,
+    /// so the runner endpoints keep answering 400 `bad_runner`
+    /// for it (Phase 16); and an external queue item is claimed
+    /// by its agent token, with the server deriving
+    /// `RunnerId::External` from the token instead of trusting
+    /// the body's `runner` field (Phase 31).
     pub fn parse_runner_api(s: &str) -> Option<Self> {
         match s.trim().to_lowercase().as_str() {
             "mus" => Some(RunnerId::Mus),
@@ -294,6 +315,11 @@ pub enum ReportError {
     NotFound,
     NotClaimed,
     WrongRunner { by: RunnerId },
+    /// Phase 31: an external agent's submission was refused by
+    /// Policy (a matching Deny rule for
+    /// `external_agent_submit`, or the per-tool approval flag).
+    /// The matching rule id, if a rule matched.
+    PolicyRefused { rule_id: Option<String> },
 }
 
 impl ReportError {
@@ -302,6 +328,7 @@ impl ReportError {
             ReportError::NotFound => "queue_not_found",
             ReportError::NotClaimed => "not_claimed",
             ReportError::WrongRunner { .. } => "wrong_runner",
+            ReportError::PolicyRefused { .. } => "policy_refused",
         }
     }
 
@@ -312,6 +339,10 @@ impl ReportError {
             ReportError::WrongRunner { by } => {
                 format!("queue item ini di-claim oleh {}, bukan kamu", by.label())
             }
+            ReportError::PolicyRefused { rule_id } => match rule_id {
+                Some(id) => format!("Ditolak oleh Policy (aturan {id}): kiriman agent luar ditutup"),
+                None => "Ditolak oleh Policy: kiriman agent luar ditutup".to_string(),
+            },
         }
     }
 }
@@ -419,7 +450,7 @@ impl MemoryStore {
     /// `related_room`, else the first room of the task's project,
     /// else `None` (the run still works, it just has no room
     /// message and no progress card).
-    fn run_room_for_task(&self, task_id: Option<&str>) -> Option<String> {
+    pub(crate) fn run_room_for_task(&self, task_id: Option<&str>) -> Option<String> {
         let task_id = task_id?;
         let task = self.tasks.iter().find(|t| t.id == task_id)?;
         if let Some(room) = &task.related_room {
@@ -793,6 +824,7 @@ impl MemoryStore {
     /// action creates a Pending Persetujuan item instead of
     /// finishing the task: the task goes to Review and the queue
     /// item to Done (the work is done, the action waits).
+    /// The room message is sent from the runner's member name.
     pub fn report_runner_result(
         &mut self,
         queue_id: &str,
@@ -801,6 +833,37 @@ impl MemoryStore {
         summary: &str,
         detail: &str,
         needs_approval: Option<RunnerApprovalRequest>,
+        now: u64,
+    ) -> Result<(), ReportError> {
+        self.report_runner_result_named(
+            queue_id,
+            runner,
+            runner.sender(),
+            outcome,
+            summary,
+            detail,
+            needs_approval,
+            now,
+        )
+    }
+
+    /// Same as `report_runner_result`, but the room message (and
+    /// the approval's agent field, and the activity actor) use
+    /// the given display name instead of the runner's member
+    /// name. Phase 31: an external agent reports as its own
+    /// name ("Muse Budi"), never as the shared "external"
+    /// fallback. For mus / Hermes / a2a the caller passes
+    /// `runner.sender()`, so behaviour there is unchanged.
+    #[allow(clippy::too_many_arguments)]
+    pub fn report_runner_result_named(
+        &mut self,
+        queue_id: &str,
+        runner: RunnerId,
+        sender: &str,
+        outcome: ReportOutcome,
+        summary: &str,
+        detail: &str,
+        mut needs_approval: Option<RunnerApprovalRequest>,
         now: u64,
     ) -> Result<(), ReportError> {
         let Some(item) = self.queue_items.iter().find(|q| q.id == queue_id).cloned() else {
@@ -817,10 +880,64 @@ impl MemoryStore {
         if claim.runner != runner {
             return Err(ReportError::WrongRunner { by: claim.runner });
         }
+        // Phase 31: this item belongs to an external agent when
+        // its `remote_agent` names one. Only then do the
+        // external-agent gates run: the Policy check for the
+        // submission, and the holding gate that turns a plain
+        // Result into a Persetujuan item instead of Done.
+        // mus/Hermes/a2a items never have an `ea<N>` remote
+        // agent, so their reports are untouched by this block.
+        let mut synthesized_approval = false;
+        if let Some(agent) = self
+            .external_agents
+            .iter()
+            .find(|a| Some(&a.id) == item.remote_agent.as_ref())
+            .cloned()
+        {
+            let task_project = item
+                .task_id
+                .as_deref()
+                .and_then(|t| self.tasks.iter().find(|task| task.id == t))
+                .map(|t| t.project_id.clone());
+            let (decision, rule_id) = self.audit_external_agent_submit(
+                &agent.name,
+                queue_id,
+                task_project.as_deref(),
+            );
+            if decision != PolicyDecision::Permitted {
+                return Err(ReportError::PolicyRefused { rule_id });
+            }
+            if agent.require_approval
+                && matches!(outcome, ReportOutcome::Result)
+                && needs_approval.is_none()
+            {
+                needs_approval = Some(RunnerApprovalRequest {
+                    title: format!("Terima hasil {}", agent.name),
+                    command: format!(
+                        "Tandai task {} selesai di Board",
+                        item.task_id.as_deref().unwrap_or(queue_id)
+                    ),
+                    reason: format!(
+                        "Hasil {} untuk \"{}\": {summary}",
+                        agent.name, item.title
+                    ),
+                });
+                synthesized_approval = true;
+            }
+        }
         let task_id = item.task_id.clone();
         let room_id = self.run_room_for_task(task_id.as_deref());
         let title = item.title.clone();
-        let sender = runner.sender().to_string();
+        let sender = sender.to_string();
+        // The display name in the activity log and on the
+        // approval card: the runner label for mus/Hermes/a2a
+        // (unchanged), the agent's own name for an external
+        // agent (never the shared "external" fallback).
+        let display = if runner == RunnerId::External {
+            sender.clone()
+        } else {
+            runner.label().to_string()
+        };
         self.runner_claims.retain(|c| c.queue_id != queue_id);
         match outcome {
             ReportOutcome::Result => {
@@ -835,7 +952,7 @@ impl MemoryStore {
                     let ap_id = format!("ap-{run_id}");
                     self.approvals.push(crate::Approval {
                         id: ap_id.clone(),
-                        agent: runner.label().to_string(),
+                        agent: display.clone(),
                         time: "baru saja".to_string(),
                         title: req.title.clone(),
                         reason: format!(
@@ -872,9 +989,15 @@ impl MemoryStore {
                 );
                 if let Some(room_id) = room_id.clone() {
                     let text = if let Some(ap_id) = &approval_id {
-                        format!(
-                            "{summary}\n\nButuh persetujuan sebelum aksi sensitif dijalankan (lihat Persetujuan {ap_id}). Detail:\n{detail}"
-                        )
+                        if synthesized_approval {
+                            format!(
+                                "{summary}\n\nHasil dari {sender} menunggu persetujuan Arya (lihat Persetujuan {ap_id}). Detail:\n{detail}"
+                            )
+                        } else {
+                            format!(
+                                "{summary}\n\nButuh persetujuan sebelum aksi sensitif dijalankan (lihat Persetujuan {ap_id}). Detail:\n{detail}"
+                            )
+                        }
                     } else if detail.is_empty() {
                         summary.to_string()
                     } else {
@@ -884,9 +1007,9 @@ impl MemoryStore {
                 }
                 self.log_activity(
                     room_id.as_deref().unwrap_or(""),
-                    runner.label(),
+                    &display,
                     ActivityKind::Settlement,
-                    &format!("{} selesai: {title}", runner.label()),
+                    &format!("{display} selesai: {title}"),
                     None,
                 );
                 self.touch_runner_state(runner, now, Some(title), None);
@@ -928,9 +1051,9 @@ impl MemoryStore {
                 }
                 self.log_activity(
                     room_id.as_deref().unwrap_or(""),
-                    runner.label(),
+                    &display,
                     ActivityKind::RunStatus,
-                    &format!("{} gagal: {title}", runner.label()),
+                    &format!("{display} gagal: {title}"),
                     None,
                 );
                 self.touch_runner_state(runner, now, Some(title), Some(summary.to_string()));
