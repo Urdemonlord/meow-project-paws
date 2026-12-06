@@ -39,7 +39,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     Json,
 };
-use paws_core::{ExternalAgent, ExternalAgentStatus, QueueItem, RunnerId, Snapshot};
+use paws_core::{AgentDto, ExternalAgent, ExternalAgentStatus, QueueItem, RunnerId, Snapshot};
 use rand::RngCore;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -221,9 +221,31 @@ pub(crate) struct CreateExternalAgentBody {
     require_approval: Option<bool>,
 }
 
+/// `true` when `name` collides with an existing external agent
+/// name. Comparison is case-insensitive: the name keys audit
+/// rows, approval cards, and room messages, so "Muse Budi" and
+/// "muse budi" are the same identity to a reader even when the
+/// bytes differ.
+fn duplicate_agent_name(name: &str, agents: &[ExternalAgent]) -> bool {
+    agents
+        .iter()
+        .any(|a| a.name.to_lowercase() == name.to_lowercase())
+}
+
+/// The first tenant id with no matching specialist agent, if
+/// any. A typo here would otherwise pass creation and only fail
+/// later at delegation with a generic refusal.
+fn unknown_tenant<'a>(tenants: &'a [String], agents: &'a [AgentDto]) -> Option<&'a str> {
+    tenants
+        .iter()
+        .find(|t| !agents.iter().any(|a| &a.id == *t))
+        .map(String::as_str)
+}
+
 /// `POST /api/external-agents`: invite one external agent.
-/// Session only. Validates the name (non-empty) and that every
-/// requested room exists; rooms omitted default to the first
+/// Session only. Validates the name (non-empty, not already
+/// used by another external agent) and that every requested
+/// room and tenant exists; rooms omitted default to the first
 /// room of the workspace, tenants omitted default to
 /// `["task-agent"]`, `require_approval` omitted defaults to
 /// true. Returns the public record plus the raw token, once:
@@ -273,9 +295,30 @@ pub(crate) async fn api_create_external_agent(
             .map(|r| vec![r.id.clone()])
             .unwrap_or_default(),
     };
-    let tenants = body
-        .tenants
-        .unwrap_or_else(|| vec![paws_core::DEFAULT_EXTERNAL_AGENT_TENANT.to_string()]);
+    // A display name keys audit rows, approval cards, and room
+    // messages, so two agents with the same name would make
+    // attribution ambiguous. Revoked rows still count: the old
+    // name stays visible in history.
+    if duplicate_agent_name(&name, &snap.external_agents) {
+        return Err(runner_error(
+            StatusCode::BAD_REQUEST,
+            "duplicate_name",
+            "nama agent sudah dipakai",
+        ));
+    }
+    let tenants = match body.tenants {
+        Some(tenants) => {
+            if let Some(unknown) = unknown_tenant(&tenants, &snap.agents) {
+                return Err(runner_error(
+                    StatusCode::BAD_REQUEST,
+                    "unknown_tenant",
+                    &format!("tenant tidak dikenal: {unknown}"),
+                ));
+            }
+            tenants
+        }
+        None => vec![paws_core::DEFAULT_EXTERNAL_AGENT_TENANT.to_string()],
+    };
     let require_approval = body.require_approval.unwrap_or(true);
     let (token, token_hash) = generate_agent_token();
     let created_at = paws_core::now_unix();
@@ -436,5 +479,58 @@ mod tests {
         assert!(hashes_equal("aabbcc", "aabbcc"));
         assert!(!hashes_equal("aabbcc", "aabbcd"));
         assert!(!hashes_equal("aabbcc", "aabbccdd"));
+    }
+
+    fn test_agent(id: &str) -> ExternalAgent {
+        ExternalAgent {
+            id: "ea1".to_string(),
+            name: id.to_string(),
+            token_hash: "abc123".to_string(),
+            rooms: vec![],
+            tenants: vec![],
+            status: ExternalAgentStatus::Pending,
+            require_approval: true,
+            created_at: 1_700_000_000,
+        }
+    }
+
+    #[test]
+    fn duplicate_name_matches_case_insensitively() {
+        let agents = vec![test_agent("Muse Budi")];
+        assert!(duplicate_agent_name("Muse Budi", &agents));
+        assert!(duplicate_agent_name("muse budi", &agents));
+        assert!(duplicate_agent_name("MUSE BUDI", &agents));
+        assert!(!duplicate_agent_name("Muse Andi", &agents));
+        assert!(!duplicate_agent_name("Muse Budi ", &agents));
+    }
+
+    #[test]
+    fn unknown_tenant_reports_first_bad_id() {
+        let specialists = vec![AgentDto {
+            id: "task-agent".to_string(),
+            name: "Task Agent".to_string(),
+            specialty: String::new(),
+            color: String::new(),
+            status: paws_core::AgentStatus::Idle,
+            responsibilities: [String::new(), String::new(), String::new()],
+            tools: vec![],
+            current_task: String::new(),
+            progress: None,
+        }];
+        assert_eq!(
+            unknown_tenant(&["task-agent".to_string()], &specialists),
+            None
+        );
+        assert_eq!(
+            unknown_tenant(
+                &["task-agent".to_string(), "taks-agent".to_string()],
+                &specialists
+            ),
+            Some("taks-agent")
+        );
+        assert_eq!(
+            unknown_tenant(&["no-such-agent".to_string()], &[]),
+            Some("no-such-agent")
+        );
     }
 }
