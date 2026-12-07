@@ -635,7 +635,10 @@ pub fn RoomPage() -> impl IntoView {
                             msgs.reverse();
                             msgs.truncate(5);
                             for m in msgs {
-                                items.push((format!("{} mengirim pesan", m.sender), m.time));
+                                items.push((
+                                    format!("{} mengirim pesan", m.sender),
+                                    paws_core::format_relative_time(m.created_at, now.get()),
+                                ));
                             }
                             let tasks = store.with(|s| s.tasks_for_project(&project_id()));
                             let count = |status: paws_core::TaskStatus| {
