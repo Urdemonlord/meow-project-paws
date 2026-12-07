@@ -3,6 +3,7 @@ use leptos_router::components::A;
 use leptos_router::hooks::use_params_map;
 use paws_core::{MemoryStore, Priority, Task, TaskStatus, TaskUpdate, WorkspaceStore};
 
+use crate::app::NowMs;
 use crate::components::{
     ConfirmModal, PageHeader, PawsBadge, PawsButton, PawsInput, PawsSelect, PawsTable,
     PawsTableBody, PawsTableCell, PawsTableHead, PawsTableHeader, PawsTableRow, PawsTabs,
@@ -172,6 +173,11 @@ fn priority_tone(priority: Priority) -> &'static str {
 #[component]
 pub fn BoardPage() -> impl IntoView {
     let store = use_context::<RwSignal<MemoryStore>>().expect("store context");
+    // Phase 32: ticking clock for relative comment ages (see
+    // `NowMs` in `app.rs`).
+    let now = use_context::<NowMs>()
+        .map(|n| n.0)
+        .unwrap_or_else(|| RwSignal::new(js_sys::Date::now() as i64));
     let params = use_params_map();
     let project_id = move || {
         params
@@ -1085,10 +1091,11 @@ pub fn BoardPage() -> impl IntoView {
                                         each=move || comments.clone()
                                         key=|c| c.id.clone()
                                         children=move |comment| {
+                                            let comment_created_at = comment.created_at;
                                             view! {
                                                 <div class="list-row">
                                                     <span class="list-row-title"><strong>{comment.author}</strong> {format!(" {}", comment.text)}</span>
-                                                    <span class="list-row-meta">{comment.time}</span>
+                                                    <span class="list-row-meta">{move || paws_core::format_relative_time(comment_created_at, now.get())}</span>
                                                 </div>
                                             }
                                         }

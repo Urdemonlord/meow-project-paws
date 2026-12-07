@@ -7,7 +7,7 @@ use paws_core::{
     WorkspaceStore,
 };
 
-use crate::app::{PaletteOpen, SseConnected};
+use crate::app::{NowMs, PaletteOpen, SseConnected};
 use crate::data::{MEMBERS, WORKSPACE_NAME};
 use crate::icons::icon_svg;
 use crate::notifications::NotificationsBell;
@@ -1366,6 +1366,11 @@ pub fn DiffView(
 #[component]
 pub fn SlackShell(#[prop(default = false)] majelis: bool) -> impl IntoView {
     let store = use_context::<RwSignal<MemoryStore>>().expect("store context");
+    // Phase 32: ticking clock for relative message ages (see
+    // `NowMs` in `app.rs`).
+    let now = use_context::<NowMs>()
+        .map(|n| n.0)
+        .unwrap_or_else(|| RwSignal::new(js_sys::Date::now() as i64));
     let navigate = use_navigate();
     let room_id: RwSignal<Option<String>> = RwSignal::new(None);
     let thread_id: RwSignal<Option<String>> = RwSignal::new(None);
@@ -1760,6 +1765,7 @@ pub fn SlackShell(#[prop(default = false)] majelis: bool) -> impl IntoView {
                                             let sender = msg.sender.clone();
                                             let color = msg.sender_color.clone();
                                             let is_agent = msg.is_agent;
+                                            let msg_created_at = msg.created_at;
                                             let logo = connections().into_iter().find(|c| c.name == sender).map(|c| c.agent_id.slug());
                                             view! {
                                                 <article class="slack-message">
@@ -1775,7 +1781,7 @@ pub fn SlackShell(#[prop(default = false)] majelis: bool) -> impl IntoView {
                                                         }}
                                                         <strong style=format!("color: {color}")>{sender}</strong>
                                                         {is_agent.then(|| view! { <span class="slack-pill slack-pill-agent">"AGENT"</span> })}
-                                                        <span class="slack-header-meta">{msg.time.clone()}</span>
+                                                        <span class="slack-header-meta">{move || paws_core::format_relative_time(msg_created_at, now.get())}</span>
                                                     </div>
                                                     <p class="slack-message-text">{msg.text.clone()}</p>
                                                 </article>

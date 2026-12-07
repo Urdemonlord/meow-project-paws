@@ -768,7 +768,7 @@ async fn load_snapshot(pool: &SqlitePool) -> Result<Option<Snapshot>, sqlx::Erro
         })
         .collect();
         let comments = sqlx::query(
-            "SELECT comment_id, author, text, time FROM task_comments WHERE task_id = ? ORDER BY position",
+            "SELECT comment_id, author, text, time, created_at FROM task_comments WHERE task_id = ? ORDER BY position",
         )
         .bind(&id)
         .fetch_all(pool)
@@ -779,6 +779,10 @@ async fn load_snapshot(pool: &SqlitePool) -> Result<Option<Snapshot>, sqlx::Erro
             author: c.get("author"),
             text: c.get("text"),
             time: c.get("time"),
+            // Rows written before migration 028 have no
+            // `created_at` (DEFAULT 0): 0 means "unknown", never
+            // a backfilled guess.
+            created_at: c.try_get::<i64, _>("created_at").unwrap_or(0),
         })
         .collect();
         tasks.push(Task {
@@ -800,7 +804,7 @@ async fn load_snapshot(pool: &SqlitePool) -> Result<Option<Snapshot>, sqlx::Erro
     }
 
     let messages: Vec<Message> = sqlx::query(
-        "SELECT id, room_id, sender, sender_color, is_agent, text, time, reply_to, pinned, saved FROM messages ORDER BY rowid",
+        "SELECT id, room_id, sender, sender_color, is_agent, text, time, created_at, reply_to, pinned, saved FROM messages ORDER BY rowid",
     )
     .fetch_all(pool)
     .await?
@@ -813,6 +817,9 @@ async fn load_snapshot(pool: &SqlitePool) -> Result<Option<Snapshot>, sqlx::Erro
         is_agent: row_bool(r, "is_agent"),
         text: r.get("text"),
         time: r.get("time"),
+        // Rows written before migration 028 have no `created_at`
+        // (DEFAULT 0): 0 means "unknown", never a backfilled guess.
+        created_at: r.try_get::<i64, _>("created_at").unwrap_or(0),
         reply_to: r.try_get::<Option<String>, _>("reply_to").ok().flatten(),
         pinned: row_bool(r, "pinned"),
         saved: row_bool(r, "saved"),
@@ -1855,13 +1862,14 @@ async fn persist_snapshot(pool: &SqlitePool, snap: &Snapshot) -> Result<(), sqlx
         }
         for (pos, comment) in t.comments.iter().enumerate() {
             sqlx::query(
-                "INSERT INTO task_comments (task_id, comment_id, author, text, time, position) VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO task_comments (task_id, comment_id, author, text, time, created_at, position) VALUES (?, ?, ?, ?, ?, ?, ?)",
             )
             .bind(&t.id)
             .bind(&comment.id)
             .bind(&comment.author)
             .bind(&comment.text)
             .bind(&comment.time)
+            .bind(comment.created_at)
             .bind(pos as i64)
             .execute(&mut *tx)
             .await?;
@@ -1869,7 +1877,7 @@ async fn persist_snapshot(pool: &SqlitePool, snap: &Snapshot) -> Result<(), sqlx
     }
     for m in &snap.messages {
         sqlx::query(
-            "INSERT INTO messages (id, room_id, sender, sender_color, is_agent, text, time, reply_to, pinned, saved) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO messages (id, room_id, sender, sender_color, is_agent, text, time, created_at, reply_to, pinned, saved) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&m.id)
         .bind(&m.room_id)
@@ -1878,6 +1886,7 @@ async fn persist_snapshot(pool: &SqlitePool, snap: &Snapshot) -> Result<(), sqlx
         .bind(bool_to_int(m.is_agent))
         .bind(&m.text)
         .bind(&m.time)
+        .bind(m.created_at)
         .bind(&m.reply_to)
         .bind(bool_to_int(m.pinned))
         .bind(bool_to_int(m.saved))
@@ -4825,5 +4834,74 @@ mod tests {
         let hermes = views.iter().find(|v| v.runner == RunnerId::Hermes).unwrap();
         assert_eq!(hermes.display, "active");
         assert_eq!(hermes.last_task.as_deref(), Some("Tugas runner"));
+    }
+
+    #[test]
+    fn message_created_at_round_trip_and_legacy_fallback() {
+        // Migration 028: `messages.created_at` + `task_comments.created_at`
+        // (epoch ms). Applies cleanly on a fresh DB, survives a reopen,
+        // and leaves pre-028 rows at created_at 0 (unknown, never a
+        // backfilled guess).
+        let path = temp_path("msg_created_at.db");
+        let mid;
+        let tid;
+        let room_id;
+        {
+            let mut store = SqliteStore::open(&path).unwrap();
+            let project_id = store.add_project("Proyek Waktu");
+            room_id = store.add_room(&project_id, "umum");
+            mid = store.add_message(&room_id, "Arya", "Hai", None);
+            tid = store.add_task(&project_id, "Tugas waktu");
+            let cid = store.add_comment(&tid, "Arya", "Komentar").unwrap();
+            assert!(store.message(&mid).unwrap().created_at > 1_700_000_000_000);
+            assert_eq!(
+                store.task(&tid).unwrap().comments[0].id,
+                cid,
+                "comment under test is the one just added"
+            );
+            assert!(store.task(&tid).unwrap().comments[0].created_at > 1_700_000_000_000);
+        }
+        // Migration 028 applied on the fresh DB: both columns exist.
+        let store = SqliteStore::open(&path).unwrap();
+        for table in ["messages", "task_comments"] {
+            let n: i64 = store
+                .rt
+                .block_on(async {
+                    sqlx::query_scalar(
+                        "SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = 'created_at'",
+                    )
+                    .bind(table)
+                    .fetch_one(&store.pool)
+                    .await
+                })
+                .unwrap();
+            assert_eq!(n, 1, "table {table} has a created_at column");
+        }
+        // Round trip: the real instant survives the reopen.
+        assert!(store.message(&mid).unwrap().created_at > 1_700_000_000_000);
+        assert!(store.task(&tid).unwrap().comments[0].created_at > 1_700_000_000_000);
+        // Legacy row, as a pre-028 build wrote it: no created_at
+        // (DEFAULT 0), time the frozen "baru saja" string. It must
+        // load as created_at 0, not crash and not become "now".
+        store
+            .rt
+            .block_on(async {
+                sqlx::query(
+                    "INSERT INTO messages (id, room_id, sender, sender_color, is_agent, text, time, reply_to, pinned, saved) VALUES ('m-legacy', ?, 'Arya', '#57534A', 0, 'pesan lama', 'baru saja', NULL, 0, 0)",
+                )
+                .bind(&room_id)
+                .execute(&store.pool)
+                .await
+            })
+            .unwrap();
+        drop(store);
+        let store = SqliteStore::open(&path).unwrap();
+        let legacy = store.message("m-legacy").unwrap();
+        assert_eq!(legacy.created_at, 0);
+        assert_eq!(legacy.time, "baru saja");
+        assert_eq!(
+            paws_core::format_relative_time(legacy.created_at, paws_core::now_ms()),
+            "waktu tidak tercatat"
+        );
     }
 }

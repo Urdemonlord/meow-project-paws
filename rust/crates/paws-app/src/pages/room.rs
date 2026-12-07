@@ -5,6 +5,7 @@ use leptos_router::components::A;
 use leptos_router::hooks::use_params_map;
 use paws_core::{Agent, HandoffOutcome, MemoryStore, Presence, ProgressState, WorkspaceStore};
 
+use crate::app::NowMs;
 use crate::components::{Avatar, Badge, ConfirmModal, PageHeader, PawsButton, PawsCard, PawsInput};
 
 /// Names that can be mentioned in this room: the three members first,
@@ -137,6 +138,13 @@ fn MentionText(text: String, names: Vec<(String, String)>) -> impl IntoView {
 pub fn RoomPage() -> impl IntoView {
     let params = use_params_map();
     let store = use_context::<RwSignal<MemoryStore>>().expect("store context");
+    // Phase 32: ticking clock for relative message ages (see
+    // `NowMs` in `app.rs`). Falls back to a one-off read when
+    // the context is absent: the label still renders, it just
+    // does not age.
+    let now = use_context::<NowMs>()
+        .map(|n| n.0)
+        .unwrap_or_else(|| RwSignal::new(js_sys::Date::now() as i64));
 
     let project_id = move || {
         params
@@ -314,6 +322,7 @@ pub fn RoomPage() -> impl IntoView {
                             let msg_id_social = msg.id.clone();
                             let msg_id_reply = msg.id.clone();
                             let msg_sender_reply = msg.sender.clone();
+                            let msg_created_at = msg.created_at;
                             let is_pinned = msg.pinned;
                             let is_saved = msg.saved;
                             let pin_label = if is_pinned { "Lepas pin" } else { "Pin" };
@@ -327,7 +336,7 @@ pub fn RoomPage() -> impl IntoView {
                                         {msg.is_agent.then(|| view! { <Badge text="AGENT" tone="info"/> })}
                                         {is_pinned.then(|| view! { <Badge text="Disematkan" tone="warning"/> })}
                                         {is_saved.then(|| view! { <Badge text="Tersimpan" tone="success"/> })}
-                                        <span class="list-row-meta">{msg.time.clone()}</span>
+                                        <span class="list-row-meta">{move || paws_core::format_relative_time(msg_created_at, now.get())}</span>
                                     </div>
                                     {parent_sender.map(|sender| view! {
                                         <p class="muted" style=format!("margin: 0 0 4px {reply_margin}; font-size: 12px")>
