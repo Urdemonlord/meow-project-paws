@@ -22,6 +22,8 @@
 //! `WorkspaceStore` trait) and sync it to the client over
 //! `/api/state`. See `STORE_CONTRACT.md`, Phase 05.
 
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use serde::{Deserialize, Serialize};
 
 pub mod phase09;
@@ -195,9 +197,14 @@ pub struct TaskComment {
     pub id: String,
     pub author: String,
     pub text: String,
-    /// Display time, e.g. "14:20". New comments use "baru saja"
-    /// until real timestamps exist (no clock source in the store yet).
+    /// Legacy display time ("HH:MM" WIB at creation). Kept for
+    /// backward compatibility; the frontend renders `created_at`
+    /// instead and never reads this.
     pub time: String,
+    /// Creation instant, epoch milliseconds. `0` means unknown
+    /// (written before this field existed; cannot be backfilled).
+    #[serde(default)]
+    pub created_at: i64,
 }
 
 /// A task. Board and List show the same tasks from one source (Phase 02).
@@ -243,6 +250,63 @@ pub struct Room {
     pub name: String,
 }
 
+/// Current time as epoch milliseconds. `0` when the clock is
+/// unavailable or before the epoch: callers treat 0 as "unknown",
+/// never as a real instant, so a broken clock degrades to the
+/// honest "waktu tidak tercatat" fallback instead of a fake time.
+pub fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+/// Wall-clock "HH:MM" in WIB (UTC+7) for an epoch-ms instant.
+///
+/// Only the legacy `Message.time` / `TaskComment.time` display
+/// string uses this. The real timestamp is `created_at` (epoch
+/// ms, timezone-free); the relative label is computed from it.
+/// WIB is hardcoded because Paws runs on a WIB server for a WIB
+/// user; nothing else should read wall-clock time from here.
+pub fn wall_clock_hhmm_wib(epoch_ms: i64) -> String {
+    let secs = epoch_ms.div_euclid(1000) + 7 * 3600;
+    let secs_of_day = secs.rem_euclid(86_400);
+    format!("{:02}:{:02}", secs_of_day / 3600, (secs_of_day % 3600) / 60)
+}
+
+/// Relative age label for a message or comment, in Bahasa
+/// Indonesia. Pure function of two epoch-ms instants, so it needs
+/// no timezone and is unit-testable: the client passes its own
+/// clock as `now_ms`, and a 30-second tick re-renders the label
+/// as it ages.
+///
+/// `created_at_ms <= 0` means the instant was never recorded
+/// (every message written before `created_at` existed): the
+/// honest fallback is "waktu tidak tercatat", not a backfilled
+/// guess. A future instant (client/server clock skew) reads as
+/// "baru saja", never a negative age.
+pub fn format_relative_time(created_at_ms: i64, now_ms: i64) -> String {
+    if created_at_ms <= 0 {
+        return "waktu tidak tercatat".to_string();
+    }
+    let diff = now_ms.saturating_sub(created_at_ms);
+    if diff < 60_000 {
+        "baru saja".to_string()
+    } else if diff < 3_600_000 {
+        format!("{} mnt lalu", diff / 60_000)
+    } else if diff < 86_400_000 {
+        format!("{} jam lalu", diff / 3_600_000)
+    } else if diff < 7 * 86_400_000 {
+        format!("{} hari lalu", diff / 86_400_000)
+    } else if diff < 30 * 86_400_000 {
+        format!("{} mgg lalu", diff / (7 * 86_400_000))
+    } else if diff < 365 * 86_400_000 {
+        format!("{} bln lalu", diff / (30 * 86_400_000))
+    } else {
+        format!("{} thn lalu", diff / (365 * 86_400_000))
+    }
+}
+
 /// One chat message. Agent messages are always cards with an AGENT tag.
 ///
 /// All fields are owned: users send messages and pin or save them at
@@ -256,7 +320,16 @@ pub struct Message {
     pub sender_color: String,
     pub is_agent: bool,
     pub text: String,
+    /// Legacy display time ("HH:MM" WIB at creation). Kept for
+    /// backward compatibility with old snapshots and DB rows; the
+    /// frontend renders `created_at` instead and never reads this.
     pub time: String,
+    /// Creation instant, epoch milliseconds. `0` means unknown:
+    /// every message written before this field existed (all live
+    /// messages at the time of the fix) has no recorded instant,
+    /// and its true time cannot be backfilled.
+    #[serde(default)]
+    pub created_at: i64,
     /// Id of the message this one replies to, or `None` for a top-level
     /// message. Threads are built by following this field.
     pub reply_to: Option<String>,
@@ -3359,11 +3432,13 @@ impl WorkspaceStore for MemoryStore {
         self.next_comment_num += 1;
         match self.tasks.iter_mut().find(|t| t.id == task_id) {
             Some(task) => {
+                let created_at = now_ms();
                 task.comments.push(TaskComment {
                     id: comment_id.clone(),
                     author: author.to_string(),
                     text: text.to_string(),
-                    time: "baru saja".to_string(),
+                    time: wall_clock_hhmm_wib(created_at),
+                    created_at,
                 });
                 Some(comment_id)
             }
@@ -3387,6 +3462,7 @@ impl WorkspaceStore for MemoryStore {
         };
         let id = format!("m{}", self.next_message_num);
         self.next_message_num += 1;
+        let created_at = now_ms();
         self.messages.push(Message {
             id: id.clone(),
             room_id: room_id.to_string(),
@@ -3394,7 +3470,8 @@ impl WorkspaceStore for MemoryStore {
             sender_color,
             is_agent,
             text: text.to_string(),
-            time: "baru saja".to_string(),
+            time: wall_clock_hhmm_wib(created_at),
+            created_at,
             reply_to: reply_to.map(str::to_string),
             pinned: false,
             saved: false,
@@ -3439,8 +3516,10 @@ impl WorkspaceStore for MemoryStore {
     fn update_message(&mut self, id: &str, text: &str) -> bool {
         match self.messages.iter_mut().find(|m| m.id == id) {
             Some(msg) => {
+                // Editing the text must not rewrite the send time:
+                // `created_at` (and the legacy `time`) stay as they
+                // were when the message was sent.
                 msg.text = text.to_string();
-                msg.time = "baru saja".to_string();
                 true
             }
             None => false,
@@ -6756,6 +6835,90 @@ mod tests {
             store.message(&reply).unwrap().reply_to.as_deref(),
             Some(mid.as_str())
         );
+    }
+
+    #[test]
+    fn add_message_stamps_real_created_at() {
+        let mut store = MemoryStore::new();
+        let (_, rid) = fresh_project_room(&mut store);
+        let before = now_ms();
+        let mid = store.add_message(&rid, "Arya", "Hai", None);
+        let after = now_ms();
+        let msg = store.message(&mid).unwrap();
+        // A real instant, taken at send time: inside the window
+        // around the call, and sane (after 2023-11-14).
+        assert!(msg.created_at >= before && msg.created_at <= after);
+        assert!(msg.created_at > 1_700_000_000_000);
+        // The legacy display keeps the "HH:MM" shape, never the
+        // frozen "baru saja" label.
+        assert_eq!(msg.time.len(), 5);
+        assert_eq!(msg.time.as_bytes()[2], b':');
+        assert!(msg.time.chars().all(|c| c.is_ascii_digit() || c == ':'));
+        assert_eq!(msg.time, wall_clock_hhmm_wib(msg.created_at));
+    }
+
+    #[test]
+    fn update_message_keeps_original_created_at() {
+        let mut store = MemoryStore::new();
+        let (_, rid) = fresh_project_room(&mut store);
+        let mid = store.add_message(&rid, "Arya", "Asli", None);
+        let before = store.message(&mid).unwrap().clone();
+        assert!(store.update_message(&mid, "Diedit"));
+        let after = store.message(&mid).unwrap();
+        assert_eq!(after.text, "Diedit");
+        assert_eq!(after.created_at, before.created_at);
+        assert_eq!(after.time, before.time);
+    }
+
+    #[test]
+    fn add_comment_stamps_real_created_at() {
+        let mut store = MemoryStore::new();
+        let (pid, _) = fresh_project_room(&mut store);
+        let id = store.add_task(&pid, "Fresh task");
+        let before = now_ms();
+        let cid = store.add_comment(&id, "Arya", "Looks good").unwrap();
+        let after = now_ms();
+        let comment = &store.task(&id).unwrap().comments[0];
+        assert_eq!(comment.id, cid);
+        assert!(comment.created_at >= before && comment.created_at <= after);
+        assert!(comment.created_at > 1_700_000_000_000);
+        assert_eq!(comment.time.len(), 5);
+    }
+
+    #[test]
+    fn relative_time_labels() {
+        // Fixed "now" so the table is deterministic.
+        let now = 1_800_000_000_000i64;
+        let minute = 60_000i64;
+        let hour = 3_600_000i64;
+        let day = 86_400_000i64;
+        // Unknown instant: honest fallback, never a fake age.
+        assert_eq!(format_relative_time(0, now), "waktu tidak tercatat");
+        assert_eq!(format_relative_time(-5, now), "waktu tidak tercatat");
+        // Just now, and future skew (client clock ahead).
+        assert_eq!(format_relative_time(now, now), "baru saja");
+        assert_eq!(format_relative_time(now + minute, now), "baru saja");
+        assert_eq!(format_relative_time(now - 59_000, now), "baru saja");
+        assert_eq!(format_relative_time(now - minute, now), "1 mnt lalu");
+        assert_eq!(format_relative_time(now - 5 * minute, now), "5 mnt lalu");
+        assert_eq!(format_relative_time(now - 59 * minute, now), "59 mnt lalu");
+        assert_eq!(format_relative_time(now - hour, now), "1 jam lalu");
+        assert_eq!(format_relative_time(now - 5 * hour, now), "5 jam lalu");
+        assert_eq!(format_relative_time(now - 25 * hour, now), "1 hari lalu");
+        assert_eq!(format_relative_time(now - 3 * day, now), "3 hari lalu");
+        assert_eq!(format_relative_time(now - 10 * day, now), "1 mgg lalu");
+        assert_eq!(format_relative_time(now - 40 * day, now), "1 bln lalu");
+        assert_eq!(format_relative_time(now - 400 * day, now), "1 thn lalu");
+    }
+
+    #[test]
+    fn wall_clock_hhmm_wib_known_instants() {
+        // Epoch 0 is 00:00 UTC, 07:00 WIB.
+        assert_eq!(wall_clock_hhmm_wib(0), "07:00");
+        // Just before the epoch wraps to the previous WIB day.
+        assert_eq!(wall_clock_hhmm_wib(-1), "06:59");
+        // 12:00 UTC is 19:00 WIB.
+        assert_eq!(wall_clock_hhmm_wib(12 * 3_600_000), "19:00");
     }
 
     #[test]

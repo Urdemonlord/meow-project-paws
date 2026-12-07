@@ -33,6 +33,16 @@ pub struct SseConnected(pub RwSignal<bool>);
 /// through the state re-fetch on `diff.ready`.
 #[derive(Clone, Copy)]
 pub struct TurnProgress(pub RwSignal<(String, String)>);
+
+/// Phase 32: wall-clock "now" (epoch ms) shared by every page
+/// that renders a message or comment age. One 30-second interval
+/// at the app shell re-renders the relative labels ("baru saja"
+/// ages to "1 mnt lalu") without waiting for an SSE event or a
+/// reload. Pages read it with `use_context::<NowMs>()` and fall
+/// back to a one-off `Date::now()` read when the context is
+/// absent, so the label still renders, it just does not age.
+#[derive(Clone, Copy)]
+pub struct NowMs(pub RwSignal<i64>);
 ///
 /// The workspace store lives here as `RwSignal<MemoryStore>` context,
 /// so every page reads and mutates the same store (see
@@ -274,6 +284,15 @@ pub fn App() -> impl IntoView {
     // Phase 22: latest streamed turn progress (thread, text).
     let turn_progress: RwSignal<(String, String)> = RwSignal::new((String::new(), String::new()));
     provide_context(TurnProgress(turn_progress));
+    // Phase 32: ticking clock for relative message ages. One
+    // interval for the whole tab; every message-time span reads
+    // this signal, so all of them age together every 30 seconds.
+    let now_ms = RwSignal::new(js_sys::Date::now() as i64);
+    provide_context(NowMs(now_ms));
+    set_interval(
+        move || now_ms.set(js_sys::Date::now() as i64),
+        std::time::Duration::from_secs(30),
+    );
     // The last snapshot JSON the client and server agree on. The
     // push effect and the SSE re-fetch both compare against it, so
     // neither echoes the other's write back to the server.

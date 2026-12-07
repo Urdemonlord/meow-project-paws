@@ -1,0 +1,21 @@
+-- 028, Message + task-comment timestamps (opsi 1, timestamp beneran).
+-- Additive-only; 001-027 are NOT touched (an applied
+-- migration's checksum must never change).
+--
+-- Before this migration there was no timestamp anywhere in the
+-- message system: `Message.time` was the hardcoded string
+-- "baru saja", written at send time and rendered verbatim
+-- forever, so every message looked seconds old. `created_at`
+-- is the real instant, epoch milliseconds taken when
+-- `add_message` / `add_comment` runs.
+--
+-- `created_at INTEGER NOT NULL DEFAULT 0`: rows written before
+-- this migration keep 0, which the client renders honestly as
+-- "waktu tidak tercatat". The true time of those rows was never
+-- stored anywhere, so it cannot be backfilled; 0 must never be
+-- rewritten to "now" by a later migration or load path.
+-- The legacy `time` TEXT column is kept untouched for backward
+-- compatibility; new rows write the "HH:MM" WIB wall clock
+-- there, old rows keep their stored string.
+ALTER TABLE messages ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE task_comments ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0;

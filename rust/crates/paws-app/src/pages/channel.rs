@@ -5,6 +5,7 @@ use leptos_router::components::A;
 use leptos_router::hooks::use_params_map;
 use paws_core::{MemoryStore, ProgressState, WorkspaceStore};
 
+use crate::app::NowMs;
 use crate::components::{
     agent_pose, Avatar, Badge, MemberAvatar, PageHeader, PawsButton, PawsCard, PawsInput,
     PawsSkeleton,
@@ -22,6 +23,11 @@ use crate::components::{
 pub fn ChannelPage() -> impl IntoView {
     let params = use_params_map();
     let store = use_context::<RwSignal<MemoryStore>>().expect("store context");
+    // Phase 32: ticking clock for relative message ages (see
+    // `NowMs` in `app.rs`).
+    let now = use_context::<NowMs>()
+        .map(|n| n.0)
+        .unwrap_or_else(|| RwSignal::new(js_sys::Date::now() as i64));
     let agent_id = move || {
         params
             .read()
@@ -177,6 +183,7 @@ pub fn ChannelPage() -> impl IntoView {
                                 let name_style = format!("color: {}", msg.sender_color);
                                 let is_agent_msg = msg.is_agent;
                                 let sender = msg.sender.clone();
+                                let msg_created_at = msg.created_at;
                                 view! {
                                     <article class="message" class:message-agent=is_agent_msg>
                                         <div class="message-head">
@@ -194,7 +201,7 @@ pub fn ChannelPage() -> impl IntoView {
                                             }}
                                             <strong style=name_style>{sender}</strong>
                                             {is_agent_msg.then(|| view! { <Badge text="AGENT" tone="info"/> })}
-                                            <span class="list-row-meta">{msg.time.clone()}</span>
+                                            <span class="list-row-meta">{move || paws_core::format_relative_time(msg_created_at, now.get())}</span>
                                         </div>
                                         <p class="message-text">{msg.text.clone()}</p>
                                     </article>
