@@ -1654,7 +1654,8 @@ pub trait WorkspaceStore {
     /// Sends a message into a room. `reply_to` is the id of the message
     /// being replied to, or `None`. Returns the new message id
     /// (`m4`, `m5`, ...). The sender color and agent flag are resolved
-    /// from the members and agents seed data; unknown senders get the
+    /// from the members and agents seed data, plus the invited
+    /// external agents (Phase 31); unknown senders get the
     /// ink-2 color `#57534A` and `is_agent` false.
     fn add_message(
         &mut self,
@@ -3034,11 +3035,31 @@ impl MemoryStore {
             "n",
         )
         .max(4);
+        // Phase 31 fix (external-agent badge): messages stored
+        // before this fix carry `is_agent = false` for external
+        // agents (Bud, mus, ...), because `add_message` never
+        // consulted `external_agents`. Repair on load: the sender
+        // name still identifies the author, and the agent list
+        // survives stale pushes (`merge_server_created` unions
+        // it), so a load is the safe moment to correct the flag.
+        // Only that flag moves, and only for external-agent
+        // senders; every other stored field stays as it was. The
+        // repair is idempotent, so the snapshot is a fixed point
+        // again after the first load, and the next
+        // `persist_snapshot` writes the corrected rows back to
+        // SQLite. No migration: the column already exists, only
+        // its values were wrong.
+        let mut messages = snap.messages;
+        for m in &mut messages {
+            if !m.is_agent && is_external_agent_name(&snap.external_agents, &m.sender) {
+                m.is_agent = true;
+            }
+        }
         Self {
             projects: snap.projects,
             rooms: snap.rooms,
             tasks: snap.tasks,
-            messages: snap.messages,
+            messages,
             documents: snap.documents,
             members: snap
                 .members
@@ -3228,6 +3249,18 @@ impl MemoryStore {
             reason: format!("Aturan {} {} oleh Arya.", rule.id, action),
         });
     }
+}
+
+/// Phase 31: whether `sender` is the display name of an invited
+/// external agent. Any lifecycle status counts: the AGENT badge
+/// records authorship (the message *was* written by an agent),
+/// and revocation is enforced at relay auth, where a revoked
+/// token is refused before any message is written, not by
+/// rewriting displayed history. Names are unique (creation
+/// rejects case-insensitive duplicates), so an exact match is
+/// unambiguous, the same as the member/agent lookups below.
+fn is_external_agent_name(external_agents: &[ExternalAgent], sender: &str) -> bool {
+    external_agents.iter().any(|a| a.name == sender)
 }
 
 impl WorkspaceStore for MemoryStore {
@@ -3457,6 +3490,14 @@ impl WorkspaceStore for MemoryStore {
             Some(member) => (member.color.to_string(), member.role == "Agent"),
             None => match self.agents.iter().find(|a| a.name == sender) {
                 Some(agent) => (agent.color.to_string(), true),
+                // Phase 31: an invited external agent (Bud, mus,
+                // ...) is an agent sender too. No FigCraft identity
+                // color exists for guests, so the sender keeps the
+                // default ink-2 color; the AGENT badge carries the
+                // distinction.
+                None if is_external_agent_name(&self.external_agents, sender) => {
+                    ("#57534A".to_string(), true)
+                }
                 None => ("#57534A".to_string(), false),
             },
         };
@@ -3486,8 +3527,12 @@ impl WorkspaceStore for MemoryStore {
         }
         // Phase 09 (A2): a human message resets the handoff hop
         // count for the room. A sender that is not an agent name is
-        // a human message.
-        if !self.agents.iter().any(|a| a.name == sender) {
+        // a human message. An invited external agent is an agent
+        // participant in the handoff chain, so its messages do not
+        // reset the count either, same as a built-in agent.
+        if !self.agents.iter().any(|a| a.name == sender)
+            && !is_external_agent_name(&self.external_agents, sender)
+        {
             self.reset_hops(room_id);
         }
         id

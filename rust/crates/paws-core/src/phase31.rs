@@ -509,11 +509,113 @@ mod tests {
         assert!(messages
             .iter()
             .any(|m| m.sender == "Muse Budi" && m.text.contains("Riset selesai")));
+        // The report message carries the AGENT badge: it was
+        // written by the external agent, not by a human.
+        assert!(
+            messages
+                .iter()
+                .find(|m| m.sender == "Muse Budi")
+                .unwrap()
+                .is_agent
+        );
         assert!(messages.iter().all(|m| m.sender != "external"));
         // The submission was audited through Policy.
         assert!(store.policy_audit().iter().any(
             |a| a.tool == EXTERNAL_AGENT_SUBMIT_TOOL && a.decision == PolicyDecision::Permitted
         ));
+    }
+
+    #[test]
+    fn phase31_external_agent_message_gets_agent_badge() {
+        let (mut store, ea, _tid, rid, _pid) = store_with_external();
+        // Pending (not yet claimed) still badges: the badge records
+        // authorship, and a Pending agent's name is already a known
+        // agent identity.
+        let mid = store.add_message(&rid, "Muse Budi", "Halo dari luar", None);
+        let msg = store.message(&mid).unwrap();
+        assert!(msg.is_agent);
+        // No FigCraft identity color exists for guests: the default
+        // ink-2 color stays, the badge carries the distinction.
+        assert_eq!(msg.sender_color, "#57534A");
+        // Active badges the same way.
+        assert!(store.activate_external_agent(&ea));
+        let mid2 = store.add_message(&rid, "Muse Budi", "Sudah aktif", None);
+        assert!(store.message(&mid2).unwrap().is_agent);
+        // An unknown sender still does not badge.
+        let mid3 = store.add_message(&rid, "Orang Asing", "Halo", None);
+        let unknown = store.message(&mid3).unwrap();
+        assert!(!unknown.is_agent);
+        assert_eq!(unknown.sender_color, "#57534A");
+    }
+
+    #[test]
+    fn phase31_from_snapshot_backfills_external_agent_badge() {
+        let (store, _ea, _tid, rid, _pid) = store_with_external();
+        // Messages stored before the fix: the sender is a known
+        // external agent, but the flag is false (as the live Bud
+        // rows are).
+        let mut snap = store.snapshot();
+        snap.messages.push(crate::Message {
+            id: "m-lama".to_string(),
+            room_id: rid.clone(),
+            sender: "Muse Budi".to_string(),
+            sender_color: "#57534A".to_string(),
+            is_agent: false,
+            text: "Pesan lama".to_string(),
+            time: "baru saja".to_string(),
+            created_at: 0,
+            reply_to: None,
+            pinned: false,
+            saved: false,
+        });
+        // An unknown sender's old message must stay untouched.
+        snap.messages.push(crate::Message {
+            id: "m-asing".to_string(),
+            room_id: rid.clone(),
+            sender: "Orang Asing".to_string(),
+            sender_color: "#57534A".to_string(),
+            is_agent: false,
+            text: "Bukan agent".to_string(),
+            time: "baru saja".to_string(),
+            created_at: 0,
+            reply_to: None,
+            pinned: false,
+            saved: false,
+        });
+        let restored = MemoryStore::from_snapshot(snap);
+        assert!(restored.message("m-lama").unwrap().is_agent);
+        assert!(!restored.message("m-asing").unwrap().is_agent);
+        // Idempotent: a second round-trip changes nothing.
+        let again = MemoryStore::from_snapshot(restored.snapshot());
+        assert!(again.message("m-lama").unwrap().is_agent);
+        assert!(!again.message("m-asing").unwrap().is_agent);
+    }
+
+    #[test]
+    fn phase31_revoked_agent_message_keeps_badge() {
+        let (mut store, ea, _tid, rid, _pid) = store_with_external();
+        let mid = store.add_message(&rid, "Muse Budi", "Sebelum dicabut", None);
+        assert!(store.revoke_external_agent(&ea));
+        // Revocation kills the token (relay auth refuses it before
+        // any new message is written); it does not rewrite history,
+        // so the old message keeps its badge through a reload.
+        let restored = MemoryStore::from_snapshot(store.snapshot());
+        assert!(restored.message(&mid).unwrap().is_agent);
+    }
+
+    #[test]
+    fn phase31_external_agent_message_does_not_reset_hops() {
+        let (mut store, _ea, _tid, rid, _pid) = store_with_external();
+        let out = store.request_handoff(&rid, "Arya", "Task Agent", "x");
+        assert_eq!(out, crate::HandoffOutcome::Delivered);
+        assert_eq!(store.handoff_for_room(&rid).unwrap().hops, 1);
+        // An external agent replying inside the chain is not a
+        // human intervention: the hop count survives.
+        store.add_message(&rid, "Muse Budi", "Lanjut dari sini", None);
+        assert_eq!(store.handoff_for_room(&rid).unwrap().hops, 1);
+        // A human message still resets it.
+        store.add_message(&rid, "Arya", "Stop dulu.", None);
+        assert_eq!(store.handoff_for_room(&rid).unwrap().hops, 0);
     }
 
     #[test]
