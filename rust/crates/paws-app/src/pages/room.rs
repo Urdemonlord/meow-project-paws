@@ -630,7 +630,7 @@ pub fn RoomPage() -> impl IntoView {
                     <p class="panel-foot">"Ditampilkan dari data di store bersama, bukan presence live."</p>
                     <For
                         each=move || {
-                            let mut items: Vec<(String, String)> = Vec::new();
+                            let mut items: Vec<(String, String, String)> = Vec::new();
                             let mut msgs = store.with(|s| s.messages_for_room(&room_id()));
                             msgs.reverse();
                             msgs.truncate(5);
@@ -638,6 +638,7 @@ pub fn RoomPage() -> impl IntoView {
                                 items.push((
                                     format!("{} mengirim pesan", m.sender),
                                     paws_core::format_relative_time(m.created_at, now.get()),
+                                    m.id.clone(),
                                 ));
                             }
                             let tasks = store.with(|s| s.tasks_for_project(&project_id()));
@@ -653,11 +654,12 @@ pub fn RoomPage() -> impl IntoView {
                                     count(paws_core::TaskStatus::Done),
                                 ),
                                 "dari store bersama".to_string(),
+                                "board-summary".to_string(),
                             ));
                             items
                         }
-                        key=|(what, when)| (what.clone(), when.clone())
-                        children=move |(what, when)| {
+                        key=|(_, _, id)| id.clone()
+                        children=move |(what, when, _)| {
                             view! {
                                 <div class="list-row">
                                     <span class="list-row-title">{what}</span>
