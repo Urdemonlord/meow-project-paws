@@ -171,7 +171,8 @@ kbd {
 .nav-badge {
   margin-left: auto;
   background: var(--danger); color: #FFFFFF;
-  font-size: 9px; font-weight: 700;
+  /* Audit UI/UX 7 Des 2026 (#15): 9px nyaris tak terbaca. */
+  font-size: 11px; font-weight: 700;
   border-radius: 8px; padding: 1px 6px;
 }
 .nav-tag {
@@ -401,14 +402,24 @@ kbd {
   border-radius: var(--radius-card);
   padding: 12px;
   display: flex; flex-direction: column; gap: 8px;
+  /* Audit UI/UX 7 Des 2026 (#4): tanpa min-width: 0, satu judul
+     tanpa spasi (URL/token) memaksa track grid 1fr melebar sampai
+     ~683px di 390px karena minimum `auto` 1fr = min-content isi. */
+  min-width: 0;
 }
 .kanban-card {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
   padding: 12px;
+  overflow-wrap: break-word;
 }
-.kanban-title { font-size: 13px; font-weight: 600; margin-bottom: 8px; }
+.kanban-title { font-size: 13px; font-weight: 600; margin-bottom: 8px; overflow-wrap: break-word; }
+/* Audit UI/UX 7 Des 2026 (#4): judul/pesan dengan kata panjang tanpa
+   spasi harus bisa patah, kalau tidak kartu (dan kolom kanban)
+   melebar melewati viewport. Pola yang sama sudah dipakai
+   `.slack-turn-progress` (word-break: break-word). */
+.message-text { overflow-wrap: break-word; }
 .task-tag {
   display: inline-block; font-size: 11px;
   background: var(--info-soft); color: var(--info);
@@ -529,14 +540,58 @@ button:active, .btn:active, .pill:active, .icon-button:active { transform: scale
 
 @media (max-width: 768px) {
   /* D1/D4 (audit v11): drawer rows keep their 24px visual pitch,
-     but each nav link gets an invisible >=44px hit area; buttons
-     and pills get a 44px minimum height on touch layouts only. */
+     but each nav link gets an invisible 44px hit area; buttons
+     and pills get a 44px minimum height on touch layouts only.
+     Audit UI/UX 7 Des 2026 (#12): ::after diperluas dari ±10px
+     ke ±12px supaya hit area efektif benar 44px (20 + 12 + 12),
+     bukan 40px seperti sebelumnya. */
   .sidebar .nav-item a { position: relative; }
   .sidebar .nav-item a::after {
     content: "";
-    position: absolute; left: 0; right: 0; top: -10px; bottom: -10px;
+    position: absolute; left: 0; right: 0; top: -12px; bottom: -12px;
   }
   .btn, .pill { min-height: 44px; }
+  /* Audit UI/UX 7 Des 2026 (#1): aturan 44px di atas hanya berlaku
+     untuk .btn/.pill hand-rolled. PawsButton (singlestage) tidak
+     memakai kelas itu dan selama ini tetap 36px (default) / 32px
+     (size sm) di mobile. Samakan di sini; checkbox/radio
+     dikecualikan supaya switch 32x18 tidak ikut membesar. */
+  .singlestage-btn-primary,
+  .singlestage-btn-secondary,
+  .singlestage-btn-outline,
+  .singlestage-btn-ghost,
+  .singlestage-btn-destructive,
+  .singlestage-btn-link,
+  .singlestage-btn-sm { min-height: 44px; }
+  .singlestage-btn-icon,
+  .singlestage-btn-sm-icon { min-width: 44px; min-height: 44px; }
+  .singlestage-input:not([type="checkbox"]):not([type="radio"]),
+  .singlestage-select { min-height: 44px; }
+  /* Audit UI/UX 7 Des 2026 (#3): tombol ikon (hamburger, bel) 32px. */
+  .icon-button { width: 44px; height: 44px; }
+  /* Audit UI/UX 7 Des 2026 (#16): input native 13px memicu zoom
+     otomatis Safari iOS saat fokus. !important di sini sengaja:
+     ukuran font input ditulis inline di board.rs / delegate.rs /
+     settings.rs / room.rs, dan board.rs + room.rs sedang diubah
+     PR #33 sehingga tidak disentuh di PR ini. */
+  input, textarea, select { font-size: 16px !important; }
+  /* Audit UI/UX 7 Des 2026 (#15): label kecil 11px naik ke 12px. */
+  .nav-section-label, .panel-subtitle, .composer-hint, .slack-hint { font-size: 12px; }
+  /* Audit UI/UX 7 Des 2026 (#2): baris toggle bisa diklik penuh
+     (settings.rs memakai <label>); tingginya minimal 44px. */
+  .toggle-row { min-height: 44px; cursor: pointer; }
+  /* Audit UI/UX 7 Des 2026 (#6): composer Room menempel di bawah
+     layar supaya tombol Kirim tidak terkubur di bawah kartu-kartu
+     room. Margin negatif membuatnya selebar konten. */
+  .composer {
+    position: sticky;
+    bottom: 0;
+    z-index: 20;
+    margin: 16px -16px -16px;
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+  }
   .sidebar {
     position: fixed; left: 0; top: 0; bottom: 0;
     transform: translateX(-100%);

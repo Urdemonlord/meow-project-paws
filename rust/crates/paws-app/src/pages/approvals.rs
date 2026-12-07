@@ -208,7 +208,7 @@ pub fn ApprovalsPage() -> impl IntoView {
                     <PawsInput value=form_intent placeholder="Intent (opsional), mis. kirim-laporan" aria_label="Intent".to_string()/>
                     <PawsInput value=form_pattern placeholder="Pola perintah (opsional), mis. kirim ke tim" aria_label="Pola perintah".to_string()/>
                     <div style="display: flex; gap: 8px; align-items: center;">
-                        <PawsButton on_click=Callback::new(submit_rule)>{move || if editing_id.get().is_some() { "Simpan perubahan" } else { "Tambah aturan" }}</PawsButton>
+                        <PawsButton disabled=form_busy on_click=Callback::new(submit_rule)>{move || if form_busy.get() { "Menyimpan…" } else if editing_id.get().is_some() { "Simpan perubahan" } else { "Tambah aturan" }}</PawsButton>
                         <Show when=move || editing_id.get().is_some() fallback=|| ()>
                             <PawsButton variant="secondary" on_click=Callback::new(move |_| clear_form())>"Batal"</PawsButton>
                         </Show>
@@ -334,7 +334,7 @@ pub fn ApprovalsPage() -> impl IntoView {
                                 <h2 class="panel-title" style="margin-top: 8px;">{approval.title}</h2>
                                 <p class="muted">{approval.reason}</p>
                                 <p class="muted">{"Perintah persis: "}<code>{redact_secrets(&approval.command).0}</code></p>
-                                <div style="display: flex; gap: 8px; justify-content: flex-end;">
+                                <div style="display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap;">
                                     <PawsButton on_click=Callback::new(move |_| {
                                         // Bump the sequence so the
                                         // confirm dialog below is
@@ -347,14 +347,14 @@ pub fn ApprovalsPage() -> impl IntoView {
                                         confirm_show.set(true);
                                     })>"Setujui"</PawsButton>
                                     <PawsButton variant="secondary" on_click=Callback::new(move |_| decide(id_reject.clone(), false))>"Tolak"</PawsButton>
-                                    <PawsButton variant="secondary" on_click=Callback::new(move |_| {
+                                    <PawsButton variant="secondary" title="Selalu izinkan (person; routine tetap ditolak)".to_string() on_click=Callback::new(move |_| {
                                         let cmd = approval.command.clone();
                                         let tool = if cmd.starts_with("zapsend") { "send_transfer" } else if cmd.starts_with("sebarin") { "publish_social" } else if cmd.contains("email") { "send_mail" } else { "create_task" };
                                         // Scope the rule to the first
                                         // live project, not the seed id.
                                         let pid = store.with(|st| st.projects().into_iter().next().map(|p| p.id).unwrap_or_default());
                                         store.update(|s| { s.set_always_allow(tool, &cmd, &pid); });
-                                    })>"Selalu izinkan (person; routine tetap ditolak)"</PawsButton>
+                                    })>"Selalu izinkan"</PawsButton>
                                 </div>
                                 </PawsCardContent>
                             </PawsCard>

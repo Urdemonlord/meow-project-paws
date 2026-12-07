@@ -429,11 +429,11 @@ pub fn SettingsPage() -> impl IntoView {
                     </PawsCardHeader>
                     <PawsCardContent>
                         <p class="muted">"Permission hanya bisa diubah Founder. Perubahan tersimpan di server dan berlaku untuk semua agent."</p>
-                        <div class="toggle-row"><PawsSwitch checked=sw_agent_move_todo/><span>"Agent boleh memindahkan todo sendiri"</span></div>
-                        <div class="toggle-row"><PawsSwitch checked=sw_agent_send/><span>"Agent boleh mengirim pesan tanpa persetujuan"</span></div>
-                        <div class="toggle-row"><PawsSwitch checked=sw_guest_read/><span>"Tamu bisa membaca dokumen publik"</span></div>
-                        <div class="toggle-row"><PawsSwitch checked=sw_new_member/><span>"Anggota baru butuh persetujuan founder"</span></div>
-                        <div class="toggle-row"><PawsSwitch checked=sw_routine_watcher/><span>"Routine watcher jalan (matikan untuk menjeda semua routine)"</span></div>
+                        <label class="toggle-row"><PawsSwitch checked=sw_agent_move_todo/><span>"Agent boleh memindahkan todo sendiri"</span></label>
+                        <label class="toggle-row"><PawsSwitch checked=sw_agent_send/><span>"Agent boleh mengirim pesan tanpa persetujuan"</span></label>
+                        <label class="toggle-row"><PawsSwitch checked=sw_guest_read/><span>"Tamu bisa membaca dokumen publik"</span></label>
+                        <label class="toggle-row"><PawsSwitch checked=sw_new_member/><span>"Anggota baru butuh persetujuan founder"</span></label>
+                        <label class="toggle-row"><PawsSwitch checked=sw_routine_watcher/><span>"Routine watcher jalan (matikan untuk menjeda semua routine)"</span></label>
                         <p class="muted">"Routine watcher: saat mati, tidak ada routine yang dieksekusi sampai dinyalakan lagi; halaman Routines tetap bisa dibuka. Pengaturan ini tersimpan di server dan tetap berlaku setelah restart."</p>
                     </PawsCardContent>
                 </PawsCard>
