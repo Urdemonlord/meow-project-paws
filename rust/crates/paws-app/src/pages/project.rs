@@ -81,7 +81,7 @@ pub fn ProjectPage() -> impl IntoView {
     let activity = move || {
         let pid = project_id();
         store.with(|s| {
-            let mut items: Vec<(String, String)> = Vec::new();
+            let mut items: Vec<(String, String, String)> = Vec::new();
             let mut messages = Vec::new();
             for room in s.rooms_for_project(&pid) {
                 for m in s.messages_for_room(&room.id) {
@@ -94,6 +94,7 @@ pub fn ProjectPage() -> impl IntoView {
                 items.push((
                     format!("{} di #{}: {}", m.sender, room_name, text),
                     paws_core::format_relative_time(m.created_at, now.get()),
+                    m.id.clone(),
                 ));
             }
             for t in s.tasks_for_project(&pid).into_iter().take(5) {
@@ -102,7 +103,7 @@ pub fn ProjectPage() -> impl IntoView {
                 } else {
                     format!("{} | jatuh tempo {}", t.status.label(), t.due)
                 };
-                items.push((format!("Task \"{}\"", t.title), meta));
+                items.push((format!("Task \"{}\"", t.title), meta, t.id.clone()));
             }
             items
         })
@@ -365,8 +366,8 @@ pub fn ProjectPage() -> impl IntoView {
                 <p class="muted">"Diturunkan dari pesan room dan task di store bersama, bukan log kejadian."</p>
                 <For
                     each=activity
-                    key=|(text, meta)| (text.clone(), meta.clone())
-                    children=move |(text, meta)| {
+                    key=|(_, _, id)| id.clone()
+                    children=move |(text, meta, _)| {
                         view! {
                             <div class="list-row">
                                 <span class="list-row-title">{text}</span>
