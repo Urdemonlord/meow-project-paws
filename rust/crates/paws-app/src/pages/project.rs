@@ -3,6 +3,7 @@ use leptos_router::components::A;
 use leptos_router::hooks::use_params_map;
 use paws_core::{AgentStatus, MemoryStore, Task, TaskStatus, WorkspaceStore};
 
+use crate::app::NowMs;
 use crate::components::{Avatar, Badge, ConfirmModal, PageHeader};
 use leptos_router::hooks::use_navigate;
 
@@ -12,6 +13,11 @@ use leptos_router::hooks::use_navigate;
 #[component]
 pub fn ProjectPage() -> impl IntoView {
     let store = use_context::<RwSignal<MemoryStore>>().expect("store context");
+    // Phase 32: ticking clock for relative message ages (see
+    // `NowMs` in `app.rs`).
+    let now = use_context::<NowMs>()
+        .map(|n| n.0)
+        .unwrap_or_else(|| RwSignal::new(js_sys::Date::now() as i64));
     let params = use_params_map();
     let project_id = move || {
         params
@@ -70,7 +76,8 @@ pub fn ProjectPage() -> impl IntoView {
 
     // Activity derived from shared state: recent messages from the
     // project's rooms (newest first), then the project's board tasks.
-    // This is not an event log; there is no timestamp source yet.
+    // This is not an event log; message ages render from `created_at`
+    // via `format_relative_time` (Phase 32).
     let activity = move || {
         let pid = project_id();
         store.with(|s| {
@@ -84,7 +91,10 @@ pub fn ProjectPage() -> impl IntoView {
             messages.reverse();
             for (m, room_name) in messages.into_iter().take(5) {
                 let text: String = m.text.chars().take(80).collect();
-                items.push((format!("{} di #{}: {}", m.sender, room_name, text), m.time));
+                items.push((
+                    format!("{} di #{}: {}", m.sender, room_name, text),
+                    paws_core::format_relative_time(m.created_at, now.get()),
+                ));
             }
             for t in s.tasks_for_project(&pid).into_iter().take(5) {
                 let meta = if t.due.is_empty() {
