@@ -347,14 +347,14 @@ pub fn ApprovalsPage() -> impl IntoView {
                                         confirm_show.set(true);
                                     })>"Setujui"</PawsButton>
                                     <PawsButton variant="secondary" on_click=Callback::new(move |_| decide(id_reject.clone(), false))>"Tolak"</PawsButton>
-                                    <PawsButton variant="secondary" title="Selalu izinkan (person; routine tetap ditolak)".to_string() on_click=Callback::new(move |_| {
+                                    <PawsButton variant="secondary" on_click=Callback::new(move |_| {
                                         let cmd = approval.command.clone();
                                         let tool = if cmd.starts_with("zapsend") { "send_transfer" } else if cmd.starts_with("sebarin") { "publish_social" } else if cmd.contains("email") { "send_mail" } else { "create_task" };
                                         // Scope the rule to the first
                                         // live project, not the seed id.
                                         let pid = store.with(|st| st.projects().into_iter().next().map(|p| p.id).unwrap_or_default());
                                         store.update(|s| { s.set_always_allow(tool, &cmd, &pid); });
-                                    })>"Selalu izinkan"</PawsButton>
+                                    })>"Selalu izinkan (person; routine tetap ditolak)"</PawsButton>
                                 </div>
                                 </PawsCardContent>
                             </PawsCard>
