@@ -59,6 +59,12 @@ pub fn DelegatePage() -> impl IntoView {
     let ext_selected = RwSignal::new(None::<(String, String)>);
     let ext_agents = RwSignal::new(Vec::<serde_json::Value>::new());
     let ext_agents_error = RwSignal::new(None::<String>);
+    // Audit UI/UX 7 Des 2026 (#8): daftar agent luar dimuat async
+    // saat halaman dibuka. Tanpa sinyal loading, daftar yang masih
+    // kosong langsung dirender sebagai "Belum ada agent luar"
+    // (false empty state). Sinyal ini dibaca fallback di bawah.
+    let a2a_loading = RwSignal::new(true);
+    let ext_loading = RwSignal::new(true);
     let delegate_error = RwSignal::new(None::<String>);
     let done = RwSignal::new(None::<(String, String, String)>);
 
@@ -79,6 +85,7 @@ pub fn DelegatePage() -> impl IntoView {
                 }
                 Err(e) => a2a_remotes_error.set(Some(e)),
             }
+            a2a_loading.set(false);
         });
         // Phase 31: invited external agents, same load-on-open.
         leptos::task::spawn_local(async move {
@@ -94,12 +101,22 @@ pub fn DelegatePage() -> impl IntoView {
                 }
                 Err(e) => ext_agents_error.set(Some(e)),
             }
+            ext_loading.set(false);
         });
     });
 
     let delegate = move || {
         let task_title = title.get().trim().to_string();
         if task_title.is_empty() {
+            return;
+        }
+        // Audit UI/UX 7 Des 2026 (#14): delegasi bersifat sinkron
+        // (satu klik = satu task baru). Sesudah sukses, kartu "Tugas
+        // didelegasikan" tampil tapi form tetap terpasang, jadi klik
+        // kedua / Enter kedua membuat task duplikat dengan judul
+        // sama. Tolak klik lanjutan sampai pengguna mengetik judul
+        // baru (on:input di bawah membersihkan `done`).
+        if done.get().is_some() {
             return;
         }
         delegate_error.set(None);
@@ -207,7 +224,13 @@ pub fn DelegatePage() -> impl IntoView {
                     type="text"
                     placeholder="Tulis tugasnya..."
                     prop:value=move || title.get()
-                    on:input=move |ev| title.set(event_target_value(&ev))
+                    on:input=move |ev| {
+                        title.set(event_target_value(&ev));
+                        // Judul baru = delegasi baru: bersihkan kartu
+                        // sukses sebelumnya supaya tombol aktif lagi
+                        // (lihat guard `done` di delegate()).
+                        done.set(None);
+                    }
                     on:keydown=move |ev| {
                         if ev.key() == "Enter" {
                             delegate();
@@ -279,7 +302,7 @@ pub fn DelegatePage() -> impl IntoView {
                 <Show
                     when=move || !a2a_remotes.get().is_empty()
                     fallback=move || view! {
-                        <p class="muted">"Belum ada agent luar, tambah di Settings."</p>
+                        <p class="muted">{if a2a_loading.get() { "Memuat agent luar…" } else { "Belum ada agent luar, tambah di Settings." }}</p>
                     }
                 >
                     <div style="display: flex; gap: 8px; flex-wrap: wrap;">
@@ -333,7 +356,7 @@ pub fn DelegatePage() -> impl IntoView {
                 <Show
                     when=move || !ext_agents.get().is_empty()
                     fallback=move || view! {
-                        <p class="muted">"Belum ada agent luar, undang di Settings."</p>
+                        <p class="muted">{if ext_loading.get() { "Memuat agent luar…" } else { "Belum ada agent luar, undang di Settings." }}</p>
                     }
                 >
                     <div style="display: flex; gap: 8px; flex-wrap: wrap;">
@@ -400,7 +423,7 @@ pub fn DelegatePage() -> impl IntoView {
                 </div>
 
                 <div style="display: flex; gap: 8px; margin-top: 16px;">
-                    <button class="btn btn-primary" on:click=move |_| delegate()>"Delegasikan"</button>
+                    <button class="btn btn-primary" disabled=move || done.get().is_some() on:click=move |_| delegate()>"Delegasikan"</button>
                     <A href="/agents" attr:class="btn">"Batal"</A>
                 </div>
                 <Show
