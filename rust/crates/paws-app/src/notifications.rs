@@ -53,44 +53,91 @@ fn target_href(store: &MemoryStore, target: &NotificationTarget) -> String {
 fn NotificationRow(notification: Notification, open: RwSignal<bool>) -> impl IntoView {
     let store = use_context::<RwSignal<MemoryStore>>().expect("store context");
     let navigate = use_navigate();
-    let href = store.with(|s| target_href(s, &notification.target));
     let id = notification.id.clone();
-    let title = notification.title.clone();
-    let body = notification.body.clone();
-    let body_empty = body.is_empty();
-    let read = notification.read;
-    let row_style = if read {
-        ""
-    } else {
-        "background: var(--surface-warm);"
+    // Reactive by id, like the Dashboard and Projects rows: the
+    // keyed `For` builds this row once, so read state, title, and
+    // body must follow the store or Mark all read leaves the row
+    // looking unread until the panel remounts.
+    let current = {
+        let id = id.clone();
+        let fallback = notification.clone();
+        move || {
+            store.with(|s| {
+                s.notifications()
+                    .into_iter()
+                    .find(|n| n.id == id)
+                    .unwrap_or_else(|| fallback.clone())
+            })
+        }
     };
-    let row_label = if read {
-        title.clone()
-    } else {
-        format!("Unread: {title}")
+    let read = {
+        let current = current.clone();
+        move || current().read
     };
-    let title_style = if read {
-        "font-weight: 400;"
-    } else {
-        "font-weight: 600;"
+    let row_style = {
+        let read = read.clone();
+        move || {
+            if read() {
+                ""
+            } else {
+                "background: var(--surface-warm);"
+            }
+        }
     };
+    let row_label = {
+        let current = current.clone();
+        move || {
+            let n = current();
+            if n.read {
+                n.title
+            } else {
+                format!("Unread: {}", n.title)
+            }
+        }
+    };
+    let title_style = {
+        let read = read.clone();
+        move || {
+            if read() {
+                "font-weight: 400;"
+            } else {
+                "font-weight: 600;"
+            }
+        }
+    };
+    let title = {
+        let current = current.clone();
+        move || current().title
+    };
+    // Memo is Copy, so the `Show` children closure below can
+    // render it on every toggle without moving a closure out.
+    let body = {
+        let current = current.clone();
+        Memo::new(move |_| current().body)
+    };
+    let has_body = {
+        let current = current.clone();
+        move || !current().body.is_empty()
+    };
+    let unread = move || !read();
 
     view! {
         <button type="button" class="list-row bell-row" style=row_style aria-label=row_label on:click=move |_| {
+            let href = store.with(|s| target_href(s, &current().target));
             store.update(|s| { s.mark_notification_read(&id); });
             open.set(false);
             navigate(&href, Default::default());
         }>
             <Show
-                when=move || !read
+                when=unread
                 fallback=|| view! { <span style="width: 8px; flex-shrink: 0;"/> }
             >
                 <span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: var(--accent-text); flex-shrink: 0; margin-top: 6px;"/>
             </Show>
             <span class="list-row-title">
                 <span style=title_style>{title}</span>
-                <Show when=move || !body_empty>
-                    <span class="muted" style="display: block;">{body.clone()}</span>
+                <Show when=has_body>
+                    <span class="muted" style="display: block;">{move || body.get()}</span>
                 </Show>
             </span>
         </button>
@@ -223,5 +270,24 @@ pub fn NotificationsBell() -> impl IntoView {
                 </div>
             </Show>
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::target_href;
+    use paws_core::{MemoryStore, NotificationTarget};
+
+    #[test]
+    fn target_href_routes_page_and_email_targets() {
+        let store = MemoryStore::new();
+        assert_eq!(
+            target_href(&store, &NotificationTarget::Page("/tasks".to_string())),
+            "/tasks"
+        );
+        assert_eq!(
+            target_href(&store, &NotificationTarget::Email("mail-1".to_string())),
+            "/mail"
+        );
     }
 }

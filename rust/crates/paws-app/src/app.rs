@@ -439,9 +439,9 @@ pub fn App() -> impl IntoView {
             <Router>
                 <CommandPalette/>
                 <div class="shell">
-                    <Sidebar drawer=drawer_open/>
+                    <Sidebar drawer=drawer_open load_state=load_state/>
                     <div class="shell-main">
-                        <Topbar drawer=drawer_open/>
+                        <Topbar drawer=drawer_open load_state=load_state/>
                         <Show when=move || stale_version.get()>
                             <div class="stale-banner" role="alert">
                                 <span>

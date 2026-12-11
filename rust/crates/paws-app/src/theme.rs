@@ -22,7 +22,7 @@
 //!   with an inline style for exactly this reason.
 //! * `--accent`: Paws: the strong action colour; shadcn: a subtle
 //!   hover background. This theme keeps the Paws value (`#155DFC`
-//!   light, `#2B7FFF` dark) with white `--accent-foreground`, so
+//!   in both modes) with white `--accent-foreground`, so
 //!   legacy consumers (unread dot, selected-agent border, focus)
 //!   stay visible: `#155DFC` on white is 5.25:1. The pale
 //!   `#EFF6FF` wash lives on as `--accent-soft` / `--blue-50` in
@@ -132,7 +132,7 @@ pub const PAWS_THEME: SsTheme = SsTheme {
   --secondary-foreground: #F3EFE7;
   --muted: #A39A87;
   --muted-foreground: #A39A87;
-  --accent: #2B7FFF;
+  --accent: #155DFC;
   --accent-foreground: #FFFFFF;
   --destructive: #F87171;
   --destructive-foreground: #221D17;

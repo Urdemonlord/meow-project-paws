@@ -1249,9 +1249,10 @@ button:active, .btn:active, .pill:active, .icon-button:active { transform: scale
   .shell-footer {
     padding-bottom: calc(24px + var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px));
   }
-  /* The sticky room composer rests on top of the bar, not under it. */
+  /* The sticky room composer rests on top of the bar, not under
+     it, with the same grown-bar reserve the content gets. */
   .composer {
-    bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px));
+    bottom: calc(var(--bottom-nav-height) + 48px + env(safe-area-inset-bottom, 0px));
   }
 }
 
@@ -1299,7 +1300,10 @@ kbd { border-radius: var(--radius-kbd); border-color: var(--border-control); }
   --info-soft: #172554;
   --danger-soft: #450A0A;
   --meow-soft: #4A1025;
-  --accent: #2B7FFF;
+  /* White text on the old dark accent #2B7FFF measured 3.76:1,
+     below AA for normal text. #155DFC (blue-600, same as light
+     accent-text and dark primary) measures 5.25:1 with white. */
+  --accent: #155DFC;
   --accent-soft: #172554;
   --focus-inner: #1E1A15;
   --focus-outer: #93C5FD;
@@ -1511,12 +1515,13 @@ button:disabled, .btn:disabled, .pill:disabled {
   .shell-footer {
     padding-bottom: calc(24px + var(--bottom-nav-height) + 48px + env(safe-area-inset-bottom, 0px));
   }
-  /* N10: the composer rests on the bar. When the software
-     keyboard opens it covers the bar; CSS alone cannot measure
-     the keyboard, so the offset stays bar height and the gap
+  /* N10: the composer rests on the bar, with the same grown-bar
+     reserve as the content padding above, so a wrapped-label bar
+     never covers it. When the software keyboard opens it covers
+     the bar; CSS alone cannot measure the keyboard, so the gap
      above the keyboard is a documented platform limit. */
   .composer {
-    bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px));
+    bottom: calc(var(--bottom-nav-height) + 48px + env(safe-area-inset-bottom, 0px));
   }
 }
 

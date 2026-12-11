@@ -7,9 +7,8 @@ use paws_core::{MemoryStore, Priority, Task, TaskStatus, TaskUpdate, WorkspaceSt
 use crate::app::{NowMs, SessionUser};
 use crate::components::{
     focus_selector, session_identity, ConfirmModal, PageHeader, PawsBadge, PawsButton, PawsInput,
-    PawsSelect, PawsTable,
-    PawsTableBody, PawsTableCell, PawsTableHead, PawsTableHeader, PawsTableRow, PawsTabs,
-    PawsTabsContent, PawsTabsList, PawsTabsTrigger, PawsTextarea,
+    PawsSelect, PawsTable, PawsTableBody, PawsTableCell, PawsTableHead, PawsTableHeader,
+    PawsTableRow, PawsTabs, PawsTabsContent, PawsTabsList, PawsTabsTrigger, PawsTextarea,
 };
 use crate::markdown::render_markdown_simple;
 
@@ -132,6 +131,24 @@ const DRAWER_STYLE: &str = "position: fixed; top: 0; right: 0; bottom: 0; width:
 const BACKDROP_STYLE: &str =
     "position: fixed; inset: 0; background: rgba(34, 29, 23, 0.5); z-index: 45;";
 
+/// Percent-encode one query key or value (RFC 3986 unreserved
+/// characters stay literal, everything else becomes `%XX` over
+/// the UTF-8 bytes). Query values come back from the router
+/// decoded, so writing them raw would let a value containing
+/// `&`, `=`, `#`, or a space corrupt the rewritten query.
+fn percent_encode_query_component(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                out.push(byte as char);
+            }
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
+
 fn status_from_value(value: &str) -> Option<TaskStatus> {
     match value {
         "Todo" => Some(TaskStatus::Todo),
@@ -253,7 +270,11 @@ pub fn BoardPage() -> impl IntoView {
     let view_tab = RwSignal::new(initial_view.to_string());
     let last_query_view = RwSignal::new(initial_query_view);
     // Query to tab: only a query change from outside (nav click,
-    // back button, pasted URL) moves the tab.
+    // back button, pasted URL) moves the tab. The Board nav link
+    // carries an explicit `view=board`, so clicking it from
+    // Timeline, Calendar, or Table (where the query has no `view`)
+    // is a real query change and lands here; the tab effect below
+    // then rewrites the query without `view`.
     Effect::new(move |_| {
         let current = query.read().get("view");
         if current != last_query_view.get_untracked() {
@@ -290,7 +311,13 @@ pub fn BoardPage() -> impl IntoView {
                 .read_untracked()
                 .latest_values()
                 .filter(|(k, _)| &***k != "view")
-                .map(|(k, v)| format!("{k}={v}"))
+                .map(|(k, v)| {
+                    format!(
+                        "{}={}",
+                        percent_encode_query_component(k),
+                        percent_encode_query_component(v)
+                    )
+                })
                 .collect();
             if let Some(view) = &desired {
                 params.push(format!("view={view}"));
@@ -1324,5 +1351,75 @@ pub fn BoardPage() -> impl IntoView {
                 })
             />
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        days_in_month, is_leap_year, month_name, parse_due, percent_encode_query_component,
+        priority_from_value, priority_tone, status_from_value, status_tone, weekday,
+    };
+    use paws_core::{Priority, TaskStatus};
+
+    #[test]
+    fn percent_encode_query_component_escapes_special_characters() {
+        assert_eq!(percent_encode_query_component("view"), "view");
+        assert_eq!(percent_encode_query_component("a b"), "a%20b");
+        assert_eq!(percent_encode_query_component("a&b=c"), "a%26b%3Dc");
+        assert_eq!(percent_encode_query_component("a#b?d"), "a%23b%3Fd");
+        assert_eq!(percent_encode_query_component("a+b"), "a%2Bb");
+        assert_eq!(percent_encode_query_component("~ok-._"), "~ok-._");
+        // Non-ASCII encodes per UTF-8 byte.
+        assert_eq!(percent_encode_query_component("é"), "%C3%A9");
+        assert_eq!(percent_encode_query_component(""), "");
+    }
+
+    #[test]
+    fn parse_due_accepts_real_dates_only() {
+        assert_eq!(parse_due("2026-12-11"), Some((2026, 12, 11)));
+        assert_eq!(parse_due("2024-02-29"), Some((2024, 2, 29)));
+        assert_eq!(parse_due("2026-02-29"), None);
+        assert_eq!(parse_due("2026-13-01"), None);
+        assert_eq!(parse_due("2026-00-10"), None);
+        assert_eq!(parse_due("besok"), None);
+        assert_eq!(parse_due("2026-12"), None);
+    }
+
+    #[test]
+    fn calendar_helpers_match_known_dates() {
+        assert!(is_leap_year(2024));
+        assert!(!is_leap_year(2026));
+        assert!(is_leap_year(2000));
+        assert!(!is_leap_year(1900));
+        assert_eq!(days_in_month(2024, 2), 29);
+        assert_eq!(days_in_month(2026, 2), 28);
+        assert_eq!(days_in_month(2026, 4), 30);
+        assert_eq!(days_in_month(2026, 12), 31);
+        // 2026-12-11 is a Friday (5), 2026-01-01 a Thursday (4).
+        assert_eq!(weekday(2026, 12, 11), 5);
+        assert_eq!(weekday(2026, 1, 1), 4);
+        assert_eq!(month_name(1), "Januari");
+        assert_eq!(month_name(12), "Desember");
+        assert_eq!(month_name(13), "");
+    }
+
+    #[test]
+    fn status_and_priority_values_round_trip() {
+        assert_eq!(status_from_value("Todo"), Some(TaskStatus::Todo));
+        assert_eq!(
+            status_from_value("InProgress"),
+            Some(TaskStatus::InProgress)
+        );
+        assert_eq!(status_from_value("Review"), Some(TaskStatus::Review));
+        assert_eq!(status_from_value("Done"), Some(TaskStatus::Done));
+        assert_eq!(status_from_value("nope"), None);
+        assert_eq!(priority_from_value("Low"), Some(Priority::Low));
+        assert_eq!(priority_from_value("Urgent"), Some(Priority::Urgent));
+        assert_eq!(priority_from_value("nope"), None);
+        assert_eq!(status_tone(TaskStatus::Done), "success");
+        assert_eq!(status_tone(TaskStatus::Todo), "");
+        assert_eq!(priority_tone(Priority::Urgent), "danger");
+        assert_eq!(priority_tone(Priority::Low), "");
     }
 }

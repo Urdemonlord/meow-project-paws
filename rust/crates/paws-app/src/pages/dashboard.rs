@@ -6,6 +6,16 @@ use paws_core::{AgentStatus, MemoryStore, TaskStatus, WorkspaceStore};
 use crate::app::{SessionUser, SseConnected};
 use crate::components::{active_project_id, assignee_is_session, session_identity, Icon};
 
+/// Hero button label. With no project the button goes to Projects,
+/// so it must not promise a project to continue.
+fn continue_label(has_project: bool) -> &'static str {
+    if has_project {
+        "Continue Project"
+    } else {
+        "View Projects"
+    }
+}
+
 /// Dashboard, FigCraft v52 phase 1. Every number and row comes from
 /// the real store, which syncs with `/api/state`. No sample data from
 /// the mockup enters this page. English UI.
@@ -77,8 +87,7 @@ pub fn Dashboard() -> impl IntoView {
                 .tasks()
                 .into_iter()
                 .filter(|t| {
-                    t.status != TaskStatus::Done
-                        && assignee_is_session(s, &username, &t.assignee)
+                    t.status != TaskStatus::Done && assignee_is_session(s, &username, &t.assignee)
                 })
                 .collect();
             tasks.truncate(5);
@@ -122,7 +131,7 @@ pub fn Dashboard() -> impl IntoView {
                     <h2 class="dash-name">{move || format!("{}.", display_name())}</h2>
                     <p class="dash-sub">"Let's continue your work today."</p>
                     <A href=continue_href attr:class="btn btn-primary dash-continue">
-                        <Icon name="play" size=18/><span>"Continue Project"</span>
+                        <Icon name="play" size=18/><span>{move || continue_label(!is_empty())}</span>
                     </A>
                 </div>
                 <img class="dash-mochi" src="/assets/thinking.png" alt="Mochi, the Paws mascot" width=150 height=150/>
@@ -338,5 +347,16 @@ pub fn Dashboard() -> impl IntoView {
                 </section>
             </div>
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::continue_label;
+
+    #[test]
+    fn continue_label_is_honest_when_workspace_is_empty() {
+        assert_eq!(continue_label(true), "Continue Project");
+        assert_eq!(continue_label(false), "View Projects");
     }
 }
