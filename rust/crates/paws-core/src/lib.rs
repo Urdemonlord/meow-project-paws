@@ -22,6 +22,7 @@
 //! `WorkspaceStore` trait) and sync it to the client over
 //! `/api/state`. See `STORE_CONTRACT.md`, Phase 05.
 
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -254,11 +255,26 @@ pub struct Room {
 /// unavailable or before the epoch: callers treat 0 as "unknown",
 /// never as a real instant, so a broken clock degrades to the
 /// honest "waktu tidak tercatat" fallback instead of a fake time.
+///
+/// On wasm32 `SystemTime::now()` panics ("time not implemented on
+/// this platform"), and this crate compiles into the browser:
+/// `add_message` stamps `created_at` through here, so the panic
+/// killed every composer send before the draft was cleared
+/// (found 12 Dec 2026, live p38). The browser clock is
+/// `js_sys::Date::now()`, the same read `paws-app` already uses
+/// for its relative-time tick.
 pub fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
+    #[cfg(target_arch = "wasm32")]
+    {
+        js_sys::Date::now() as i64
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0)
+    }
 }
 
 /// Wall-clock "HH:MM" in WIB (UTC+7) for an epoch-ms instant.
