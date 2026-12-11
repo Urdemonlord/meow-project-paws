@@ -175,7 +175,7 @@ pub fn SocialPage() -> impl IntoView {
                     configured && !reachable
                 }).unwrap_or(false)
             }>
-                <p style="color: #991B1B;">{move || social_status.get().and_then(|st| st.get("last_error").and_then(|v| v.as_str()).map(str::to_string)).unwrap_or_default()}</p>
+                <p style="color: var(--danger-text);">{move || social_status.get().and_then(|st| st.get("last_error").and_then(|v| v.as_str()).map(str::to_string)).unwrap_or_default()}</p>
             </Show>
             <Show when=move || accounts.get().is_empty() fallback=|| ()>
                 <p class="muted">"Belum ada akun Sebarin yang terhubung. Akun ditambahkan di Sebarin (dashboard Sebarin), lalu muncul di sini sebagai pilihan target draft."</p>
@@ -222,7 +222,7 @@ pub fn SocialPage() -> impl IntoView {
                             .flatten()
                     }).is_some()
                 }>
-                    <p style="color: #991B1B;">{move || social_status.get().and_then(|st| st.get("last_error").and_then(|v| v.as_str()).map(str::to_string)).unwrap_or_default()}</p>
+                    <p style="color: var(--danger-text);">{move || social_status.get().and_then(|st| st.get("last_error").and_then(|v| v.as_str()).map(str::to_string)).unwrap_or_default()}</p>
                 </Show>
                 <Show when=move || {
                     social_status.get().map(|st| !st.get("configured").and_then(|v| v.as_bool()).unwrap_or(false)).unwrap_or(false)
@@ -230,7 +230,7 @@ pub fn SocialPage() -> impl IntoView {
                     <p class="muted">"Belum dikonfigurasi: atur SEBARIN_API_KEY di env server, lalu restart. Draft tetap bisa dibuat dan disetujui, tapi tidak dikirim sampai kunci dipasang."</p>
                 </Show>
                 <Show when=move || accounts_error.get().is_some()>
-                    <p style="color: #991B1B;">{move || accounts_error.get().unwrap_or_default()}</p>
+                    <p style="color: var(--danger-text);">{move || accounts_error.get().unwrap_or_default()}</p>
                 </Show>
             </section>
 
@@ -290,13 +290,13 @@ pub fn SocialPage() -> impl IntoView {
                         <p style="color: var(--success);">{move || create_notice.get().unwrap_or_default()}</p>
                     </Show>
                     <Show when=move || create_error.get().is_some()>
-                        <p style="color: #991B1B;">{move || create_error.get().unwrap_or_default()}</p>
+                        <p style="color: var(--danger-text);">{move || create_error.get().unwrap_or_default()}</p>
                     </Show>
                 </div>
             </section>
 
             <Show when=move || cancel_error.get().is_some()>
-                <p style="color: #991B1B; margin-top: 12px;">{move || cancel_error.get().unwrap_or_default()}</p>
+                <p style="color: var(--danger-text); margin-top: 12px;">{move || cancel_error.get().unwrap_or_default()}</p>
             </Show>
 
             <div class="stagger" style="margin-top: 16px;">
@@ -367,7 +367,7 @@ pub fn SocialPage() -> impl IntoView {
                                     {sebarin_text}
                                 </p>
                                 {error_present.then(|| view! {
-                                    <p style="color: #991B1B; font-size: 13px;">{error_text}</p>
+                                    <p style="color: var(--danger-text); font-size: 13px;">{error_text}</p>
                                 })}
                                 {is_draft.then(|| view! {
                                     <div style="display: flex; gap: 12px; flex-wrap: wrap; margin-top: 8px;">

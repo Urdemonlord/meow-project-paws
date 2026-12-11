@@ -95,7 +95,7 @@ pub fn ProjectsPage() -> impl IntoView {
                 />
                 <Show when=move || projects().is_empty() fallback=|| ()>
                     <div class="empty-state">
-                        <img src="/assets/thinking.png" alt="Mochi, the Paws mascot"/>
+                        <img src="/assets/thinking.png" alt="" width=96 height=96/>
                         <h2>"No projects yet"</h2>
                         <p>"Create your first project. Its rooms, board, documents, and agents will live together here."</p>
                     </div>
@@ -114,7 +114,7 @@ pub fn ArchivedProjectsPage() -> impl IntoView {
     view! {
         <div class="page">
             <section class="panel empty-state">
-                <img src="/assets/thinking.png" alt="Mochi, the Paws mascot"/>
+                <img src="/assets/thinking.png" alt="" width=96 height=96/>
                 <h2>"No archived projects"</h2>
                 <p>"Archiving is not available yet. When it ships, projects you put away will wait here, ready to restore."</p>
                 <A href="/projects" attr:class="btn btn-primary new-project-btn">"Open Projects"</A>
@@ -197,7 +197,7 @@ pub fn DocumentsPage() -> impl IntoView {
                 />
                 <Show when=move || documents().is_empty() fallback=|| ()>
                     <div class="empty-state">
-                        <img src="/assets/thinking.png" alt="Mochi, the Paws mascot"/>
+                        <img src="/assets/thinking.png" alt="" width=96 height=96/>
                         <h2>"No documents yet"</h2>
                         <p>"Documents you create inside a project will show up here."</p>
                     </div>
@@ -215,7 +215,7 @@ pub fn RepositoryPage() -> impl IntoView {
     view! {
         <div class="page">
             <section class="panel empty-state">
-                <img src="/assets/thinking.png" alt="Mochi, the Paws mascot"/>
+                <img src="/assets/thinking.png" alt="" width=96 height=96/>
                 <h2>"No repository connected"</h2>
                 <p>"Paws does not read your code repositories yet. When that integration ships, connected repositories will appear here."</p>
                 <A href="/projects" attr:class="btn btn-primary new-project-btn">"Open Projects"</A>
@@ -299,7 +299,7 @@ pub fn NotificationsPage() -> impl IntoView {
                 />
                 <Show when=move || notifications().is_empty() fallback=|| ()>
                     <div class="empty-state">
-                        <img src="/assets/thinking.png" alt="Mochi, the Paws mascot"/>
+                        <img src="/assets/thinking.png" alt="" width=96 height=96/>
                         <h2>"Nothing new"</h2>
                         <p>"When agents finish work or something needs you, it will show up here."</p>
                     </div>

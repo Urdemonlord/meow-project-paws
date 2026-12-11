@@ -2,7 +2,7 @@ use leptos::prelude::*;
 use leptos_router::hooks::use_navigate;
 use paws_core::{MemoryStore, Notification, NotificationTarget, WorkspaceStore};
 
-use crate::components::Icon;
+use crate::components::{focus_selector, Icon};
 
 /// Target route for a notification, per the Phase 03 scope. Task and
 /// Document navigate to their page only; the specific task or document
@@ -60,9 +60,14 @@ fn NotificationRow(notification: Notification, open: RwSignal<bool>) -> impl Int
     let body_empty = body.is_empty();
     let read = notification.read;
     let row_style = if read {
-        "cursor: pointer;"
+        ""
     } else {
-        "cursor: pointer; background: var(--surface-warm);"
+        "background: var(--surface-warm);"
+    };
+    let row_label = if read {
+        title.clone()
+    } else {
+        format!("Unread: {title}")
     };
     let title_style = if read {
         "font-weight: 400;"
@@ -71,7 +76,7 @@ fn NotificationRow(notification: Notification, open: RwSignal<bool>) -> impl Int
     };
 
     view! {
-        <div class="list-row" style=row_style on:click=move |_| {
+        <button type="button" class="list-row bell-row" style=row_style aria-label=row_label on:click=move |_| {
             store.update(|s| { s.mark_notification_read(&id); });
             open.set(false);
             navigate(&href, Default::default());
@@ -80,15 +85,15 @@ fn NotificationRow(notification: Notification, open: RwSignal<bool>) -> impl Int
                 when=move || !read
                 fallback=|| view! { <span style="width: 8px; flex-shrink: 0;"/> }
             >
-                <span style="width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex-shrink: 0; margin-top: 6px;"/>
+                <span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: var(--accent-text); flex-shrink: 0; margin-top: 6px;"/>
             </Show>
-            <div class="list-row-title">
-                <div style=title_style>{title}</div>
+            <span class="list-row-title">
+                <span style=title_style>{title}</span>
                 <Show when=move || !body_empty>
-                    <div class="muted">{body.clone()}</div>
+                    <span class="muted" style="display: block;">{body.clone()}</span>
                 </Show>
-            </div>
-        </div>
+            </span>
+        </button>
     }
 }
 
@@ -108,11 +113,21 @@ pub fn NotificationsBell() -> impl IntoView {
             .any(|n| n.group != "Hari ini" && n.group != "Kemarin")
     };
 
+    Effect::new(move |_| {
+        if open.get() {
+            focus_selector(".bell-mark-read");
+        }
+    });
+
     view! {
         <div style="position: relative;">
             <button
+                type="button"
+                id="notifications-bell-button"
                 class="icon-button bell"
                 aria-label="Alerts"
+                aria-haspopup="dialog"
+                aria-expanded=move || open.get().to_string()
                 on:click=move |_| open.update(|v| *v = !*v)
             >
                 <Icon name="bell" size=18/>
@@ -123,14 +138,23 @@ pub fn NotificationsBell() -> impl IntoView {
                     on:click=move |_| open.set(false)
                 />
                 <div
-                    class="card"
-                    style="position: absolute; top: 40px; right: 0; width: 320px; max-height: 420px; overflow-y: auto; z-index: 50; padding: 0;"
+                    class="card bell-panel"
+                    role="dialog"
+                    aria-label="Notifications"
+                    style="position: absolute; top: 48px; right: 0; max-height: 420px; overflow-y: auto; z-index: 50; padding: 0;"
+                    on:keydown=move |ev: leptos::ev::KeyboardEvent| {
+                        if ev.key() == "Escape" {
+                            ev.prevent_default();
+                            open.set(false);
+                            focus_selector("#notifications-bell-button");
+                        }
+                    }
                 >
                     <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--border);">
                         <span class="panel-title">"Notifications"</span>
                         <button
-                            class="btn"
-                            style="font-size: 12px; padding: 4px 8px;"
+                            type="button"
+                            class="btn bell-mark-read"
                             on:click=move |_| {
                                 store.update(|s| s.mark_all_notifications_read());
                             }

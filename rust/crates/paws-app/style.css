@@ -1265,3 +1265,271 @@ button:active, .btn:active, .pill:active, .icon-button:active { transform: scale
 .project-row + .notification-row, .notification-row + .project-row {
   border-top: 1px solid var(--border);
 }
+
+/* FigCraft v54 code fixes (trace B1-B21, navbar N1-N10).
+   Contrast values measured with the WCAG relative luminance
+   formula; ratios noted where a token was chosen for them. */
+
+/* B19: badge radius no longer drags callouts, kbd, and chips
+   into pills. Badges keep the pill; block surfaces get card or
+   chip radius. */
+:root {
+  --radius-callout: 8px;
+  --radius-kbd: 4px;
+  --focus-inner: #FFFFFF;
+  --focus-outer: #155DFC;
+  --presence-online: #15803D;
+  --presence-working: #B45309;
+  --presence-away: #525252;
+}
+.doc-callout { border-radius: var(--radius-callout); }
+kbd { border-radius: var(--radius-kbd); border-color: var(--border-control); }
+.chip, .task-tag, .nav-tag { border-radius: var(--radius-chip); }
+
+/* B5: dark tokens measured, not inherited from light.
+   Badge soft pairs: success #4ADE80/#14532D 5.23, warning
+   #F5B544/#451A03 8.26, info #7CB3F5/#172554 6.73, danger
+   #F87171/#450A0A 5.84. Phase note ink-2 #D8CFC0 on the dark
+   warning soft is 9.70. Border control #A39A87 on dark surface
+   #2A251F is 5.44, above the 3:1 non-text floor. */
+[data-theme="dark"] {
+  --border-control: #A39A87;
+  --success-soft: #14532D;
+  --warning-soft: #451A03;
+  --info-soft: #172554;
+  --danger-soft: #450A0A;
+  --meow-soft: #4A1025;
+  --accent: #2B7FFF;
+  --accent-soft: #172554;
+  --focus-inner: #1E1A15;
+  --focus-outer: #93C5FD;
+  --presence-online: #4ADE80;
+  --presence-working: #F5B544;
+  --presence-away: #B5BAC1;
+  --sidebar-bg: #232529;
+  --sidebar-muted: #B5BAC1;
+}
+[data-theme="dark"] .pill-primary { color: #FFFFFF; }
+[data-theme="dark"] .nav-badge { color: #FFFFFF; }
+[data-theme="dark"] .nav-badge-tasks { color: #1C1917; }
+[data-theme="dark"] .phase-note { color: var(--ink-2); border-color: var(--border-control); }
+[data-theme="dark"] .badge-warning { color: var(--warning); }
+[data-theme="dark"] .singlestage-badge-primary.paws-tone-warning { color: var(--warning); }
+
+/* B7: two-tone focus ring. The white inner ring reads on the
+   blue active pill and the dark sidebar; the blue outer ring
+   reads on paper and white. Neither segment can vanish. */
+:focus-visible {
+  outline: 2px solid var(--focus-inner);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 4px var(--focus-outer);
+}
+.topbar-search:focus-within, .hero-search:focus-within,
+.palette-search:focus-within, .slack-search:focus-within {
+  outline: 2px solid var(--focus-inner);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 4px var(--focus-outer);
+}
+.topbar-search input:focus-visible, .palette-search input:focus-visible,
+.slack-search input:focus-visible, .slack-composer-input:focus-visible,
+.slack-turn-prompt:focus-visible { outline: none; box-shadow: none; }
+.slack-composer-input:focus, .slack-turn-prompt:focus {
+  border-color: var(--slack-secondary);
+  box-shadow: 0 0 0 2px var(--slack-mention);
+}
+
+/* B6: every form control boundary uses border-control, including
+   legacy screens whose inline styles still name --border. The
+   !important is the point: inline style wins over classes. */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+select, textarea { border-color: var(--border-control) !important; }
+.topbar-search input, .palette-search input, .slack-search input {
+  border-color: transparent !important;
+}
+[data-shell="slack"] input:not([type="checkbox"]):not([type="radio"]),
+[data-shell="slack"] select, [data-shell="slack"] textarea {
+  border-color: var(--slack-secondary) !important;
+}
+[data-shell="slack"] .slack-search input { border-color: transparent !important; }
+select, label { cursor: pointer; }
+
+/* B10: touch targets. Desktop nav rows and icon buttons are
+   40px (documented desktop floor, inside the 36 to 44 range);
+   touch layouts keep 44px from the rules above. */
+.nav-item { min-height: 40px; }
+.icon-button { width: 40px; height: 40px; }
+.topbar-logout { min-height: 40px; padding: 8px 12px; font-size: 13px; }
+.view-all {
+  display: inline-flex; align-items: center;
+  min-height: 44px; padding: 0 4px;
+}
+.dash-row-title a { display: inline-flex; align-items: center; min-height: 44px; }
+.bell-mark-read { min-height: 40px; padding: 8px 12px; font-size: 12px; }
+.list-row label, label.list-row { min-height: 44px; }
+/* The focus checkbox keeps its 24px circle but the hit area is
+   the full 44px box. */
+.dash-check {
+  width: 44px; height: 44px; border: none; background: transparent;
+  position: relative;
+}
+.dash-check::before {
+  content: ""; width: 24px; height: 24px; border-radius: 50%;
+  border: 2px solid var(--border-control); background: var(--surface);
+  box-sizing: border-box;
+}
+.dash-check:checked { background: transparent; border-color: transparent; }
+.dash-check:checked::before {
+  background: var(--accent-text); border-color: var(--accent-text);
+}
+.dash-check:checked::after {
+  position: absolute; left: 50%; top: 50%;
+  transform: translate(-50%, -50%);
+}
+
+/* B14: bell panel never overflows a 360px viewport; the toast
+   clears the bottom nav; stat cards stack at zoom widths. */
+.bell-panel { width: min(320px, calc(100vw - 32px)); }
+@media (max-width: 768px) {
+  .toast {
+    bottom: calc(16px + var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px));
+  }
+}
+@media (max-width: 300px) {
+  .stat-grid { grid-template-columns: 1fr; }
+  .stat-card { min-height: 0; }
+}
+
+/* B18/B20: hover, press, disabled, and stat icon contrast.
+   Stat icons: folder #155DFC on white 5.25, check white on
+   #15803D 5.02, documents #6D28D9 on white 7.10. */
+.stat-icon-projects { color: var(--blue-600); }
+.stat-icon-tasks { background: #15803D; }
+.stat-icon-documents { color: #6D28D9; }
+.project-row:hover { background: var(--surface-warm); }
+.notification-row:hover, .bell-row:hover { background: var(--surface-warm); }
+.btn-primary:hover { filter: brightness(1.08); }
+.btn:active, .pill:active, .project-row:active { filter: brightness(0.96); }
+button:disabled, .btn:disabled, .pill:disabled {
+  opacity: 1; color: var(--muted);
+  background: var(--surface-warm); border-color: var(--border-control);
+  cursor: not-allowed;
+}
+.presence-dot.offline { background: #6A6A6A; }
+[data-theme="dark"] .presence-dot.offline { background: #A39A87; }
+
+/* B2: keyboard-openable board surfaces. */
+.kanban-card { cursor: pointer; }
+.kanban-card:focus-visible, .timeline-row:focus-visible,
+.bell-row:focus-visible { outline-offset: -2px; }
+.row-open-button {
+  background: none; border: none; padding: 8px 0; margin: -8px 0;
+  font: inherit; font-weight: 600; color: var(--ink);
+  text-align: left; cursor: pointer; min-height: 44px;
+}
+.timeline-row, .bell-row {
+  width: 100%; background: transparent; border: none;
+  border-bottom: 1px solid var(--border);
+  text-align: left; font: inherit; color: inherit; cursor: pointer;
+  min-height: 44px;
+}
+.timeline-row:last-child, .bell-row:last-child { border-bottom: none; }
+
+/* B3/B4: drawer-only sections. More links and Log out live in
+   the drawer on touch widths; desktop keeps the 11-item nav and
+   the topbar log out, so these blocks hide above 768px. */
+.drawer-more, .drawer-logout { display: none; }
+@media (max-width: 768px) {
+  .drawer-more { display: block; padding: 8px 12px 0; }
+  .drawer-more-label {
+    margin: 12px 8px 6px; font-size: 11px; font-weight: 700;
+    letter-spacing: 0.06em; color: var(--sidebar-muted);
+    text-transform: uppercase;
+  }
+  .drawer-more a {
+    display: flex; align-items: center; gap: 8px;
+    min-height: 44px; padding: 6px 10px;
+    border-radius: var(--radius-control);
+    color: var(--sidebar-text); font-size: var(--text-body);
+  }
+  .drawer-more a:hover { background: rgba(255, 255, 255, 0.08); text-decoration: none; }
+  .drawer-logout {
+    display: flex; align-items: center; gap: 8px;
+    margin: 12px; min-height: 44px; padding: 8px 12px;
+    background: transparent; color: var(--sidebar-text);
+    border: 1px solid var(--sidebar-muted);
+    border-radius: var(--radius-control); font-size: var(--text-body);
+  }
+  /* N2: a closed drawer is out of the tab order and the
+     accessibility tree, not just off screen. */
+  .sidebar {
+    visibility: hidden;
+    transition: transform 0.2s ease, visibility 0s linear 0.2s;
+  }
+  .sidebar.open { visibility: visible; transition: transform 0.2s ease; }
+  .icon-button { width: 44px; height: 44px; }
+}
+
+/* N5/N7: bottom nav matches the light v53 design. Active pill
+   #EFF6FF with a #155DFC border: 5.25 against the white bar and
+   4.82 against the pill, both above the 3:1 non-text floor.
+   Inactive #525252 on white is 7.81. Dark bar #232529, inactive
+   #B5BAC1 is 7.86, active white on #5865F2 is 4.61 with the
+   pill edge 3.33 against the bar. */
+@media (max-width: 768px) {
+  .mobile-bottom-nav {
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    box-shadow: 0 -1px 8px rgba(18, 18, 18, 0.08);
+  }
+  .bottom-nav-item {
+    color: #525252;
+    border: 2px solid transparent;
+    overflow-wrap: anywhere;
+  }
+  .bottom-nav-item:hover { background: var(--surface-warm); }
+  .bottom-nav-item:active { background: var(--blue-100); }
+  .bottom-nav-item.active {
+    background: #EFF6FF; color: #155DFC;
+    border-color: #155DFC; font-weight: 700;
+  }
+  [data-theme="dark"] .mobile-bottom-nav {
+    background: #232529; border-top-color: #31363F;
+  }
+  [data-theme="dark"] .bottom-nav-item { color: #B5BAC1; }
+  [data-theme="dark"] .bottom-nav-item:hover { background: #2B2D31; }
+  [data-theme="dark"] .bottom-nav-item:active { background: #38393E; }
+  [data-theme="dark"] .bottom-nav-item.active {
+    background: #5865F2; color: #FFFFFF; border-color: #5865F2;
+  }
+  /* N3: labels may wrap at 200 percent zoom and the bar grows;
+     content reserves the grown height so nothing hides under
+     the bar. */
+  .content {
+    padding-bottom: calc(16px + var(--bottom-nav-height) + 48px + env(safe-area-inset-bottom, 0px));
+  }
+  .shell-footer {
+    padding-bottom: calc(24px + var(--bottom-nav-height) + 48px + env(safe-area-inset-bottom, 0px));
+  }
+  /* N10: the composer rests on the bar. When the software
+     keyboard opens it covers the bar; CSS alone cannot measure
+     the keyboard, so the offset stays bar height and the gap
+     above the keyboard is a documented platform limit. */
+  .composer {
+    bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* B9: destructive confirm reads as destructive. */
+.btn-danger {
+  background: #B91C1C; border-color: #B91C1C; color: #FFFFFF;
+  font-weight: 600;
+}
+.btn-danger:hover { background: #991B1B; border-color: #991B1B; }
+
+/* B12: loading and error states for the first sync. */
+.sync-state {
+  max-width: 480px; margin: 48px auto; text-align: center;
+  padding: 32px 20px;
+}
+.sync-state h2 { font-size: 18px; margin-bottom: 8px; }
+.sync-state p { color: var(--muted); margin-bottom: 16px; }

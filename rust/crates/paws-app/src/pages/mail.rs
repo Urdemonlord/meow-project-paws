@@ -399,7 +399,7 @@ pub fn MailPage() -> impl IntoView {
                             <p style="color: var(--success);">{move || send_result.get().unwrap_or_default()}</p>
                         </Show>
                         <Show when=move || send_error.get().is_some()>
-                            <p style="color: #991B1B;">{move || send_error.get().unwrap_or_default()}</p>
+                            <p style="color: var(--danger-text);">{move || send_error.get().unwrap_or_default()}</p>
                         </Show>
                     </div>
                 </section>

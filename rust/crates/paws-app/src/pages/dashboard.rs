@@ -3,8 +3,8 @@ use leptos_router::components::A;
 use leptos_router::hooks::use_navigate;
 use paws_core::{AgentStatus, MemoryStore, TaskStatus, WorkspaceStore};
 
-use crate::app::SseConnected;
-use crate::components::{active_project_id, Icon};
+use crate::app::{SessionUser, SseConnected};
+use crate::components::{active_project_id, assignee_is_session, session_identity, Icon};
 
 /// Dashboard, FigCraft v52 phase 1. Every number and row comes from
 /// the real store, which syncs with `/api/state`. No sample data from
@@ -16,6 +16,10 @@ pub fn Dashboard() -> impl IntoView {
         .map(|s| s.0)
         .unwrap_or_else(|| RwSignal::new(false));
     let navigate = use_navigate();
+    let session_user = use_context::<SessionUser>()
+        .map(|u| u.0)
+        .unwrap_or_else(|| RwSignal::new(String::new()));
+    let display_name = move || store.with(|s| session_identity(s, &session_user.get()).0);
 
     let is_empty = move || store.with(|s| s.projects().is_empty());
     let active_projects = move || {
@@ -63,15 +67,19 @@ pub fn Dashboard() -> impl IntoView {
                 .collect::<Vec<_>>()
         })
     };
-    // My Focus: real open tasks assigned to Arya. Done tasks leave
+    // My Focus: real open tasks assigned to the session user.
     // the list, so the checkbox only completes; the change persists
     // through sync.
     let my_focus = move || {
         store.with(|s| {
+            let username = session_user.get();
             let mut tasks: Vec<_> = s
                 .tasks()
                 .into_iter()
-                .filter(|t| t.assignee == "Arya" && t.status != TaskStatus::Done)
+                .filter(|t| {
+                    t.status != TaskStatus::Done
+                        && assignee_is_session(s, &username, &t.assignee)
+                })
                 .collect();
             tasks.truncate(5);
             tasks
@@ -111,18 +119,18 @@ pub fn Dashboard() -> impl IntoView {
             <section class="dash-hero">
                 <div class="dash-hero-text">
                     <p class="dash-welcome">"Welcome back,"</p>
-                    <h2 class="dash-name">"Arya Afendi."</h2>
+                    <h2 class="dash-name">{move || format!("{}.", display_name())}</h2>
                     <p class="dash-sub">"Let's continue your work today."</p>
                     <A href=continue_href attr:class="btn btn-primary dash-continue">
                         <Icon name="play" size=18/><span>"Continue Project"</span>
                     </A>
                 </div>
-                <img class="dash-mochi" src="/assets/thinking.png" alt="Mochi, the Paws mascot"/>
+                <img class="dash-mochi" src="/assets/thinking.png" alt="Mochi, the Paws mascot" width=150 height=150/>
             </section>
 
             <Show when=move || is_empty() fallback=|| ()>
                 <section class="panel empty-state">
-                    <img src="/assets/thinking.png" alt="Mochi, the Paws mascot"/>
+                    <img src="/assets/thinking.png" alt="" width=96 height=96/>
                     <h2>"Your workspace is empty"</h2>
                     <p>"No projects yet. Create the first one and Paws will keep its rooms, board, documents, and agents together."</p>
                     <button class="btn btn-primary new-project-btn" on:click=new_project.clone()>"New project"</button>

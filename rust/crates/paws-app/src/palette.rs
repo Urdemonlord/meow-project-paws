@@ -129,7 +129,7 @@ fn fuzzy_match(query: &str, target: &str) -> bool {
 /// H6 (Phase 18): Tasks, Mail, Sosial and Transfer are in the
 /// sidebar but were missing here, so typing "mail" or "transfer"
 /// in ⌘K never jumped to those pages.
-const PAGES: [(&str, &str, &str); 14] = [
+const PAGES: [(&str, &str, &str); 19] = [
     ("Slack", "/", "home"),
     ("Dashboard", "/dashboard", "layout-dashboard"),
     ("Majelis", "/majelis", "message-square"),
@@ -144,6 +144,11 @@ const PAGES: [(&str, &str, &str); 14] = [
     ("Sosial", "/social", "share-2"),
     ("Transfer", "/transfers", "send"),
     ("Settings", "/settings", "settings"),
+    ("Projects", "/projects", "folder"),
+    ("Archived projects", "/archived-projects", "archive"),
+    ("Documents", "/documents", "file-text"),
+    ("Repository", "/repository", "git-branch"),
+    ("Notifications", "/notifications", "bell"),
 ];
 
 /// Project pages for EVERY project: Board, Notes, and each of its
@@ -552,6 +557,8 @@ pub fn CommandPalette() -> impl IntoView {
                 view! {
                     <button
                         type="button"
+                        role="option"
+                        aria-selected=is_selected.to_string()
                         style=row_style
                         on:click=move |_| run_row(entry_clone.clone())
                         on:mouseenter=move |_| selected.set(i)
@@ -586,15 +593,18 @@ pub fn CommandPalette() -> impl IntoView {
             >
                 <div
                     role="dialog"
+                    aria-modal="true"
                     aria-label="Command palette"
                     style="width: 100%; max-width: 560px; max-height: 70vh; overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 16px 48px rgba(34, 29, 23, 0.25);"
                     on:click=move |ev| ev.stop_propagation()
                 >
-                    <div style="display: flex; align-items: center; gap: 8px; padding: 12px; border-bottom: 1px solid var(--border);">
+                    <div class="palette-search" style="display: flex; align-items: center; gap: 8px; padding: 12px; border-bottom: 1px solid var(--border);">
                         <Icon name="search" size=16/>
                         <input
                             node_ref=input_ref
                             type="search"
+                            aria-label="Search pages, commands, or members"
+                            aria-expanded="true"
                             placeholder="Cari halaman, perintah, atau anggota..."
                             prop:value=move || query.get()
                             on:input=move |ev| {
@@ -626,7 +636,7 @@ pub fn CommandPalette() -> impl IntoView {
                         />
                         <kbd>"⌘K"</kbd>
                     </div>
-                    <div style="padding-bottom: 8px;">
+                    <div role="listbox" aria-label="Results" style="padding-bottom: 8px;">
                         {rows}
                     </div>
                     <div style="display: flex; gap: 16px; padding: 8px 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted);">

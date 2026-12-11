@@ -4,9 +4,10 @@ use leptos_router::hooks::{use_location, use_navigate, use_params_map, use_query
 use leptos_router::NavigateOptions;
 use paws_core::{MemoryStore, Priority, Task, TaskStatus, TaskUpdate, WorkspaceStore};
 
-use crate::app::NowMs;
+use crate::app::{NowMs, SessionUser};
 use crate::components::{
-    ConfirmModal, PageHeader, PawsBadge, PawsButton, PawsInput, PawsSelect, PawsTable,
+    focus_selector, session_identity, ConfirmModal, PageHeader, PawsBadge, PawsButton, PawsInput,
+    PawsSelect, PawsTable,
     PawsTableBody, PawsTableCell, PawsTableHead, PawsTableHeader, PawsTableRow, PawsTabs,
     PawsTabsContent, PawsTabsList, PawsTabsTrigger, PawsTextarea,
 };
@@ -125,8 +126,8 @@ fn month_name(month: u32) -> &'static str {
 
 // style.css has no generic input rule, and board.rs must not edit it,
 // so controls carry their own inline styling.
-const CONTROL_STYLE: &str = "width: 100%; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); font-size: 13px;";
-const TITLE_STYLE: &str = "width: 100%; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); font-size: 15px; font-weight: 600;";
+const CONTROL_STYLE: &str = "width: 100%; padding: 8px 12px; border: 1px solid var(--border-control); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); font-size: 13px;";
+const TITLE_STYLE: &str = "width: 100%; padding: 8px 12px; border: 1px solid var(--border-control); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); font-size: 15px; font-weight: 600;";
 const DRAWER_STYLE: &str = "position: fixed; top: 0; right: 0; bottom: 0; width: min(440px, 92vw); background: var(--surface); border-left: 1px solid var(--border); z-index: 50; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px;";
 const BACKDROP_STYLE: &str =
     "position: fixed; inset: 0; background: rgba(34, 29, 23, 0.5); z-index: 45;";
@@ -179,6 +180,10 @@ pub fn BoardPage() -> impl IntoView {
     let now = use_context::<NowMs>()
         .map(|n| n.0)
         .unwrap_or_else(|| RwSignal::new(js_sys::Date::now() as i64));
+    let session_user = use_context::<SessionUser>()
+        .map(|u| u.0)
+        .unwrap_or_else(|| RwSignal::new(String::new()));
+    let author_name = move || store.with(|s| session_identity(s, &session_user.get()).0);
     let params = use_params_map();
     let project_id = move || {
         params
@@ -371,6 +376,11 @@ pub fn BoardPage() -> impl IntoView {
     let checklist_title = RwSignal::new(String::new());
     let comment_title = RwSignal::new(String::new());
 
+    Effect::new(move |_| {
+        if selected.get().is_some() {
+            focus_selector(".task-drawer-close button");
+        }
+    });
     let drawer_task = move || selected.get().and_then(|id| store.with(|s| s.task(&id)));
     let open_task = move |id: String| {
         selected.set(Some(id));
@@ -452,6 +462,7 @@ pub fn BoardPage() -> impl IntoView {
                 <div class="card" style="display: flex; gap: 8px; align-items: center;">
                     <PawsInput
                         value=new_task_title
+                        aria_label="Judul task baru".to_string()
                         placeholder="Judul task baru..."
                         on_keydown=Callback::new(move |ev: leptos::ev::KeyboardEvent| {
                             if ev.key() == "Enter" {
@@ -508,14 +519,24 @@ pub fn BoardPage() -> impl IntoView {
                                         key=task_row_key
                                         children=move |task| {
                                             let click_id = task.id.clone();
+                                            let key_id = task.id.clone();
+                                            let card_label = format!("Open task {}", task.title);
                                             let drag_id = task.id.clone();
                                             let Task { title, tag, assignee, due, priority, .. } = task;
                                             view! {
                                                 <article
                                                     class="kanban-card"
                                                     draggable="true"
-                                                    style="cursor: grab"
+                                                    tabindex="0"
+                                                    role="button"
+                                                    aria-label=card_label
                                                     on:click=move |_| open_task(click_id.clone())
+                                                    on:keydown=move |ev: leptos::ev::KeyboardEvent| {
+                                                        if ev.key() == "Enter" || ev.key() == " " {
+                                                            ev.prevent_default();
+                                                            open_task(key_id.clone());
+                                                        }
+                                                    }
                                                     on:dragstart=move |_| dragged.set(Some(drag_id.clone()))
                                                     on:dragend=move |_| {
                                                         dragged.set(None);
@@ -577,7 +598,7 @@ pub fn BoardPage() -> impl IntoView {
                                                 let task_id = task.id.clone();
                                                 view! {
                                                     <PawsTableRow style="cursor: pointer" on_click=Callback::new(move |_| open_task(task_id.clone()))>
-                                                        <PawsTableCell>{task.title}</PawsTableCell>
+                                                        <PawsTableCell><button type="button" class="row-open-button">{task.title}</button></PawsTableCell>
                                                         <PawsTableCell><span class="task-tag">{task.tag}</span></PawsTableCell>
                                                         <PawsTableCell>{if task.assignee.is_empty() { "-".to_string() } else { task.assignee.clone() }}</PawsTableCell>
                                                         <PawsTableCell><PawsBadge text=task.priority.label() tone=priority_tone(task.priority)/></PawsTableCell>
@@ -655,12 +676,12 @@ pub fn BoardPage() -> impl IntoView {
                                         children=move |task| {
                                             let task_id = task.id.clone();
                                             view! {
-                                                <div class="list-row" style="cursor: pointer" on:click=move |_| open_task(task_id.clone())>
+                                                <button type="button" class="list-row timeline-row" on:click=move |_| open_task(task_id.clone())>
                                                     <span class="list-row-title">{task.title}</span>
                                                     <PawsBadge text=task.status.label() tone=status_tone(task.status)/>
                                                     <PawsBadge text=task.priority.label() tone=priority_tone(task.priority)/>
                                                     <span class="list-row-meta">{if task.assignee.is_empty() { "-".to_string() } else { task.assignee }}</span>
-                                                </div>
+                                                </button>
                                             }
                                         }
                                     />
@@ -803,7 +824,7 @@ pub fn BoardPage() -> impl IntoView {
                                     let task_id = task.id.clone();
                                     view! {
                                         <PawsTableRow style="cursor: pointer" on_click=Callback::new(move |_| open_task(task_id.clone()))>
-                                            <PawsTableCell>{task.title}</PawsTableCell>
+                                            <PawsTableCell><button type="button" class="row-open-button">{task.title}</button></PawsTableCell>
                                             <PawsTableCell><PawsBadge text=task.status.label() tone=status_tone(task.status)/></PawsTableCell>
                                             <PawsTableCell>{if task.assignee.is_empty() { "-".to_string() } else { task.assignee.clone() }}</PawsTableCell>
                                             <PawsTableCell><PawsBadge text=task.priority.label() tone=priority_tone(task.priority)/></PawsTableCell>
@@ -825,7 +846,20 @@ pub fn BoardPage() -> impl IntoView {
 
             <Show when=move || selected.get().is_some() fallback=|| ()>
                 <div style=BACKDROP_STYLE on:click=close_drawer/>
-                <aside style=DRAWER_STYLE>
+                <aside
+                    style=DRAWER_STYLE
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Task details"
+                    on:keydown=move |ev: leptos::ev::KeyboardEvent| {
+                        if ev.key() == "Escape" {
+                            ev.prevent_default();
+                            selected.set(None);
+                            desc_editing.set(false);
+                            delegate_done.set(None);
+                        }
+                    }
+                >
                     {move || {
                         drawer_task().map(|task| {
                             let Task {
@@ -917,11 +951,13 @@ pub fn BoardPage() -> impl IntoView {
                                     // `close_drawer` takes the backdrop's
                                     // `MouseEvent`, it cannot also be a
                                     // `Callback<()>` for `PawsButton`.
+                                    <span class="task-drawer-close">
                                     <PawsButton variant="outline" on_click=Callback::new(move |_| {
                                         selected.set(None);
                                         desc_editing.set(false);
                                         delegate_done.set(None);
                                     })>"Tutup"</PawsButton>
+                                    </span>
                                 </div>
 
                                 // Phase 18: stays a native `<input>` on
@@ -929,7 +965,9 @@ pub fn BoardPage() -> impl IntoView {
                                 // well as on Enter, and `PawsInput`
                                 // deliberately has no `on_blur` hook
                                 // (same for the due-date input below).
+                                <label class="muted" for="task-title">"Judul task"</label>
                                 <input
+                                    id="task-title"
                                     type="text"
                                     value=title
                                     style=TITLE_STYLE
@@ -955,7 +993,7 @@ pub fn BoardPage() -> impl IntoView {
 
                                 <div style="display: flex; flex-direction: column; gap: 8px;">
                                     <div style="display: flex; flex-direction: column; gap: 4px;">
-                                        <label class="muted">"Status"</label>
+                                        <label class="muted" for="task-status">"Status"</label>
                                         <PawsSelect
                                             value=RwSignal::new(match status {
                                                 TaskStatus::Todo => "Todo".to_string(),
@@ -964,6 +1002,7 @@ pub fn BoardPage() -> impl IntoView {
                                                 TaskStatus::Done => "Done".to_string(),
                                             })
                                             aria_label="Status".to_string()
+                                            id="task-status".to_string()
                                             options=vec![
                                                 ("Todo".to_string(), "Todo".to_string()),
                                                 ("InProgress".to_string(), "In Progress".to_string()),
@@ -978,7 +1017,7 @@ pub fn BoardPage() -> impl IntoView {
                                         />
                                     </div>
                                     <div style="display: flex; flex-direction: column; gap: 4px;">
-                                        <label class="muted">"Prioritas"</label>
+                                        <label class="muted" for="task-priority">"Prioritas"</label>
                                         <PawsSelect
                                             value=RwSignal::new(match priority {
                                                 Priority::Low => "Low".to_string(),
@@ -987,6 +1026,7 @@ pub fn BoardPage() -> impl IntoView {
                                                 Priority::Urgent => "Urgent".to_string(),
                                             })
                                             aria_label="Prioritas".to_string()
+                                            id="task-priority".to_string()
                                             options=vec![
                                                 ("Low".to_string(), "Low".to_string()),
                                                 ("Medium".to_string(), "Medium".to_string()),
@@ -1003,10 +1043,11 @@ pub fn BoardPage() -> impl IntoView {
                                         />
                                     </div>
                                     <div style="display: flex; flex-direction: column; gap: 4px;">
-                                        <label class="muted">"Assignee"</label>
+                                        <label class="muted" for="task-assignee">"Assignee"</label>
                                         <PawsSelect
                                             value=RwSignal::new(assignee.clone())
                                             aria_label="Assignee".to_string()
+                                            id="task-assignee".to_string()
                                             options=Signal::derive(move || {
                                                 let mut opts = vec![("".to_string(), "Tanpa assignee".to_string())];
                                                 opts.extend(assignees().into_iter().map(|n| (n.clone(), n)));
@@ -1020,11 +1061,12 @@ pub fn BoardPage() -> impl IntoView {
                                         />
                                     </div>
                                     <div style="display: flex; flex-direction: column; gap: 4px;">
-                                        <label class="muted">"Delegasikan ke agent"</label>
+                                        <label class="muted" for="task-delegate-agent">"Delegasikan ke agent"</label>
                                         <div style="display: flex; gap: 8px;">
                                             <PawsSelect
                                                 value=delegate_agent
                                                 aria_label="Delegasikan ke agent".to_string()
+                                                id="task-delegate-agent".to_string()
                                                 options=Signal::derive(move || {
                                                     agent_names().into_iter().map(|n| (n.clone(), n)).collect::<Vec<_>>()
                                                 })
@@ -1043,8 +1085,9 @@ pub fn BoardPage() -> impl IntoView {
                                         </Show>
                                     </div>
                                     <div style="display: flex; flex-direction: column; gap: 4px;">
-                                        <label class="muted">"Jatuh tempo"</label>
+                                        <label class="muted" for="task-due">"Jatuh tempo"</label>
                                         <input
+                                            id="task-due"
                                             type="date"
                                             value=due
                                             style=CONTROL_STYLE
@@ -1078,7 +1121,7 @@ pub fn BoardPage() -> impl IntoView {
                                                 <div style="display: flex; align-items: center; gap: 8px;">
                                                     <h3 class="panel-subtitle" style="margin: 0; flex: 1;">"Deskripsi"</h3>
                                                 </div>
-                                                <PawsTextarea value=desc_draft rows=8/>
+                                                <PawsTextarea value=desc_draft rows=8 aria_label="Deskripsi task".to_string()/>
                                                 <div style="display: flex; gap: 8px; margin-top: 8px;">
                                                     <PawsButton on_click=Callback::new(move |_| {
                                                         let v = desc_draft.get();
@@ -1135,6 +1178,7 @@ pub fn BoardPage() -> impl IntoView {
                                     <div style="display: flex; gap: 8px; margin-top: 8px;">
                                         <PawsInput
                                             value=checklist_title
+                                            aria_label="Tambah item checklist".to_string()
                                             placeholder="Tambah item checklist..."
                                             on_keydown=Callback::new(move |ev: leptos::ev::KeyboardEvent| {
                                                 if ev.key() == "Enter" {
@@ -1174,12 +1218,13 @@ pub fn BoardPage() -> impl IntoView {
                                     <div style="display: flex; gap: 8px; margin-top: 8px;">
                                         <PawsInput
                                             value=comment_title
-                                            placeholder="Tulis komentar sebagai Arya..."
+                                            aria_label="Tulis komentar".to_string()
+                                            placeholder="Tulis komentar..."
                                             on_keydown=Callback::new(move |ev: leptos::ev::KeyboardEvent| {
                                                 if ev.key() == "Enter" {
                                                     let text = comment_title.get().trim().to_string();
                                                     if !text.is_empty() {
-                                                        store.update(|s| { s.add_comment(&comment_id_key, "Arya", &text); });
+                                                        store.update(|s| { s.add_comment(&comment_id_key, &author_name(), &text); });
                                                         comment_title.set(String::new());
                                                     }
                                                 }
@@ -1188,7 +1233,7 @@ pub fn BoardPage() -> impl IntoView {
                                         <PawsButton variant="outline" on_click=Callback::new(move |_| {
                                             let text = comment_title.get().trim().to_string();
                                             if !text.is_empty() {
-                                                store.update(|s| { s.add_comment(&comment_id_button, "Arya", &text); });
+                                                store.update(|s| { s.add_comment(&comment_id_button, &author_name(), &text); });
                                                 comment_title.set(String::new());
                                             }
                                         })>"Kirim"</PawsButton>
@@ -1199,10 +1244,11 @@ pub fn BoardPage() -> impl IntoView {
                                     <h3 class="panel-subtitle">"Relasi"</h3>
                                     <div style="display: flex; flex-direction: column; gap: 8px;">
                                         <div style="display: flex; flex-direction: column; gap: 4px;">
-                                            <label class="muted">"Dokumen terkait"</label>
+                                            <label class="muted" for="task-related-doc">"Dokumen terkait"</label>
                                             <PawsSelect
                                                 value=RwSignal::new(related_doc.clone().unwrap_or_default())
                                                 aria_label="Dokumen terkait".to_string()
+                                                id="task-related-doc".to_string()
                                                 options=Signal::derive(move || {
                                                     let mut opts = vec![("".to_string(), "Tidak ada".to_string())];
                                                     opts.extend(project_docs.clone().into_iter().map(|d| (d.id.clone(), d.title.clone())));
@@ -1217,10 +1263,11 @@ pub fn BoardPage() -> impl IntoView {
                                             />
                                         </div>
                                         <div style="display: flex; flex-direction: column; gap: 4px;">
-                                            <label class="muted">"Room terkait"</label>
+                                            <label class="muted" for="task-related-room">"Room terkait"</label>
                                             <PawsSelect
                                                 value=RwSignal::new(related_room.clone().unwrap_or_default())
                                                 aria_label="Room terkait".to_string()
+                                                id="task-related-room".to_string()
                                                 options=Signal::derive(move || {
                                                     let mut opts = vec![("".to_string(), "Tidak ada".to_string())];
                                                     opts.extend(project_rooms.clone().into_iter().map(|r| (r.id.clone(), r.name.clone())));

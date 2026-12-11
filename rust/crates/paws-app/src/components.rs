@@ -1,13 +1,14 @@
 use leptos::prelude::*;
+use wasm_bindgen::JsCast;
 use leptos_router::components::A;
 use leptos_router::hooks::{use_location, use_navigate};
 use paws_core::phase23::{ai_provider_for, UserAiAccount};
 use paws_core::{
-    AgentConnection, AgentConnectionStatus, ApprovalMode, MemoryStore, TaskStatus, TurnStatus,
-    WorkspaceStore,
+    AgentConnection, AgentConnectionStatus, ApprovalMode, ApprovalStatus, MemoryStore, TaskStatus,
+    TurnStatus, WorkspaceStore,
 };
 
-use crate::app::{NowMs, PaletteOpen, SseConnected};
+use crate::app::{NowMs, PaletteOpen, SessionUser, SseConnected};
 use crate::data::MEMBERS;
 use crate::icons::icon_svg;
 use crate::notifications::NotificationsBell;
@@ -59,6 +60,53 @@ pub fn member_pose(id: &str) -> &'static str {
     }
 }
 
+/// Session identity for the shell: (display name, handle, member
+/// id). The username comes from `GET /api/me`; when it matches a
+/// store member (by id or name, case-insensitive) the member name
+/// and pose win, otherwise the username itself is shown. Nothing
+/// is hardcoded to one person.
+pub fn session_identity(store: &MemoryStore, username: &str) -> (String, String, String) {
+    let lower = username.to_lowercase();
+    if let Some(member) = store
+        .members()
+        .into_iter()
+        .find(|m| m.id == lower || m.name.to_lowercase() == lower)
+    {
+        return (
+            member.name.to_string(),
+            format!("@{}", member.id),
+            member.id.to_string(),
+        );
+    }
+    if username.is_empty() {
+        return ("Paws user".to_string(), String::new(), String::new());
+    }
+    (
+        username.to_string(),
+        format!("@{lower}"),
+        String::new(),
+    )
+}
+
+/// True when a task assignee string names the session user, by
+/// member name or by username.
+pub fn assignee_is_session(store: &MemoryStore, username: &str, assignee: &str) -> bool {
+    let (name, _, _) = session_identity(store, username);
+    assignee == name || assignee.eq_ignore_ascii_case(username)
+}
+
+/// Focus the first element matching `selector`, if present.
+pub fn focus_selector(selector: &str) {
+    if let Some(el) = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.query_selector(selector).ok().flatten())
+    {
+        if let Ok(html) = el.dyn_into::<web_sys::HtmlElement>() {
+            let _ = html.focus();
+        }
+    }
+}
+
 /// Member avatar: the locked Mochi pose for that member, in a round
 /// warm slot. Same contract as `Avatar` (owned name, size), but the
 /// picture is the verbatim pose crop from /assets/.
@@ -83,7 +131,7 @@ pub fn Icon(name: &'static str, #[prop(default = 16)] size: u32) -> impl IntoVie
     let svg = icon_svg(name);
     let style = format!("--icon-size: {size}px");
     view! {
-        <span class="icon" style=style inner_html=svg/>
+        <span class="icon" style=style aria-hidden="true" inner_html=svg/>
     }
 }
 
@@ -134,16 +182,65 @@ pub fn ConfirmModal(
     #[prop(into, default = "Hapus".to_string())] confirm_label: String,
     on_confirm: Callback<()>,
 ) -> impl IntoView {
+    // Focus management: remember the opener, focus Cancel (the
+    // safe action) on open, trap Tab inside, Escape cancels, and
+    // focus returns to the opener on close.
+    let opener: RwSignal<Option<web_sys::HtmlElement>> = RwSignal::new(None);
+    Effect::new(move |_| {
+        if show.get() {
+            if let Some(active) = web_sys::window()
+                .and_then(|w| w.document())
+                .and_then(|d| d.active_element())
+            {
+                opener.set(active.dyn_into::<web_sys::HtmlElement>().ok());
+            }
+            focus_selector(".confirm-modal-cancel");
+        }
+    });
+    let close = move || {
+        show.set(false);
+        if let Some(el) = opener.get_untracked() {
+            let _ = el.focus();
+        }
+    };
+    let close_key = close.clone();
+    let close_backdrop = close.clone();
+    let close_cancel = close.clone();
     view! {
         <Show when=move || show.get() fallback=|| ()>
-            <div class="modal-backdrop" on:click=move |_| show.set(false)>
-                <div class="modal" role="dialog" aria-label=title.clone() on:click=move |ev| ev.stop_propagation()>
+            <div class="modal-backdrop" on:click=move |_| close_backdrop()>
+                <div
+                    class="modal"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label=title.clone()
+                    on:click=move |ev| ev.stop_propagation()
+                    on:keydown=move |ev: KeyboardEvent| {
+                        if ev.key() == "Escape" {
+                            ev.prevent_default();
+                            close_key();
+                        } else if ev.key() == "Tab" {
+                            // Two buttons only: wrap Tab between them.
+                            ev.prevent_default();
+                            let cancel_focused = web_sys::window()
+                                .and_then(|w| w.document())
+                                .and_then(|d| d.active_element())
+                                .map(|el| el.class_name().contains("confirm-modal-cancel"))
+                                .unwrap_or(false);
+                            if cancel_focused {
+                                focus_selector(".confirm-modal-confirm");
+                            } else {
+                                focus_selector(".confirm-modal-cancel");
+                            }
+                        }
+                    }
+                >
                     <h2 class="panel-title">{title.clone()}</h2>
                     <p class="muted" style="margin-top: 8px;">{body.clone()}</p>
                     <div style="display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px;">
-                        <button class="btn" on:click=move |_| show.set(false)>"Batal"</button>
-                        <button class="btn btn-primary" on:click=move |_| {
-                            show.set(false);
+                        <button class="btn confirm-modal-cancel" on:click=move |_| close_cancel()>"Batal"</button>
+                        <button class="btn btn-danger confirm-modal-confirm" on:click=move |_| {
+                            close();
                             on_confirm.run(());
                         }>{confirm_label.clone()}</button>
                     </div>
@@ -160,7 +257,7 @@ pub fn PageHeader(title: impl Into<String>, subtitle: impl Into<String>) -> impl
     let subtitle: String = subtitle.into();
     view! {
         <header class="page-header">
-            <h1 class="page-title">{title}</h1>
+            <h2 class="page-title">{title}</h2>
             <p class="page-subtitle">{subtitle}</p>
         </header>
     }
@@ -253,7 +350,9 @@ fn page_title(pathname: &str) -> (&'static str, &'static str) {
         ("Projects", "Choose a project to open")
     } else if is_active(pathname, "/archived-projects") {
         ("Archived projects", "Projects you put away")
-    } else if pathname.ends_with("/board") || pathname == "/board" || pathname == "/list" {
+    } else if pathname == "/list" {
+        ("List", "Tasks as a list")
+    } else if pathname.ends_with("/board") || pathname == "/board" {
         ("Board", "Tasks by status")
     } else if is_active(pathname, "/documents") || pathname.ends_with("/notes") {
         ("Documents", "Notes and documents")
@@ -267,6 +366,26 @@ fn page_title(pathname: &str) -> (&'static str, &'static str) {
         ("Notifications", "What changed")
     } else if is_active(pathname, "/settings") {
         ("Settings", "Workspace preferences")
+    } else if is_active(pathname, "/approvals") {
+        ("Approvals", "Decisions waiting for you")
+    } else if is_active(pathname, "/routines") {
+        ("Routines", "Recurring agent work")
+    } else if is_active(pathname, "/delegate") {
+        ("Delegate", "Hand work to an agent")
+    } else if is_active(pathname, "/mail") {
+        ("Mail", "Your inbox")
+    } else if is_active(pathname, "/social") {
+        ("Social", "Scheduled posts")
+    } else if is_active(pathname, "/transfers") {
+        ("Transfers", "Files in and out")
+    } else if is_active(pathname, "/skills") {
+        ("Skills", "Skills and memory")
+    } else if is_active(pathname, "/agents/connections") {
+        ("Connections", "Connected agents")
+    } else if pathname.starts_with("/threads/") {
+        ("Thread Diff", "Changes in a thread")
+    } else if pathname == "/" || pathname == "/majelis" {
+        ("Workspace", "Rooms and agents")
     } else if pathname.starts_with("/project/") {
         ("Project", "Rooms, board, documents, and agents")
     } else {
@@ -285,12 +404,12 @@ pub fn Sidebar(drawer: RwSignal<bool>) -> impl IntoView {
     let location = use_location();
     let pathname = move || location.pathname.get();
     let store = use_context::<RwSignal<MemoryStore>>().expect("store context");
+    let session_user = use_context::<SessionUser>()
+        .map(|u| u.0)
+        .unwrap_or_else(|| RwSignal::new(String::new()));
     let close = move |_| drawer.set(false);
 
     // Remember the last project opened, for O-2 Board and List.
-    // Validate against the real project list before writing, so a
-    // stale or typed URL never stores a project that does not exist.
-    // The store read is tracked, so this reruns once sync lands.
     Effect::new(move |_| {
         if let Some(id) = project_id_from_path(&pathname()) {
             if store.with(|s| s.project(&id).is_some()) {
@@ -302,6 +421,34 @@ pub fn Sidebar(drawer: RwSignal<bool>) -> impl IntoView {
             }
         }
     });
+
+    // Drawer keyboard contract: opening moves focus into the
+    // drawer; Escape closes it and returns focus to the opener
+    // (More on touch widths, the hamburger otherwise). A closed
+    // drawer is visibility:hidden on touch widths, so its links
+    // never take Tab while off screen.
+    Effect::new(move |_| {
+        if drawer.get() {
+            focus_selector(".sidebar-nav a");
+        }
+    });
+    let drawer_key = drawer;
+    let escape_listener = window_event_listener(leptos::ev::keydown, move |ev| {
+        if ev.key() == "Escape" && drawer_key.get() {
+            drawer_key.set(false);
+            let more_visible = web_sys::window()
+                .and_then(|w| w.document())
+                .and_then(|d| d.get_element_by_id("bottom-nav-more"))
+                .map(|el| el.client_width() > 0)
+                .unwrap_or(false);
+            if more_visible {
+                focus_selector("#bottom-nav-more");
+            } else {
+                focus_selector("#topbar-menu-button");
+            }
+        }
+    });
+    on_cleanup(move || escape_listener.remove());
 
     let board_href = move || {
         let path = pathname();
@@ -328,23 +475,53 @@ pub fn Sidebar(drawer: RwSignal<bool>) -> impl IntoView {
         let list_active = list_active.clone();
         move || nav_active(&pathname(), "board") && !list_active()
     };
+    // Tasks badge definition (B13): open tasks assigned to the
+    // session user plus approvals still pending, the two things
+    // on the Tasks page that wait for this person. The same
+    // definition drives the sidebar, drawer, and bottom nav.
     let tasks_badge = move || {
+        let username = session_user.get();
         store.with(|s| {
-            s.tasks()
+            let mine = s
+                .tasks()
                 .into_iter()
-                .filter(|t| t.assignee == "Arya" && t.status != TaskStatus::Done)
-                .count()
+                .filter(|t| {
+                    t.status != TaskStatus::Done
+                        && assignee_is_session(s, &username, &t.assignee)
+                })
+                .count();
+            let pending = s
+                .approvals()
+                .into_iter()
+                .filter(|a| a.status == ApprovalStatus::Pending)
+                .count();
+            mine + pending
         })
     };
     let notifications_badge = move || store.with(|s| s.unread_count());
-    // Bottom nav "More" lights up when the active route lives in the
-    // drawer only (List, Archived projects, Documents, Repository,
-    // Agents, Notifications, Settings), or while the drawer is open.
+    let tasks_label = move || {
+        let n = tasks_badge();
+        if n == 0 {
+            "Tasks".to_string()
+        } else {
+            format!("Tasks, {n} need you")
+        }
+    };
+    let notifications_label = move || {
+        let n = notifications_badge();
+        if n == 0 {
+            "Notifications".to_string()
+        } else {
+            format!("Notifications, {n} unread")
+        }
+    };
+    // Bottom nav "More" lights up only when the active route
+    // lives in the drawer. Opening the drawer does not light it,
+    // so exactly one pill is active at a time.
     let more_active = {
         let list_active = list_active.clone();
         move || {
-            drawer.get()
-                || list_active()
+            list_active()
                 || [
                     "archived",
                     "documents",
@@ -357,6 +534,13 @@ pub fn Sidebar(drawer: RwSignal<bool>) -> impl IntoView {
                 .any(|item| nav_active(&pathname(), item))
         }
     };
+    let identity = move || store.with(|s| session_identity(s, &session_user.get()));
+    let logout = move |_| {
+        leptos::task::spawn_local(async move {
+            let _ = crate::sync::post_logout().await;
+            crate::sync::reload_page();
+        });
+    };
 
     view! {
         <div
@@ -364,91 +548,115 @@ pub fn Sidebar(drawer: RwSignal<bool>) -> impl IntoView {
             class:visible=move || drawer.get()
             on:click=close
         />
-        <aside class="sidebar" class:open=move || drawer.get()>
+        <aside class="sidebar" class:open=move || drawer.get() aria-label="Workspace">
             <div class="brand">
-                <span class="brand-mark"><img src="/assets/paws-logo-c-dark-512.png" alt="Paws" width=28 height=28/></span>
+                <span class="brand-mark"><img src="/assets/paws-logo-c-dark-512.png" alt="" width=28 height=28/></span>
                 <span class="brand-name">"Paws"</span>
             </div>
             <nav class="sidebar-nav" aria-label="Primary">
-                <div class="nav-item" class:active=move || nav_active(&pathname(), "home") on:click=close>
-                    <A href="/dashboard"><Icon name="home" size=16/><span>"Home"</span></A>
+                <div class="nav-item" class:active=move || nav_active(&pathname(), "home")>
+                    <A href="/dashboard" attr:aria-current=move || nav_active(&pathname(), "home").then_some("page") on:click=close><Icon name="home" size=16/><span>"Home"</span></A>
                 </div>
-                <div class="nav-item" class:active=move || nav_active(&pathname(), "projects") on:click=close>
-                    <A href="/projects"><Icon name="folder" size=16/><span>"Projects"</span></A>
+                <div class="nav-item" class:active=move || nav_active(&pathname(), "projects")>
+                    <A href="/projects" attr:aria-current=move || nav_active(&pathname(), "projects").then_some("page") on:click=close><Icon name="folder" size=16/><span>"Projects"</span></A>
                 </div>
-                <div class="nav-item" class:active=board_active on:click=close>
-                    <A href=board_href><Icon name="square-kanban" size=16/><span>"Board"</span></A>
+                <div class="nav-item" class:active=board_active.clone()>
+                    <A href=board_href attr:aria-current=move || board_active().then_some("page") on:click=close><Icon name="square-kanban" size=16/><span>"Board"</span></A>
                 </div>
-                <div class="nav-item" class:active=list_active on:click=close>
-                    <A href=list_href><Icon name="list" size=16/><span>"List"</span></A>
+                <div class="nav-item" class:active=list_active.clone()>
+                    <A href=list_href attr:aria-current=move || list_active().then_some("page") on:click=close><Icon name="list" size=16/><span>"List"</span></A>
                 </div>
-                <div class="nav-item" class:active=move || nav_active(&pathname(), "archived") on:click=close>
-                    <A href="/archived-projects"><Icon name="archive" size=16/><span>"Archived projects"</span></A>
+                <div class="nav-item" class:active=move || nav_active(&pathname(), "archived")>
+                    <A href="/archived-projects" attr:aria-current=move || nav_active(&pathname(), "archived").then_some("page") on:click=close><Icon name="archive" size=16/><span>"Archived projects"</span></A>
                 </div>
-                <div class="nav-item" class:active=move || nav_active(&pathname(), "documents") on:click=close>
-                    <A href="/documents"><Icon name="file-text" size=16/><span>"Documents"</span></A>
+                <div class="nav-item" class:active=move || nav_active(&pathname(), "documents")>
+                    <A href="/documents" attr:aria-current=move || nav_active(&pathname(), "documents").then_some("page") on:click=close><Icon name="file-text" size=16/><span>"Documents"</span></A>
                 </div>
-                <div class="nav-item" class:active=move || nav_active(&pathname(), "repository") on:click=close>
-                    <A href="/repository"><Icon name="git-branch" size=16/><span>"Repository"</span></A>
+                <div class="nav-item" class:active=move || nav_active(&pathname(), "repository")>
+                    <A href="/repository" attr:aria-current=move || nav_active(&pathname(), "repository").then_some("page") on:click=close><Icon name="git-branch" size=16/><span>"Repository"</span></A>
                 </div>
-                <div class="nav-item" class:active=move || nav_active(&pathname(), "agents") on:click=close>
-                    <A href="/agents"><Icon name="users" size=16/><span>"Agents"</span></A>
+                <div class="nav-item" class:active=move || nav_active(&pathname(), "agents")>
+                    <A href="/agents" attr:aria-current=move || nav_active(&pathname(), "agents").then_some("page") on:click=close><Icon name="users" size=16/><span>"Agents"</span></A>
                 </div>
-                <div class="nav-item" class:active=move || nav_active(&pathname(), "tasks") on:click=close>
-                    <A href="/tasks"><Icon name="check-square" size=16/><span>"Tasks"</span></A>
-                    <Show when=move || tasks_badge() != 0 fallback=|| ()>
-                        <span class="nav-badge nav-badge-tasks">{move || tasks_badge().to_string()}</span>
-                    </Show>
+                <div class="nav-item" class:active=move || nav_active(&pathname(), "tasks")>
+                    <A href="/tasks" attr:aria-label=tasks_label attr:aria-current=move || nav_active(&pathname(), "tasks").then_some("page") on:click=close>
+                        <Icon name="check-square" size=16/><span>"Tasks"</span>
+                        <Show when=move || tasks_badge() != 0 fallback=|| ()>
+                            <span class="nav-badge nav-badge-tasks" aria-hidden="true">{move || tasks_badge().to_string()}</span>
+                        </Show>
+                    </A>
                 </div>
-                <div class="nav-item" class:active=move || nav_active(&pathname(), "notifications") on:click=close>
-                    <A href="/notifications"><Icon name="bell" size=16/><span>"Notifications"</span></A>
-                    <Show when=move || notifications_badge() != 0 fallback=|| ()>
-                        <span class="nav-badge nav-badge-notifications">{move || notifications_badge().to_string()}</span>
-                    </Show>
+                <div class="nav-item" class:active=move || nav_active(&pathname(), "notifications")>
+                    <A href="/notifications" attr:aria-label=notifications_label attr:aria-current=move || nav_active(&pathname(), "notifications").then_some("page") on:click=close>
+                        <Icon name="bell" size=16/><span>"Notifications"</span>
+                        <Show when=move || notifications_badge() != 0 fallback=|| ()>
+                            <span class="nav-badge nav-badge-notifications" aria-hidden="true">{move || notifications_badge().to_string()}</span>
+                        </Show>
+                    </A>
                 </div>
-                <div class="nav-item" class:active=move || nav_active(&pathname(), "settings") on:click=close>
-                    <A href="/settings"><Icon name="settings" size=16/><span>"Settings"</span></A>
+                <div class="nav-item" class:active=move || nav_active(&pathname(), "settings")>
+                    <A href="/settings" attr:aria-current=move || nav_active(&pathname(), "settings").then_some("page") on:click=close><Icon name="settings" size=16/><span>"Settings"</span></A>
                 </div>
             </nav>
+            // B4: older routes keep a door on touch widths. This
+            // is not new primary nav: the 11 items above and the
+            // bottom bar are unchanged, and this section only
+            // renders inside the drawer below 768px.
+            <div class="drawer-more">
+                <p class="drawer-more-label">"More in Paws"</p>
+                <A href="/approvals" on:click=close><Icon name="square-check-big" size=16/><span>"Approvals"</span></A>
+                <A href="/routines" on:click=close><Icon name="clock" size=16/><span>"Routines"</span></A>
+                <A href="/skills" on:click=close><Icon name="book-open" size=16/><span>"Skills"</span></A>
+                <A href="/delegate" on:click=close><Icon name="bot" size=16/><span>"Delegate"</span></A>
+                <A href="/mail" on:click=close><Icon name="mail" size=16/><span>"Mail"</span></A>
+                <A href="/social" on:click=close><Icon name="share-2" size=16/><span>"Social"</span></A>
+                <A href="/transfers" on:click=close><Icon name="send" size=16/><span>"Transfers"</span></A>
+                <A href="/agents/connections" on:click=close><Icon name="plug" size=16/><span>"Connections"</span></A>
+                <A href="/" on:click=close><Icon name="message-square" size=16/><span>"Slack shell"</span></A>
+            </div>
+            <button type="button" class="drawer-logout" on:click=logout>
+                <Icon name="x" size=16/><span>"Log out"</span>
+            </button>
             <div class="sidebar-user">
-                <MemberAvatar id="arya" name="Arya" size=32/>
-                <span>
-                    <span class="sidebar-user-name">"Arya Afendi"</span>
-                    <span class="sidebar-user-handle">"@arya"</span>
-                </span>
+                {move || {
+                    let (name, handle, member_id) = identity();
+                    view! {
+                        <MemberAvatar id=member_id name=name.clone() size=32/>
+                        <span>
+                            <span class="sidebar-user-name">{name}</span>
+                            <span class="sidebar-user-handle">{handle}</span>
+                        </span>
+                    }
+                }}
             </div>
         </aside>
-        // Mobile bottom nav (Arya, 11 December 2026): Home, Projects,
-        // Board, Tasks, More. Shown only at the drawer breakpoint
-        // (768px, see style.css); desktop keeps the 11-item sidebar
-        // untouched. Rendered here so Board reuses the O-2 href and
-        // Tasks reuses the exact badge count from the sidebar above.
-        // More opens the existing drawer with the remaining items.
+        // Mobile bottom nav: Home, Projects, Board, Tasks, More.
         <nav class="mobile-bottom-nav" aria-label="Mobile">
-            <A href="/dashboard" attr:class="bottom-nav-item" class:active=move || nav_active(&pathname(), "home")>
+            <A href="/dashboard" attr:class="bottom-nav-item" class:active=move || nav_active(&pathname(), "home") attr:aria-current=move || nav_active(&pathname(), "home").then_some("page")>
                 <Icon name="home" size=20/><span>"Home"</span>
             </A>
-            <A href="/projects" attr:class="bottom-nav-item" class:active=move || nav_active(&pathname(), "projects")>
+            <A href="/projects" attr:class="bottom-nav-item" class:active=move || nav_active(&pathname(), "projects") attr:aria-current=move || nav_active(&pathname(), "projects").then_some("page")>
                 <Icon name="folder" size=20/><span>"Projects"</span>
             </A>
-            <A href=board_href attr:class="bottom-nav-item" class:active=board_active>
+            <A href=board_href attr:class="bottom-nav-item" class:active=board_active.clone() attr:aria-current=move || board_active().then_some("page")>
                 <Icon name="square-kanban" size=20/><span>"Board"</span>
             </A>
-            <A href="/tasks" attr:class="bottom-nav-item" class:active=move || nav_active(&pathname(), "tasks")>
+            <A href="/tasks" attr:class="bottom-nav-item" class:active=move || nav_active(&pathname(), "tasks") attr:aria-label=tasks_label attr:aria-current=move || nav_active(&pathname(), "tasks").then_some("page")>
                 <span class="bottom-nav-icon">
                     <Icon name="check-square" size=20/>
                     <Show when=move || tasks_badge() != 0 fallback=|| ()>
-                        <span class="nav-badge nav-badge-tasks bottom-nav-badge">{move || tasks_badge().to_string()}</span>
+                        <span class="nav-badge nav-badge-tasks bottom-nav-badge" aria-hidden="true">{move || tasks_badge().to_string()}</span>
                     </Show>
                 </span>
                 <span>"Tasks"</span>
             </A>
             <button
                 type="button"
+                id="bottom-nav-more"
                 class="bottom-nav-item"
                 class:active=more_active
                 aria-label="More"
-                aria-haspopup="true"
+                aria-haspopup="dialog"
                 aria-expanded=move || drawer.get().to_string()
                 on:click=move |_| drawer.set(true)
             >
@@ -465,13 +673,22 @@ pub fn Sidebar(drawer: RwSignal<bool>) -> impl IntoView {
 pub fn Topbar(drawer: RwSignal<bool>) -> impl IntoView {
     let palette_open = use_context::<PaletteOpen>().expect("palette context").0;
     let sse_connected = use_context::<SseConnected>().expect("sse context").0;
+    let store = use_context::<RwSignal<MemoryStore>>().expect("store context");
+    let session_user = use_context::<SessionUser>()
+        .map(|u| u.0)
+        .unwrap_or_else(|| RwSignal::new(String::new()));
     let location = use_location();
     let title = move || page_title(&location.pathname.get());
+    let identity = move || store.with(|s| session_identity(s, &session_user.get()));
     view! {
         <header class="topbar">
             <button
+                type="button"
+                id="topbar-menu-button"
                 class="icon-button hamburger"
                 aria-label="Open menu"
+                aria-haspopup="dialog"
+                aria-expanded=move || drawer.get().to_string()
                 on:click=move |_| drawer.update(|v| *v = !*v)
             >
                 <Icon name="menu" size=18/>
@@ -480,31 +697,36 @@ pub fn Topbar(drawer: RwSignal<bool>) -> impl IntoView {
                 <h1>{move || title().0}</h1>
                 <p>{move || title().1}</p>
             </div>
-            // One control only: the readonly input opens the palette
-            // on click or focus. No button role on the wrapper, so
-            // assistive tech sees a single named search field.
-            <div class="topbar-search">
+            // One control only: a button that opens the palette.
+            // It reads as search, and assistive tech hears one
+            // named button instead of a readonly text field.
+            <button
+                type="button"
+                class="topbar-search"
+                aria-label="Search Paws"
+                aria-haspopup="dialog"
+                on:click=move |_| palette_open.set(true)
+            >
                 <Icon name="search" size=14/>
-                <input
-                    type="search"
-                    placeholder="Search Paws..."
-                    aria-label="Search Paws"
-                    readonly
-                    on:click=move |_| palette_open.set(true)
-                    on:focus=move |_| palette_open.set(true)
-                />
-                <kbd>"⌘K"</kbd>
-            </div>
+                <span style="flex: 1; text-align: left;">"Search Paws..."</span>
+                <kbd aria-hidden="true">"⌘K"</kbd>
+            </button>
             <div class="topbar-right">
                 <Show when=move || sse_connected.get()>
                     <span class="live-dot" title="Connected in realtime (SSE)">"Live"</span>
                 </Show>
                 <NotificationsBell/>
                 <span class="topbar-user">
-                    <MemberAvatar id="arya" name="Arya" size=28/>
-                    <span>"Arya"</span>
+                    {move || {
+                        let (name, _, member_id) = identity();
+                        view! {
+                            <MemberAvatar id=member_id name=name.clone() size=28/>
+                            <span>{name}</span>
+                        }
+                    }}
                 </span>
                 <button
+                    type="button"
                     class="btn topbar-logout"
                     title="Log out of Paws"
                     on:click=move |_| {
@@ -614,12 +836,20 @@ pub fn PawsInput(
     #[prop(default = "text")] input_type: &'static str,
     #[prop(default = false)] disabled: bool,
     #[prop(into, default = None)] aria_label: Option<String>,
+    #[prop(into, default = None)] id: Option<String>,
     #[prop(optional, into)] on_keydown: Option<Callback<KeyboardEvent>>,
     #[prop(optional, into)] on_input: Option<Callback<Event>>,
 ) -> impl IntoView {
     let placeholder: Signal<String> = placeholder.into();
+    let input_ref = NodeRef::<leptos::html::Input>::new();
+    Effect::new(move |_| {
+        if let (Some(id), Some(el)) = (id.as_deref(), input_ref.get()) {
+            let _ = el.set_attribute("id", id);
+        }
+    });
     view! {
         <SsInput
+            node_ref=input_ref
             value={Reactive::from(value)}
             placeholder=placeholder
             input_type=input_type
@@ -667,14 +897,18 @@ pub fn PawsSelect(
     #[prop(into, default = None)] aria_label: Option<String>,
     #[prop(default = "")] class: &'static str,
     #[prop(default = "")] style: &'static str,
+    #[prop(into, default = None)] id: Option<String>,
     #[prop(optional, into)] on_change: Option<Callback<String>>,
 ) -> impl IntoView {
     let select_ref = NodeRef::<leptos::html::Select>::new();
     let aria_label_effect = aria_label.clone();
     Effect::new(move |_| {
-        if let Some(label) = aria_label_effect.as_deref() {
-            if let Some(el) = select_ref.get() {
+        if let Some(el) = select_ref.get() {
+            if let Some(label) = aria_label_effect.as_deref() {
                 let _ = el.set_attribute("aria-label", label);
+            }
+            if let Some(id) = id.as_deref() {
+                let _ = el.set_attribute("id", id);
             }
         }
     });
@@ -1792,7 +2026,7 @@ pub fn SlackShell(#[prop(default = false)] majelis: bool) -> impl IntoView {
                         view! {
                             <div>
                                 <header class="slack-header">
-                                    <h1>"# " {name}</h1>
+                                    <h2>"# " {name}</h2>
                                     <span class="slack-header-meta">
                                         {format!("3 anggota · {thread_count} thread aktif · {worktrees} worktree")}
                                     </span>

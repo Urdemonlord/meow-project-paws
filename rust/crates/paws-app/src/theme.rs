@@ -20,12 +20,16 @@
 //!   table header) render in that mid-taupe instead of a pale wash.
 //!   `PawsTabsList` / `PawsSkeleton` override their own background
 //!   with an inline style for exactly this reason.
-//! * `--accent` — Paws: the cyan action colour (`#00D9FF`); shadcn: a
-//!   subtle hover background. This theme keeps cyan. Consequence:
-//!   singlestage hover surfaces (`bg-accent`, mostly `/50` washes) and
-//!   the Skeleton (`bg-accent`) render cyan; `PawsSkeleton` overrides
-//!   its own background. Toggle-on (`data-[state=on]:bg-accent`) and
-//!   Select option hover being cyan is on-brand.
+//! * `--accent`: Paws: the strong action colour; shadcn: a subtle
+//!   hover background. This theme keeps the Paws value (`#155DFC`
+//!   light, `#2B7FFF` dark) with white `--accent-foreground`, so
+//!   legacy consumers (unread dot, selected-agent border, focus)
+//!   stay visible: `#155DFC` on white is 5.25:1. The pale
+//!   `#EFF6FF` wash lives on as `--accent-soft` / `--blue-50` in
+//!   style.css only. Consequence: singlestage hover surfaces
+//!   (`bg-accent`) render strong blue with white text, and the
+//!   Skeleton (`bg-accent`) renders blue; `PawsSkeleton` overrides
+//!   its own background.
 //! * `--surface` / `--border` — same meaning in both systems; this
 //!   theme sets them to exactly the Paws values, so nothing changes.
 //!
@@ -88,8 +92,8 @@ pub const PAWS_THEME: SsTheme = SsTheme {
   --secondary-foreground: #121212;
   --muted: #6A6A6A;
   --muted-foreground: #6A6A6A;
-  --accent: #EFF6FF;
-  --accent-foreground: #155DFC;
+  --accent: #155DFC;
+  --accent-foreground: #FFFFFF;
   --destructive: #DC2626;
   --destructive-foreground: #FFFFFF;
   --border: #EBEBEB;
@@ -122,27 +126,27 @@ pub const PAWS_THEME: SsTheme = SsTheme {
   --card-foreground: #F3EFE7;
   --popover: #2A251F;
   --popover-foreground: #F3EFE7;
-  --primary: #00D9FF;
-  --primary-foreground: #221D17;
+  --primary: #155DFC;
+  --primary-foreground: #FFFFFF;
   --secondary: #332C24;
   --secondary-foreground: #F3EFE7;
   --muted: #A39A87;
   --muted-foreground: #A39A87;
-  --accent: #00D9FF;
-  --accent-foreground: #221D17;
+  --accent: #2B7FFF;
+  --accent-foreground: #FFFFFF;
   --destructive: #F87171;
   --destructive-foreground: #221D17;
   --border: #453B2F;
-  --input: #453B2F;
-  --ring: #00D9FF;
-  --sidebar: #221D17;
+  --input: #A39A87;
+  --ring: #93C5FD;
+  --sidebar: #232529;
   --sidebar-foreground: #F3EFE7;
-  --sidebar-primary: #00D9FF;
-  --sidebar-primary-foreground: #221D17;
+  --sidebar-primary: #5865F2;
+  --sidebar-primary-foreground: #FFFFFF;
   --sidebar-accent: #453B2F;
   --sidebar-accent-foreground: #F3EFE7;
   --sidebar-border: #453B2F;
-  --sidebar-ring: #00D9FF;
+  --sidebar-ring: #93C5FD;
   --surface: #2A251F;
   --surface-foreground: #F3EFE7;
   --code: #2A251F;
