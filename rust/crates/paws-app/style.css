@@ -525,7 +525,7 @@ button:active, .btn:active, .pill:active, .icon-button:active { transform: scale
 /* prefers-reduced-motion: movement off, opacity kept. */
 @media (prefers-reduced-motion: reduce) {
   .stagger > * { animation: none; }
-  button, .btn, .pill, .icon-button { transition: none; }
+  button, .btn, .pill, .icon-button, .bottom-nav-item { transition: none; }
   .sidebar { transition: none; }
 }
 
@@ -1486,8 +1486,9 @@ button:disabled, .btn:disabled, .pill:disabled {
     border: 2px solid transparent;
     overflow-wrap: anywhere;
   }
+  .bottom-nav-item { transition: transform 100ms var(--ease-out); }
   .bottom-nav-item:hover { background: var(--surface-warm); }
-  .bottom-nav-item:active { background: var(--blue-100); }
+  .bottom-nav-item:active { background: var(--blue-100); transform: scale(0.97); }
   .bottom-nav-item.active {
     background: #EFF6FF; color: #155DFC;
     border-color: #155DFC; font-weight: 700;

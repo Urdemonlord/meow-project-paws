@@ -120,8 +120,11 @@ pub fn MemberAvatar(
     let style = format!(
         "width: {size}px; height: {size}px; object-fit: contain; border-radius: 50%; background: var(--surface-warm); flex-shrink: 0;"
     );
+    // Decorative: every caller renders the name as adjacent
+    // text, so a repeated alt only doubles the announcement.
+    let _ = name;
     view! {
-        <img src=format!("/assets/{pose}.png") alt=format!("Avatar Mochi {name}") width=size height=size style=style/>
+        <img src=format!("/assets/{pose}.png") alt="" width=size height=size style=style/>
     }
 }
 
@@ -504,7 +507,7 @@ pub fn Sidebar(drawer: RwSignal<bool>) -> impl IntoView {
         if n == 0 {
             "Tasks".to_string()
         } else {
-            format!("Tasks, {n} need you")
+            format!("Tasks, {n} pending")
         }
     };
     let notifications_label = move || {
@@ -548,7 +551,7 @@ pub fn Sidebar(drawer: RwSignal<bool>) -> impl IntoView {
             class:visible=move || drawer.get()
             on:click=close
         />
-        <aside class="sidebar" class:open=move || drawer.get() aria-label="Workspace">
+        <aside id="primary-drawer" class="sidebar" class:open=move || drawer.get() aria-label="Workspace">
             <div class="brand">
                 <span class="brand-mark"><img src="/assets/paws-logo-c-dark-512.png" alt="" width=28 height=28/></span>
                 <span class="brand-name">"Paws"</span>
@@ -657,6 +660,7 @@ pub fn Sidebar(drawer: RwSignal<bool>) -> impl IntoView {
                 class:active=more_active
                 aria-label="More"
                 aria-haspopup="dialog"
+                aria-controls="primary-drawer"
                 aria-expanded=move || drawer.get().to_string()
                 on:click=move |_| drawer.set(true)
             >
@@ -688,6 +692,7 @@ pub fn Topbar(drawer: RwSignal<bool>) -> impl IntoView {
                 class="icon-button hamburger"
                 aria-label="Open menu"
                 aria-haspopup="dialog"
+                aria-controls="primary-drawer"
                 aria-expanded=move || drawer.get().to_string()
                 on:click=move |_| drawer.update(|v| *v = !*v)
             >
@@ -1693,6 +1698,11 @@ pub fn DiffView(
 #[component]
 pub fn SlackShell(#[prop(default = false)] majelis: bool) -> impl IntoView {
     let store = use_context::<RwSignal<MemoryStore>>().expect("store context");
+    let session_user = use_context::<SessionUser>()
+        .map(|u| u.0)
+        .unwrap_or_else(|| RwSignal::new(String::new()));
+    // Same session identity as the main shell, never hardcoded.
+    let identity = move || store.with(|s| session_identity(s, &session_user.get()));
     // Phase 32: ticking clock for relative message ages (see
     // `NowMs` in `app.rs`).
     let now = use_context::<NowMs>()
@@ -1886,8 +1896,9 @@ pub fn SlackShell(#[prop(default = false)] majelis: bool) -> impl IntoView {
         if text.is_empty() {
             return;
         }
+        let (sender, _, _) = identity();
         store.update(|s| {
-            s.add_message(&rid, "Arya", &text, None);
+            s.add_message(&rid, &sender, &text, None);
         });
         draft.set(String::new());
     });
@@ -1937,7 +1948,7 @@ pub fn SlackShell(#[prop(default = false)] majelis: bool) -> impl IntoView {
                 on:click=move |_| { drawer_open.set(false); sheet_open.set(false); }/>
             <aside class="slack-col slack-left" class:open=move || drawer_open.get()>
                 <div class="slack-brand">
-                    <img src="/assets/paws-logo-c-dark-512.png" alt="Paws" width=28 height=28/>
+                    <img src="/assets/paws-logo-c-dark-512.png" alt="" width=28 height=28/>
                     <strong>"Paws"</strong>
                     <button class="slack-close" aria-label="Tutup menu" on:click=move |_| drawer_open.set(false)>
                         <Icon name="x" size=16/>
@@ -2002,8 +2013,13 @@ pub fn SlackShell(#[prop(default = false)] majelis: bool) -> impl IntoView {
                             />
                             <A href="/agents/connections/new" attr:class="slack-add">"Sambung agent"</A>
                             <div class="slack-owner">
-                                <MemberAvatar id="arya" name="Arya" size=28/>
-                                <span><strong>"Arya"</strong><span class="slack-owner-sub">"Pemilik · online"</span></span>
+                                {move || {
+                                    let (name, _, member_id) = identity();
+                                    view! {
+                                        <MemberAvatar id=member_id name=name.clone() size=28/>
+                                        <span><strong>{name}</strong><span class="slack-owner-sub">"Pemilik · online"</span></span>
+                                    }
+                                }}
                                 <A href="/settings" attr:class="slack-owner-gear" attr:aria-label="Pengaturan"><Icon name="settings" size=16/></A>
                             </div>
                         </div>
@@ -2312,7 +2328,7 @@ mod tests {
         assert_eq!(page_title("/projects").0, "Projects");
         assert_eq!(page_title("/archived-projects").0, "Archived projects");
         assert_eq!(page_title("/project/abc/board").0, "Board");
-        assert_eq!(page_title("/list").0, "Board");
+        assert_eq!(page_title("/list").0, "List");
         assert_eq!(page_title("/documents").0, "Documents");
         assert_eq!(page_title("/repository").0, "Repository");
         assert_eq!(page_title("/agents").0, "Agents");
