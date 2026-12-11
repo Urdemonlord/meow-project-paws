@@ -1,7 +1,7 @@
 //! Phase 18: the Paws theme for singlestage, and the bridge that keeps
 //! singlestage's light/dark mode following Paws' own theme setting.
 //!
-//! The design does not change (FigCraft v19): every value below is taken
+//! Values follow FigCraft v52 DS-01: every value below is taken
 //! from `style.css` (`:root` for light, `[data-theme="dark"]` for dark).
 //! Only the variable *names* are singlestage/shadcn ones.
 //!
@@ -62,7 +62,7 @@ use singlestage::{Mode, ThemeProviderContext};
 
 use crate::app::saved_theme;
 
-/// The Paws theme (FigCraft v19 tokens) as a singlestage `Theme`.
+/// The Paws theme (FigCraft v52 DS-01 tokens) as a singlestage `Theme`.
 pub const PAWS_THEME: SsTheme = SsTheme {
     common: Cow::Borrowed(
         r#"
@@ -70,47 +70,47 @@ pub const PAWS_THEME: SsTheme = SsTheme {
   --chart-1: #0B7285;
   --chart-2: #C84870;
   --chart-3: #B45309;
-  --chart-4: #15803D;
-  --chart-5: #1D4ED8;
+  --chart-4: #3C6300;
+  --chart-5: #155DFC;
 "#,
     ),
     light: Cow::Borrowed(
         r#"
   --background: #FAF7F2;
-  --foreground: #221D17;
+  --foreground: #121212;
   --card: #FFFFFF;
-  --card-foreground: #221D17;
+  --card-foreground: #121212;
   --popover: #FFFFFF;
-  --popover-foreground: #221D17;
-  --primary: #00D9FF;
-  --primary-foreground: #221D17;
+  --popover-foreground: #121212;
+  --primary: #155DFC;
+  --primary-foreground: #FFFFFF;
   --secondary: #F3EFE7;
-  --secondary-foreground: #221D17;
-  --muted: #6E6759;
-  --muted-foreground: #6E6759;
-  --accent: #00D9FF;
-  --accent-foreground: #221D17;
+  --secondary-foreground: #121212;
+  --muted: #6A6A6A;
+  --muted-foreground: #6A6A6A;
+  --accent: #EFF6FF;
+  --accent-foreground: #155DFC;
   --destructive: #DC2626;
   --destructive-foreground: #FFFFFF;
-  --border: #E7DFD2;
-  --input: #E7DFD2;
-  --ring: #00D9FF;
-  --sidebar: #221D17;
-  --sidebar-foreground: #EDE7DA;
-  --sidebar-primary: #00D9FF;
-  --sidebar-primary-foreground: #221D17;
-  --sidebar-accent: #3A332A;
-  --sidebar-accent-foreground: #F3EFE7;
-  --sidebar-border: #453B2F;
-  --sidebar-ring: #00D9FF;
+  --border: #EBEBEB;
+  --input: #6A6A6A;
+  --ring: #155DFC;
+  --sidebar: #1F2227;
+  --sidebar-foreground: #D8D5CF;
+  --sidebar-primary: #155DFC;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #2A2E35;
+  --sidebar-accent-foreground: #FFFFFF;
+  --sidebar-border: #31363F;
+  --sidebar-ring: #2B7FFF;
   --surface: #FFFFFF;
-  --surface-foreground: #221D17;
+  --surface-foreground: #121212;
   --code: #FFFFFF;
-  --code-foreground: #221D17;
+  --code-foreground: #121212;
   --code-highlight: #F3EFE7;
-  --code-number: #6E6759;
-  --selection: #221D17;
-  --selection-foreground: #FAF7F2;
+  --code-number: #6A6A6A;
+  --selection: #155DFC;
+  --selection-foreground: #FFFFFF;
   --warning: #B45309;
 "#,
     ),

@@ -93,8 +93,8 @@ fn NotificationRow(notification: Notification, open: RwSignal<bool>) -> impl Int
 }
 
 /// Bell button with dropdown panel. The panel
-/// groups notifications under HARI INI and KEMARIN from the store
-/// `group` field; any other group renders under LAINNYA.
+/// groups notifications under TODAY and YESTERDAY from the store
+/// `group` field; any other group renders under OTHER.
 #[component]
 pub fn NotificationsBell() -> impl IntoView {
     let store = use_context::<RwSignal<MemoryStore>>().expect("store context");
@@ -112,7 +112,7 @@ pub fn NotificationsBell() -> impl IntoView {
         <div style="position: relative;">
             <button
                 class="icon-button bell"
-                aria-label="Notifikasi"
+                aria-label="Alerts"
                 on:click=move |_| open.update(|v| *v = !*v)
             >
                 <Icon name="bell" size=18/>
@@ -127,7 +127,7 @@ pub fn NotificationsBell() -> impl IntoView {
                     style="position: absolute; top: 40px; right: 0; width: 320px; max-height: 420px; overflow-y: auto; z-index: 50; padding: 0;"
                 >
                     <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--border);">
-                        <span class="panel-title">"Notifikasi"</span>
+                        <span class="panel-title">"Notifications"</span>
                         <button
                             class="btn"
                             style="font-size: 12px; padding: 4px 8px;"
@@ -135,7 +135,7 @@ pub fn NotificationsBell() -> impl IntoView {
                                 store.update(|s| s.mark_all_notifications_read());
                             }
                         >
-                            "Tandai semua dibaca"
+                            "Mark all read"
                         </button>
                     </div>
                     <Show
@@ -143,7 +143,7 @@ pub fn NotificationsBell() -> impl IntoView {
                         fallback=move || view! {
                             <div style="padding: 4px 16px 12px;">
                                 <Show when=has_today>
-                                    <p class="panel-subtitle">"HARI INI"</p>
+                                    <p class="panel-subtitle">"TODAY"</p>
                                     <For
                                         each=move || {
                                             notifications()
@@ -158,7 +158,7 @@ pub fn NotificationsBell() -> impl IntoView {
                                     />
                                 </Show>
                                 <Show when=has_yesterday>
-                                    <p class="panel-subtitle">"KEMARIN"</p>
+                                    <p class="panel-subtitle">"YESTERDAY"</p>
                                     <For
                                         each=move || {
                                             notifications()
@@ -173,7 +173,7 @@ pub fn NotificationsBell() -> impl IntoView {
                                     />
                                 </Show>
                                 <Show when=has_other>
-                                    <p class="panel-subtitle">"LAINNYA"</p>
+                                    <p class="panel-subtitle">"OTHER"</p>
                                     <For
                                         each=move || {
                                             notifications()
@@ -193,7 +193,7 @@ pub fn NotificationsBell() -> impl IntoView {
                         }
                     >
                         <p class="muted" style="padding: 12px 16px; margin: 0;">
-                            "Belum ada notifikasi."
+                            "No notifications yet."
                         </p>
                     </Show>
                 </div>

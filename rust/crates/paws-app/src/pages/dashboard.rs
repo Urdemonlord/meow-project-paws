@@ -1,416 +1,263 @@
 use leptos::prelude::*;
 use leptos_router::components::A;
 use leptos_router::hooks::use_navigate;
-use paws_core::{MemoryStore, TaskStatus, WorkspaceStore};
+use paws_core::{AgentStatus, MemoryStore, TaskStatus, WorkspaceStore};
 
-use crate::app::PaletteOpen;
-use crate::components::{
-    Icon, PawsBadge, PawsButton, PawsCard, PawsCardContent, PawsCardHeader, PawsCardTitle,
-    PawsCheckbox, PawsTable, PawsTableBody, PawsTableCell, PawsTableHead, PawsTableHeader,
-    PawsTableRow,
-};
+use crate::app::SseConnected;
+use crate::components::Icon;
 
-/// First project id, or create "Paws Rewrite" when the workspace
-/// is still empty (Phase 10: fresh databases start empty, so the
-/// quick actions must work without a seed project).
-fn ensure_project(store: RwSignal<MemoryStore>) -> String {
-    if let Some(p) = store.with(|s| s.projects().into_iter().next()) {
-        return p.id;
-    }
-    let mut id = String::new();
-    store.update(|s| id = s.add_project("Paws Rewrite"));
-    id
-}
-
-/// Time-of-day greeting in Bahasa Indonesia, from the local clock
-/// (P3: the old "Good morning, Arya." showed at any hour).
-fn greeting() -> &'static str {
-    match js_sys::Date::new_0().get_hours() {
-        4..=10 => "Selamat pagi, Arya.",
-        11..=14 => "Selamat siang, Arya.",
-        15..=18 => "Selamat sore, Arya.",
-        _ => "Selamat malam, Arya.",
-    }
-}
-
-/// Honest badge tone for a project status string (P9): only an
-/// active project is green. A finished project reads info, a
-/// paused one warning, and anything unrecognised falls back to
-/// neutral, never success.
-fn project_status_tone(status: &str) -> &'static str {
-    match status.to_lowercase().as_str() {
-        "aktif" | "active" => "success",
-        "selesai" | "done" | "complete" | "completed" => "info",
-        "jeda" | "ditunda" | "paused" | "on hold" => "warning",
-        _ => "",
-    }
-}
-
-/// Dashboard, Phase 10: every number and list is read live from
-/// the store. A fresh workspace shows an honest empty state; the
-/// quick actions create real projects, rooms, documents, and tasks.
-/// Phase 18: cards, table, badges, and quick actions render through
-/// the shared `Paws*` wrappers (singlestage 0.4.1).
+/// Dashboard, FigCraft v52 phase 1. Every number and row comes from
+/// the real store, which syncs with `/api/state`. No sample data from
+/// the mockup enters this page. English UI.
 #[component]
 pub fn Dashboard() -> impl IntoView {
     let store = use_context::<RwSignal<MemoryStore>>().expect("store context");
+    let sse_connected = use_context::<SseConnected>()
+        .map(|s| s.0)
+        .unwrap_or_else(|| RwSignal::new(false));
     let navigate = use_navigate();
 
     let is_empty = move || store.with(|s| s.projects().is_empty());
-
-    // `use_navigate` is Clone but not Copy: each handler takes
-    // its own clone.
-    let new_project = {
-        let navigate = navigate.clone();
-        move |_| {
-            let mut id = String::new();
-            store.update(|s| id = s.add_project("Proyek baru"));
-            navigate(&format!("/project/{id}"), Default::default());
-        }
-    };
-    let new_room = {
-        let navigate = navigate.clone();
-        move |_| {
-            let pid = ensure_project(store);
-            let mut id = String::new();
-            store.update(|s| id = s.add_room(&pid, "Room baru"));
-            navigate(&format!("/project/{pid}/room/{id}"), Default::default());
-        }
-    };
-    let new_document = {
-        let navigate = navigate.clone();
-        move |_| {
-            let pid = ensure_project(store);
-            store.update(|s| {
-                s.add_document(&pid, "Dokumen baru");
-            });
-            navigate(&format!("/project/{pid}/notes"), Default::default());
-        }
-    };
-    let new_task = {
-        let navigate = navigate.clone();
-        move |_| {
-            let pid = ensure_project(store);
-            store.update(|s| {
-                s.add_task(&pid, "Task baru");
-            });
-            navigate(&format!("/project/{pid}/board"), Default::default());
-        }
-    };
-    let ask_agent = {
-        let navigate = navigate.clone();
-        move |_| {
-            navigate("/delegate", Default::default());
-        }
-    };
-
-    // Continue Working: Arya's newest open tasks first (D13: the
-    // task is the thing most often picked back up), then the newest
-    // documents and rooms.
-    let continue_working = move || {
+    let active_projects = move || {
         store.with(|s| {
-            let mut items: Vec<(String, String, String)> = Vec::new();
-            let mut tasks = s.tasks();
-            tasks.reverse();
-            for t in tasks
+            s.projects()
                 .into_iter()
-                .filter(|t| t.assignee == "Arya" && t.status != TaskStatus::Done)
-                .take(3)
-            {
-                items.push((
-                    t.title,
-                    "Task".to_string(),
-                    format!("/project/{}/board", t.project_id),
-                ));
-            }
-            let mut docs = s.documents();
-            docs.reverse();
-            for d in docs.into_iter().take(3) {
-                items.push((
-                    d.title,
-                    "Dokumen".to_string(),
-                    format!("/project/{}/notes", d.project_id),
-                ));
-            }
-            let mut rooms = s.rooms();
-            rooms.reverse();
-            for r in rooms.into_iter().take(2) {
-                items.push((
-                    format!("#{}", r.name),
-                    "Room".to_string(),
-                    format!("/project/{}/room/{}", r.project_id, r.id),
-                ));
-            }
-            items
-        })
-    };
-    // My Focus: tasks assigned to Arya. The checkbox moves the
-    // task to Done and back, and the change persists.
-    let my_focus = move || {
-        store.with(|s| {
-            s.tasks()
-                .into_iter()
-                .filter(|t| t.assignee == "Arya")
-                .collect::<Vec<_>>()
-        })
-    };
-    let focus_open = move || {
-        my_focus()
-            .iter()
-            .filter(|t| t.status != TaskStatus::Done)
-            .count()
-    };
-    // Phase 15 (v19): the subtitle counts Arya's open focus tasks
-    // live, instead of a hardcoded "1 hal butuh kamu".
-    let needs_count = move || {
-        store.with(|s| {
-            s.tasks()
-                .into_iter()
-                .filter(|t| t.assignee == "Arya" && t.status != TaskStatus::Done)
+                .filter(|p| matches!(p.status.to_lowercase().as_str(), "aktif" | "active"))
                 .count()
         })
     };
-    let palette_open = use_context::<PaletteOpen>().expect("palette context").0;
-    // Live activity: the newest activity events, newest first.
+    let completed_tasks = move || {
+        store.with(|s| {
+            s.tasks()
+                .into_iter()
+                .filter(|t| t.status == TaskStatus::Done)
+                .count()
+        })
+    };
+    let active_agents = move || {
+        store.with(|s| {
+            s.agents()
+                .into_iter()
+                .filter(|a| a.status == AgentStatus::Active)
+                .count()
+        })
+    };
+    let documents = move || store.with(|s| s.documents().len());
+
+    // Continue Working: real projects with their real open-task
+    // count. The store has no project updated-at field, so order is
+    // store order; no fake relative time is shown.
+    let continue_working = move || {
+        store.with(|s| {
+            s.projects()
+                .into_iter()
+                .take(3)
+                .map(|p| {
+                    let open = s
+                        .tasks_for_project(&p.id)
+                        .into_iter()
+                        .filter(|t| t.status != TaskStatus::Done)
+                        .count();
+                    (p, open)
+                })
+                .collect::<Vec<_>>()
+        })
+    };
+    // My Focus: real tasks assigned to Arya. The checkbox moves the
+    // task to Done and back, and the change persists through sync.
+    let my_focus = move || {
+        store.with(|s| {
+            let mut tasks: Vec<_> = s
+                .tasks()
+                .into_iter()
+                .filter(|t| t.assignee == "Arya")
+                .collect();
+            tasks.truncate(5);
+            tasks
+        })
+    };
+    // Agent Activity: newest real activity events.
     let activity = move || {
         store.with(|s| {
             let mut events = s.activity_events();
             events.reverse();
-            events.truncate(8);
+            events.truncate(3);
             events
         })
+    };
+    let first_project_href = move || {
+        store.with(|s| {
+            s.projects()
+                .into_iter()
+                .next()
+                .map(|p| format!("/project/{}", p.id))
+                .unwrap_or_else(|| "/projects".to_string())
+        })
+    };
+    let new_project = {
+        let navigate = navigate.clone();
+        move |_| {
+            let mut id = String::new();
+            store.update(|s| id = s.add_project("New project"));
+            navigate(&format!("/project/{id}"), Default::default());
+        }
     };
 
     view! {
         <div class="page">
-            <header class="page-header">
-                <h1 class="page-title">{greeting()}</h1>
-                <p class="page-subtitle">{move || format!("Ringkasan harimu · {} hal butuh kamu", needs_count())}</p>
-            </header>
-
-            <section class="hero">
-                <p class="hero-eyebrow">"Meow Labs"</p>
-                <div class="hero-search" role="button" on:click=move |_| palette_open.set(true)>
-                    <Icon name="search" size=16/>
-                    <span class="hero-search-text">"Cari apa pun di workspace..."</span>
-                    <kbd>"⌘K"</kbd>
+            <section class="dash-hero">
+                <div class="dash-hero-text">
+                    <p class="dash-welcome">"Welcome back,"</p>
+                    <h2 class="dash-name">"Arya Afendi."</h2>
+                    <p class="dash-sub">"Let's continue your work today."</p>
+                    <A href=first_project_href attr:class="btn btn-primary dash-continue">
+                        <Icon name="play" size=18/><span>"Continue Project"</span>
+                    </A>
                 </div>
-                <div class="quick-actions">
-                    <PawsButton variant="primary" on_click=Callback::new(new_project)>"Proyek baru"</PawsButton>
-                    <PawsButton variant="secondary" on_click=Callback::new(new_room)>"Room baru"</PawsButton>
-                    <PawsButton variant="secondary" on_click=Callback::new(new_document)>"Dokumen baru"</PawsButton>
-                    <PawsButton variant="secondary" on_click=Callback::new(new_task)>"Task baru"</PawsButton>
-                    <PawsButton variant="secondary" on_click=Callback::new(ask_agent)>"Tanya agent"</PawsButton>
-                </div>
+                <img class="dash-mochi" src="/assets/thinking.png" alt="Mochi, the Paws mascot"/>
             </section>
 
             <Show when=move || is_empty() fallback=|| ()>
-                <PawsCard>
-                    <PawsCardHeader>
-                        <PawsCardTitle>"Workspace masih kosong"</PawsCardTitle>
-                    </PawsCardHeader>
-                    <PawsCardContent>
-                        <p class="muted">"Belum ada proyek, room, dokumen, atau task. Buat yang pertama dari tombol di atas, atau minta agent mengerjakannya dari Tanya agent."</p>
-                    </PawsCardContent>
-                </PawsCard>
+                <section class="panel empty-state">
+                    <img src="/assets/thinking.png" alt="Mochi, the Paws mascot"/>
+                    <h2>"Your workspace is empty"</h2>
+                    <p>"No projects yet. Create the first one and Paws will keep its rooms, board, documents, and agents together."</p>
+                    <button class="btn btn-primary new-project-btn" on:click=new_project.clone()>"New project"</button>
+                </section>
             </Show>
 
-            <div class="grid-2">
-                <PawsCard>
-                    <PawsCardHeader>
-                        <PawsCardTitle>"Lanjutkan kerja"</PawsCardTitle>
-                    </PawsCardHeader>
-                    <PawsCardContent>
-                        <For
-                            each=continue_working
-                            key=|(title, kind, _)| format!("{kind}:{title}")
-                            children=move |(title, kind, href)| {
-                                view! {
-                                    <div class="list-row">
-                                        <span class="list-row-title"><A href=href>{title}</A></span>
-                                        <PawsBadge text=kind tone="info"/>
-                                    </div>
-                                }
-                            }
-                        />
-                        <Show when=move || continue_working().is_empty() fallback=|| ()>
-                            <p class="muted">"Belum ada yang dikerjakan. Buat dokumen, room, atau task dari tombol di atas."</p>
-                        </Show>
-                    </PawsCardContent>
-                </PawsCard>
+            <section class="stat-grid" aria-label="Workspace summary">
+                <div class="stat-card">
+                    <div class="stat-head">
+                        <span class="stat-icon stat-icon-projects"><Icon name="folder" size=22/></span>
+                        <span>"Active Projects"</span>
+                    </div>
+                    <p class="stat-value">{move || active_projects().to_string()}</p>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-head">
+                        <span class="stat-icon stat-icon-tasks"><Icon name="check" size=20/></span>
+                        <span>"Completed Tasks"</span>
+                    </div>
+                    <p class="stat-value">{move || completed_tasks().to_string()}</p>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-head">
+                        <span class="stat-icon stat-icon-agents"><Icon name="bot" size=22/></span>
+                        <span>"Active Agents"</span>
+                    </div>
+                    <p class="stat-value">{move || active_agents().to_string()}</p>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-head">
+                        <span class="stat-icon stat-icon-documents"><Icon name="file-text" size=22/></span>
+                        <span>"Documents"</span>
+                    </div>
+                    <p class="stat-value">{move || documents().to_string()}</p>
+                </div>
+            </section>
 
-                <PawsCard>
-                    <PawsCardHeader>
-                        <PawsCardTitle>"Fokus saya"</PawsCardTitle>
-                    </PawsCardHeader>
-                    <PawsCardContent>
-                        <For
-                            each=my_focus
-                            key=|t| t.id.clone()
-                            children=move |task| {
-                                let done = task.status == TaskStatus::Done;
-                                let meta = if task.due.is_empty() {
-                                    task.status.label().to_string()
-                                } else {
-                                    format!("jatuh tempo {}", task.due)
-                                };
-                                let board_href = format!("/project/{}/board", task.project_id);
-                                let title = task.title.clone();
-                                // Phase 18: the checkbox is `PawsCheckbox`,
-                                // two-way bound to this row-local signal.
-                                // The effect persists flips to the store,
-                                // and only flips: on mount the signal
-                                // already matches the store, so it is a
-                                // no-op, and the row re-renders from the
-                                // store when the status changes elsewhere.
-                                let checked = RwSignal::new(done);
-                                let id_write = task.id.clone();
-                                Effect::new(move |_| {
-                                    let c = checked.get();
-                                    store.update(|s| {
-                                        if let Some(t) = s.task(&id_write) {
-                                            let is_done = t.status == TaskStatus::Done;
-                                            if is_done != c {
-                                                s.move_task(
-                                                    &id_write,
-                                                    if c { TaskStatus::Done } else { TaskStatus::Todo },
-                                                );
-                                            }
-                                        }
-                                    });
-                                });
-                                view! {
-                                    <div class="list-row">
-                                        <PawsCheckbox checked=checked aria_label=format!("Tandai {} selesai", title)/>
-                                        <span class="list-row-title" class:done=done><A href=board_href>{task.title}</A></span>
-                                        <span class="list-row-meta">{meta}</span>
-                                    </div>
-                                }
-                            }
-                        />
-                        <Show when=move || my_focus().is_empty() fallback=|| ()>
-                            <p class="muted">"Tidak ada task yang ditugaskan ke Arya."</p>
-                        </Show>
-                        <p class="panel-foot">{move || format!("Hari ini, {} task", focus_open())}</p>
-                    </PawsCardContent>
-                </PawsCard>
-            </div>
-
-            <div class="grid-2">
-                <PawsCard>
-                    <PawsCardHeader>
-                        <PawsCardTitle>"Proyek"</PawsCardTitle>
-                    </PawsCardHeader>
-                    <PawsCardContent>
-                        <PawsTable>
-                            <PawsTableHeader>
-                                <PawsTableRow>
-                                    <PawsTableHead>"Proyek"</PawsTableHead>
-                                    <PawsTableHead>"Pemilik"</PawsTableHead>
-                                    <PawsTableHead>"Progres"</PawsTableHead>
-                                    <PawsTableHead>"Status"</PawsTableHead>
-                                </PawsTableRow>
-                            </PawsTableHeader>
-                            <PawsTableBody>
-                                <For
-                                    each=move || store.with(|s| s.projects())
-                                    key=|p| p.id.clone()
-                                    children=move |project| {
-                                        let href = format!("/project/{}", project.id);
-                                        let pid = project.id.clone();
-                                        let progress = move || {
-                                            let pid = pid.clone();
-                                            store.with(|s| {
-                                                let tasks = s.tasks_for_project(&pid);
-                                                if tasks.is_empty() {
-                                                    0
-                                                } else {
-                                                    let done = tasks.iter().filter(|t| t.status == TaskStatus::Done).count();
-                                                    (done * 100 / tasks.len()) as u8
-                                                }
-                                            })
-                                        };
-                                        // The closure is used twice (bar
-                                        // width + label), so it is cloned.
-                                        let progress_text = progress.clone();
-                                        let tone = project_status_tone(&project.status);
-                                        view! {
-                                            <PawsTableRow>
-                                                <PawsTableCell><A href=href>{project.name}</A></PawsTableCell>
-                                                <PawsTableCell>{project.owner}</PawsTableCell>
-                                                <PawsTableCell>
-                                                    <span class="progress">
-                                                        <span class="progress-bar" style=move || format!("width: {}%", progress())/>
-                                                    </span>
-                                                    {move || format!("{}%", progress_text())}
-                                                </PawsTableCell>
-                                                <PawsTableCell><PawsBadge text=project.status tone=tone/></PawsTableCell>
-                                            </PawsTableRow>
-                                        }
-                                    }
-                                />
-                            </PawsTableBody>
-                        </PawsTable>
-                        <Show when=move || store.with(|s| s.projects()).is_empty() fallback=|| ()>
-                            <p class="muted">"Belum ada proyek."</p>
-                        </Show>
-                    </PawsCardContent>
-                </PawsCard>
-
-                <PawsCard>
-                    <PawsCardHeader>
-                        <PawsCardTitle>"Aktivitas"</PawsCardTitle>
-                    </PawsCardHeader>
-                    <PawsCardContent>
-                        <For
-                            each=activity
-                            key=|e| e.id.clone()
-                            children=move |event| {
-                                view! {
-                                    <div class="list-row">
-                                        <span class="list-row-title"><strong>{event.actor}</strong> {format!(" {}", event.text)}</span>
-                                        <span class="list-row-meta">{event.time}</span>
-                                    </div>
-                                }
-                            }
-                        />
-                        <Show when=move || activity().is_empty() fallback=|| ()>
-                            <p class="muted">"Belum ada aktivitas tercatat."</p>
-                        </Show>
-                        <h2 class="panel-title panel-title-spaced">"Aktivitas agent"</h2>
-                        {move || {
-                            let cards = store.with(|s| s.progress_cards());
-                            if cards.is_empty() {
-                                view! { <p class="muted">"Belum ada aktivitas agent."</p> }.into_any()
+            <div class="dash-panels">
+                <section class="panel">
+                    <div class="panel-head">
+                        <h2>"Continue Working"</h2>
+                        <A href="/projects" attr:class="view-all">"View all"</A>
+                    </div>
+                    <For
+                        each=continue_working
+                        key=|(p, _)| p.id.clone()
+                        children=move |(project, open)| {
+                            let href = format!("/project/{}", project.id);
+                            let meta = if open == 1 {
+                                "1 active task".to_string()
                             } else {
-                                view! {
-                                    <div>
-                                        <For
-                                            each=move || {
-                                                let mut c = store.with(|s| s.progress_cards());
-                                                c.reverse();
-                                                c.truncate(3);
-                                                c
-                                            }
-                                            key=|c| c.id.clone()
-                                            children=move |card| {
-                                                let done = card.steps.iter().filter(|s| s.state == paws_core::ProgressStepState::Done).count();
-                                                let total = card.steps.len();
-                                                view! {
-                                                    <div class="list-row">
-                                                        <span class="list-row-title"><strong>{card.agent}</strong> {format!(" {}", card.title)}</span>
-                                                        <span class="list-row-meta">{format!("{done} dari {total} · {}", card.state.label())}</span>
-                                                    </div>
-                                                }
-                                            }
-                                        />
+                                format!("{open} active tasks")
+                            };
+                            view! {
+                                <div class="dash-row">
+                                    <span class="dash-row-tile"><Icon name="folder" size=20/></span>
+                                    <div class="dash-row-main">
+                                        <p class="dash-row-title"><A href=href>{project.name}</A></p>
+                                        <p class="dash-row-meta">{meta}</p>
                                     </div>
-                                }
-                                .into_any()
+                                </div>
                             }
-                        }}
-                    </PawsCardContent>
-                </PawsCard>
+                        }
+                    />
+                    <Show when=move || continue_working().is_empty() fallback=|| ()>
+                        <p class="muted">"No projects yet."</p>
+                    </Show>
+                </section>
+
+                <section class="panel">
+                    <div class="panel-head">
+                        <h2>"My Focus"</h2>
+                        <A href="/tasks" attr:class="view-all">"View all"</A>
+                    </div>
+                    <For
+                        each=my_focus
+                        key=|t| t.id.clone()
+                        children=move |task| {
+                            let done = task.status == TaskStatus::Done;
+                            let href = format!("/project/{}/board", task.project_id);
+                            let id = task.id.clone();
+                            let label = format!("Mark {} as done", task.title);
+                            view! {
+                                <div class="dash-row">
+                                    <input
+                                        class="dash-check"
+                                        type="checkbox"
+                                        aria-label=label
+                                        prop:checked=done
+                                        on:change=move |ev| {
+                                            let checked = event_target_checked(&ev);
+                                            store.update(|s| {
+                                                s.move_task(
+                                                    &id,
+                                                    if checked { TaskStatus::Done } else { TaskStatus::Todo },
+                                                );
+                                            });
+                                        }
+                                    />
+                                    <div class="dash-row-main">
+                                        <p class="dash-row-title" class:done=done><A href=href>{task.title}</A></p>
+                                    </div>
+                                </div>
+                            }
+                        }
+                    />
+                    <Show when=move || my_focus().is_empty() fallback=|| ()>
+                        <p class="muted">"No tasks assigned to you."</p>
+                    </Show>
+                </section>
+
+                <section class="panel">
+                    <div class="panel-head">
+                        <h2>"Agent Activity"</h2>
+                        <Show when=move || sse_connected.get() fallback=|| ()>
+                            <span class="live-label">"Live"</span>
+                        </Show>
+                    </div>
+                    <For
+                        each=activity
+                        key=|e| e.id.clone()
+                        children=move |event| {
+                            view! {
+                                <div class="dash-row">
+                                    <span class="dash-row-tile"><Icon name="bot" size=20/></span>
+                                    <div class="dash-row-main">
+                                        <p class="dash-row-title">{event.actor}</p>
+                                        <p class="dash-row-meta">{event.text}</p>
+                                    </div>
+                                    <span class="dash-row-meta">{event.time}</span>
+                                </div>
+                            }
+                        }
+                    />
+                    <Show when=move || activity().is_empty() fallback=|| ()>
+                        <p class="muted">"No agent activity yet."</p>
+                    </Show>
+                </section>
             </div>
         </div>
     }

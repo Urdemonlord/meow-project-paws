@@ -8,7 +8,7 @@ use paws_core::{
 };
 
 use crate::app::{NowMs, PaletteOpen, SseConnected};
-use crate::data::{MEMBERS, WORKSPACE_NAME};
+use crate::data::MEMBERS;
 use crate::icons::icon_svg;
 use crate::notifications::NotificationsBell;
 use crate::sync;
@@ -173,16 +173,164 @@ fn is_active(pathname: &str, href: &str) -> bool {
     pathname == href || pathname.starts_with(&format!("{href}/"))
 }
 
-/// Sidebar: Workspace, Project, Resources nesting from FigCraft v2.
-/// Dark surface, 248px wide, becomes a drawer below 768px.
+/// Project id named by a `/project/:id/...` path, if any.
+pub fn project_id_from_path(pathname: &str) -> Option<String> {
+    let rest = pathname.strip_prefix("/project/")?;
+    let id = rest.split('/').next()?;
+    if id.is_empty() {
+        None
+    } else {
+        Some(id.to_string())
+    }
+}
+
+/// The active project for decision O-2 (FigCraft v49): the project in
+/// the current URL wins, then the last project opened in this browser
+/// (`paws-active-project`), validated against the real project list.
+/// `None` means Board and List go to Projects first.
+pub fn active_project_id(store: &MemoryStore, pathname: &str) -> Option<String> {
+    if let Some(id) = project_id_from_path(pathname) {
+        if store.project(&id).is_some() {
+            return Some(id);
+        }
+    }
+    let stored = web_sys::window()
+        .and_then(|w| w.local_storage().ok().flatten())
+        .and_then(|s| s.get_item("paws-active-project").ok().flatten())?;
+    if store.project(&stored).is_some() {
+        Some(stored)
+    } else {
+        None
+    }
+}
+
+/// Which of the 11 v52 nav items lights up for a path. Old routes
+/// without a nav item stay alive and light their nearest item; the
+/// full mapping is in the v52 implementation plan.
+fn nav_active(pathname: &str, item: &str) -> bool {
+    match item {
+        "home" => {
+            pathname == "/" || is_active(pathname, "/dashboard") || is_active(pathname, "/majelis")
+        }
+        "projects" => {
+            is_active(pathname, "/projects")
+                || (pathname.starts_with("/project/")
+                    && !pathname.ends_with("/board")
+                    && !pathname.ends_with("/notes"))
+        }
+        "board" => pathname.ends_with("/board") || pathname == "/board",
+        "list" => pathname == "/list",
+        "archived" => is_active(pathname, "/archived-projects"),
+        "documents" => {
+            is_active(pathname, "/documents")
+                || pathname.ends_with("/notes")
+                || is_active(pathname, "/skills")
+        }
+        "repository" => is_active(pathname, "/repository") || pathname.starts_with("/threads/"),
+        "agents" => is_active(pathname, "/agents") || pathname.starts_with("/channel/"),
+        "tasks" => {
+            is_active(pathname, "/tasks")
+                || is_active(pathname, "/approvals")
+                || is_active(pathname, "/routines")
+                || is_active(pathname, "/delegate")
+        }
+        "notifications" => {
+            is_active(pathname, "/notifications")
+                || is_active(pathname, "/mail")
+                || is_active(pathname, "/social")
+                || is_active(pathname, "/transfers")
+        }
+        "settings" => is_active(pathname, "/settings"),
+        _ => false,
+    }
+}
+
+/// Topbar title and subtitle per route, English (v52 shell).
+fn page_title(pathname: &str) -> (&'static str, &'static str) {
+    if pathname == "/dashboard" {
+        ("Dashboard", "Your workspace at a glance")
+    } else if is_active(pathname, "/projects") {
+        ("Projects", "Choose a project to open")
+    } else if is_active(pathname, "/archived-projects") {
+        ("Archived projects", "Projects you put away")
+    } else if pathname.ends_with("/board") || pathname == "/board" || pathname == "/list" {
+        ("Board", "Tasks by status")
+    } else if is_active(pathname, "/documents") || pathname.ends_with("/notes") {
+        ("Documents", "Notes and documents")
+    } else if is_active(pathname, "/repository") {
+        ("Repository", "Code connected to Paws")
+    } else if is_active(pathname, "/agents") || pathname.starts_with("/channel/") {
+        ("Agents", "Your agent team")
+    } else if is_active(pathname, "/tasks") {
+        ("Tasks", "What needs you")
+    } else if is_active(pathname, "/notifications") {
+        ("Notifications", "What changed")
+    } else if is_active(pathname, "/settings") {
+        ("Settings", "Workspace preferences")
+    } else if pathname.starts_with("/project/") {
+        ("Project", "Rooms, board, documents, and agents")
+    } else {
+        ("Paws", "Meow Labs workspace")
+    }
+}
+
+/// Sidebar, FigCraft v52: dark `#1F2227`, 248px, logo C plus wordmark,
+/// exactly 11 English nav items, blue active pill, user footer.
+/// Becomes a drawer below 768px with 44px rows and a centred pill.
+/// Badges show only real counts above zero: open tasks assigned to
+/// Arya on Tasks (amber, dark text), unread notifications on
+/// Notifications (red). Archived projects never has a badge.
 #[component]
 pub fn Sidebar(drawer: RwSignal<bool>) -> impl IntoView {
     let location = use_location();
     let pathname = move || location.pathname.get();
     let store = use_context::<RwSignal<MemoryStore>>().expect("store context");
-    let pending_approvals = move || store.with(|s| s.pending_approval_count());
-
     let close = move |_| drawer.set(false);
+
+    // Remember the last project opened, for O-2 Board and List.
+    Effect::new(move |_| {
+        if let Some(id) = project_id_from_path(&pathname()) {
+            if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten())
+            {
+                let _ = storage.set_item("paws-active-project", &id);
+            }
+        }
+    });
+
+    let board_href = move || {
+        let path = pathname();
+        store.with(|s| match active_project_id(s, &path) {
+            Some(id) => format!("/project/{id}/board"),
+            None => "/projects".to_string(),
+        })
+    };
+    let list_href = move || {
+        let path = pathname();
+        store.with(|s| match active_project_id(s, &path) {
+            Some(id) => format!("/project/{id}/board?view=list"),
+            None => "/projects".to_string(),
+        })
+    };
+    let list_active = {
+        let location = location.clone();
+        move || {
+            location.pathname.get().ends_with("/board")
+                && location.search.get().contains("view=list")
+        }
+    };
+    let board_active = {
+        let list_active = list_active.clone();
+        move || nav_active(&pathname(), "board") && !list_active()
+    };
+    let tasks_badge = move || {
+        store.with(|s| {
+            s.tasks()
+                .into_iter()
+                .filter(|t| t.assignee == "Arya" && t.status != TaskStatus::Done)
+                .count()
+        })
+    };
+    let notifications_badge = move || store.with(|s| s.unread_count());
 
     view! {
         <div
@@ -192,209 +340,89 @@ pub fn Sidebar(drawer: RwSignal<bool>) -> impl IntoView {
         />
         <aside class="sidebar" class:open=move || drawer.get()>
             <div class="brand">
-                <span class="brand-mark"><img src="/assets/paws-logo-c-dark-512.png" alt="Paws" width=32 height=32/></span>
-                <span class="brand-text">
-                    <span class="brand-name">"Paws"</span>
-                </span>
+                <span class="brand-mark"><img src="/assets/paws-logo-c-dark-512.png" alt="Paws" width=28 height=28/></span>
+                <span class="brand-name">"Paws"</span>
             </div>
-
-            <nav class="sidebar-nav">
-                // P6 (Phase 18): the chevron used to imply a workspace
-                // menu that does not exist (single workspace, no
-                // switcher), so it is gone; the row is a plain label
-                // now, not a dead click affordance.
-                <div class="workspace-row">
-                    <span>{WORKSPACE_NAME}</span>
+            <nav class="sidebar-nav" aria-label="Primary">
+                <div class="nav-item" class:active=move || nav_active(&pathname(), "home") on:click=close>
+                    <A href="/dashboard"><Icon name="home" size=16/><span>"Home"</span></A>
                 </div>
-                <p class="nav-section-label">"WORKSPACE"</p>
-                // Phase 21: the Slack shell is the default screen
-                // (DESIGN.md v22); the Dashboard moved to
-                // /dashboard, Majelis is the same shell as a
-                // variant. The old "/" = Dashboard link would
-                // have pointed at the shell.
-                <div class="nav-item" class:active=move || pathname() == "/" on:click=close>
-                    <A href="/"><Icon name="home" size=16/><span>"Slack"</span></A>
+                <div class="nav-item" class:active=move || nav_active(&pathname(), "projects") on:click=close>
+                    <A href="/projects"><Icon name="folder" size=16/><span>"Projects"</span></A>
                 </div>
-                <div class="nav-item" class:active=move || is_active(&pathname(), "/dashboard") on:click=close>
-                    <A href="/dashboard"><Icon name="layout-dashboard" size=16/><span>"Dashboard"</span></A>
+                <div class="nav-item" class:active=board_active on:click=close>
+                    <A href=board_href><Icon name="square-kanban" size=16/><span>"Board"</span></A>
                 </div>
-                <div class="nav-item" class:active=move || is_active(&pathname(), "/majelis") on:click=close>
-                    <A href="/majelis"><Icon name="message-square" size=16/><span>"Majelis"</span></A>
+                <div class="nav-item" class:active=list_active on:click=close>
+                    <A href=list_href><Icon name="list" size=16/><span>"List"</span></A>
                 </div>
-                <div class="nav-item" class:active=move || is_active(&pathname(), "/tasks") on:click=close>
+                <div class="nav-item" class:active=move || nav_active(&pathname(), "archived") on:click=close>
+                    <A href="/archived-projects"><Icon name="archive" size=16/><span>"Archived projects"</span></A>
+                </div>
+                <div class="nav-item" class:active=move || nav_active(&pathname(), "documents") on:click=close>
+                    <A href="/documents"><Icon name="file-text" size=16/><span>"Documents"</span></A>
+                </div>
+                <div class="nav-item" class:active=move || nav_active(&pathname(), "repository") on:click=close>
+                    <A href="/repository"><Icon name="git-branch" size=16/><span>"Repository"</span></A>
+                </div>
+                <div class="nav-item" class:active=move || nav_active(&pathname(), "agents") on:click=close>
+                    <A href="/agents"><Icon name="users" size=16/><span>"Agents"</span></A>
+                </div>
+                <div class="nav-item" class:active=move || nav_active(&pathname(), "tasks") on:click=close>
                     <A href="/tasks"><Icon name="check-square" size=16/><span>"Tasks"</span></A>
-                </div>
-                <div class="nav-item" class:active=move || is_active(&pathname(), "/agents") on:click=close>
-                    <A href="/agents"><Icon name="users" size=16/><span>"Agent Directory"</span></A>
-                </div>
-                <div class="nav-item" class:active=move || is_active(&pathname(), "/approvals") on:click=close>
-                    <A href="/approvals"><Icon name="square-check-big" size=16/><span>"Persetujuan"</span></A>
-                    <Show when=move || store.with(|s| s.pending_approval_count()) != 0 fallback=|| ()>
-                        <span class="nav-badge">{move || pending_approvals().to_string()}</span>
+                    <Show when=move || tasks_badge() != 0 fallback=|| ()>
+                        <span class="nav-badge nav-badge-tasks">{move || tasks_badge().to_string()}</span>
                     </Show>
                 </div>
-                <div class="nav-item" class:active=move || is_active(&pathname(), "/routines") on:click=close>
-                    <A href="/routines"><Icon name="clock" size=16/><span>"Routines"</span></A>
+                <div class="nav-item" class:active=move || nav_active(&pathname(), "notifications") on:click=close>
+                    <A href="/notifications"><Icon name="bell" size=16/><span>"Notifications"</span></A>
+                    <Show when=move || notifications_badge() != 0 fallback=|| ()>
+                        <span class="nav-badge nav-badge-notifications">{move || notifications_badge().to_string()}</span>
+                    </Show>
                 </div>
-                <div class="nav-item" class:active=move || is_active(&pathname(), "/skills") on:click=close>
-                    <A href="/skills"><Icon name="book-open" size=16/><span>"Skills & Memory"</span></A>
-                </div>
-                <div class="nav-item" class:active=move || is_active(&pathname(), "/delegate") on:click=close>
-                    <A href="/delegate"><Icon name="bot" size=16/><span>"Tanya agent"</span></A>
-                </div>
-                <div class="nav-item" class:active=move || is_active(&pathname(), "/mail") on:click=close>
-                    <A href="/mail"><Icon name="mail" size=16/><span>"Mail"</span></A>
-                </div>
-                <div class="nav-item" class:active=move || is_active(&pathname(), "/social") on:click=close>
-                    <A href="/social"><Icon name="share-2" size=16/><span>"Sosial"</span></A>
-                </div>
-                <div class="nav-item" class:active=move || is_active(&pathname(), "/transfers") on:click=close>
-                    <A href="/transfers"><Icon name="send" size=16/><span>"Transfer"</span></A>
-                </div>
-                // H1/H8 (Phase 18): Settings lives in the sidebar now
-                // (gear, under the main nav), not only behind ⌘K.
-                <div class="nav-item" class:active=move || is_active(&pathname(), "/settings") on:click=close>
+                <div class="nav-item" class:active=move || nav_active(&pathname(), "settings") on:click=close>
                     <A href="/settings"><Icon name="settings" size=16/><span>"Settings"</span></A>
                 </div>
-
-                <p class="nav-section-label">"PROJECTS"</p>
-                <For
-                    each=move || store.with(|s| s.projects())
-                    key=|p| p.id.clone()
-                    children=move |project| {
-                        let pid = project.id;
-                        let href = format!("/project/{pid}");
-                        // H4 (Phase 18): every room of the project gets
-                        // its own nav item, not just the first room.
-                        let rooms = store.with(|s| s.rooms_for_project(&pid));
-                        let board_href = format!("/project/{pid}/board");
-                        let notes_href = format!("/project/{pid}/notes");
-                        view! {
-                            <div class="nav-project">
-                                <div class="nav-item" class:active=move || is_active(&pathname(), &href) on:click=close>
-                                    <A href=href.clone()><Icon name="folder" size=16/><span>{project.name}</span></A>
-                                </div>
-                                <div class="nav-children">
-                                    <For
-                                        each=move || rooms.clone()
-                                        key=|r| r.id.clone()
-                                        children=move |room| {
-                                            let room_href = format!("/project/{pid}/room/{}", room.id);
-                                            view! {
-                                                <div class="nav-item" class:active=move || is_active(&pathname(), &room_href) on:click=close>
-                                                    <A href=room_href.clone()><Icon name="message-square" size=16/><span>{room.name}</span></A>
-                                                </div>
-                                            }
-                                        }
-                                    />
-                                    <div class="nav-item" class:active=move || is_active(&pathname(), &board_href) on:click=close>
-                                        <A href=board_href.clone()><Icon name="square-kanban" size=16/><span>"Board"</span></A>
-                                    </div>
-                                    <div class="nav-item" class:active=move || is_active(&pathname(), &notes_href) on:click=close>
-                                        <A href=notes_href.clone()><Icon name="file-text" size=16/><span>"Documents"</span></A>
-                                    </div>
-                                    <div class="nav-item" class:active=move || is_active(&pathname(), "/agents") on:click=close>
-                                        <A href="/agents"><Icon name="bot" size=16/><span>"Agents"</span></A>
-                                    </div>
-                                </div>
-                            </div>
-                        }
-                    }
-                />
-
-                // H2 (Phase 18): one sidebar item per agent, straight
-                // to its 1:1 channel. Previously channels were only
-                // reachable from a button on /agents or an agent
-                // profile.
-                <p class="nav-section-label">"SAMBUNGAN AGENT"</p>
-                <div class="nav-item" class:active=move || is_active(&pathname(), "/agents/connections") on:click=close>
-                    <A href="/agents/connections"><Icon name="plug" size=16/><span>"Sambungan Agent"</span></A>
-                </div>
-                <div class="nav-item" class:active=move || is_active(&pathname(), "/agents/connections/new") on:click=close>
-                    <A href="/agents/connections/new"><Icon name="plus" size=16/><span>"Sambung agent"</span></A>
-                </div>
-
-                <p class="nav-section-label">"CHANNEL"</p>
-                <For
-                    each=move || store.with(|s| s.agents())
-                    key=|a| a.id
-                    children=move |agent| {
-                        let channel_href = format!("/channel/{}", agent.id);
-                        view! {
-                            <div class="nav-item" class:active=move || is_active(&pathname(), &channel_href) on:click=close>
-                                <A href=channel_href.clone()><Icon name="message-square" size=16/><span>{agent.name}</span></A>
-                            </div>
-                        }
-                    }
-                />
-
-                <p class="nav-section-label">"NOTES"</p>
-                {move || {
-                    let href = store
-                        .with(|s| s.projects())
-                        .first()
-                        .map(|p| format!("/project/{}/notes", p.id))
-                        .unwrap_or_else(|| "/".to_string());
-                    // P5 (Phase 18): "Knowledge Base", "Research" and
-                    // "Archive" all pointed at this same URL, three
-                    // labels promising three places. There is only
-                    // one notes page today, so there is one honest
-                    // item now: "Documents". Split it again only when
-                    // the three destinations really exist.
-                    view! {
-                        <div>
-                            <div class="nav-item" on:click=close>
-                                <A href=href><Icon name="file-text" size=16/><span>"Documents"</span></A>
-                            </div>
-                        </div>
-                    }
-                }}
-
-                <p class="nav-section-label">"ONLINE"</p>
-                <For
-                    each=move || MEMBERS.to_vec()
-                    key=|m| m.id
-                    children=move |member| {
-                        let dot = match member.presence {
-                            paws_core::Presence::Online => "presence-dot online",
-                            paws_core::Presence::Working => "presence-dot working",
-                            paws_core::Presence::Away => "presence-dot away",
-                            paws_core::Presence::Offline => "presence-dot offline",
-                        };
-                        view! {
-                            <div class="online-row">
-                                <MemberAvatar id=member.id name=member.name size=26/>
-                                <span class="online-name">{member.name}</span>
-                                <span class="online-status">{member.presence.label()}</span>
-                                <span class=dot/>
-                            </div>
-                        }
-                    }
-                />
             </nav>
+            <div class="sidebar-user">
+                <MemberAvatar id="arya" name="Arya" size=32/>
+                <span>
+                    <span class="sidebar-user-name">"Arya Afendi"</span>
+                    <span class="sidebar-user-handle">"@arya"</span>
+                </span>
+            </div>
         </aside>
     }
 }
 
-/// Topbar: 56px. Hamburger (mobile only), search, bell, user.
+/// Topbar, FigCraft v52: 56px, page title and subtitle left, search,
+/// bell (accessible name Alerts, in NotificationsBell), avatar and
+/// name right. Hamburger on mobile only.
 #[component]
 pub fn Topbar(drawer: RwSignal<bool>) -> impl IntoView {
     let palette_open = use_context::<PaletteOpen>().expect("palette context").0;
     let sse_connected = use_context::<SseConnected>().expect("sse context").0;
+    let location = use_location();
+    let title = move || page_title(&location.pathname.get());
     view! {
         <header class="topbar">
             <button
                 class="icon-button hamburger"
-                aria-label="Buka menu"
+                aria-label="Open menu"
                 on:click=move |_| drawer.update(|v| *v = !*v)
             >
                 <Icon name="menu" size=18/>
             </button>
-            <div class="topbar-search" on:click=move |_| palette_open.set(true)>
+            <div class="topbar-title">
+                <h1>{move || title().0}</h1>
+                <p>{move || title().1}</p>
+            </div>
+            <div class="topbar-search" role="button" aria-label="Search Paws" on:click=move |_| palette_open.set(true)>
                 <Icon name="search" size=14/>
                 <input
                     type="search"
-                    placeholder="Cari di Paws..."
+                    placeholder="Search Paws..."
+                    aria-label="Search Paws"
                     readonly
                     on:click=move |_| palette_open.set(true)
                     on:focus=move |_| palette_open.set(true)
@@ -403,7 +431,7 @@ pub fn Topbar(drawer: RwSignal<bool>) -> impl IntoView {
             </div>
             <div class="topbar-right">
                 <Show when=move || sse_connected.get()>
-                    <span class="live-dot" title="Terhubung realtime (SSE)">"Live"</span>
+                    <span class="live-dot" title="Connected in realtime (SSE)">"Live"</span>
                 </Show>
                 <NotificationsBell/>
                 <span class="topbar-user">
@@ -411,9 +439,8 @@ pub fn Topbar(drawer: RwSignal<bool>) -> impl IntoView {
                     <span>"Arya"</span>
                 </span>
                 <button
-                    class="btn"
-                    style="font-size: 12px; padding: 4px 8px;"
-                    title="Keluar dari Paws"
+                    class="btn topbar-logout"
+                    title="Log out of Paws"
                     on:click=move |_| {
                         leptos::task::spawn_local(async move {
                             let _ = crate::sync::post_logout().await;
@@ -421,7 +448,7 @@ pub fn Topbar(drawer: RwSignal<bool>) -> impl IntoView {
                         });
                     }
                 >
-                    "Keluar"
+                    "Log out"
                 </button>
             </div>
         </header>

@@ -439,6 +439,16 @@ pub fn App() -> impl IntoView {
                                 // variant of the same shell.
                                 <Route path=path!("/") view=SlackShellPage/>
                                 <Route path=path!("/dashboard") view=Dashboard/>
+                                // FigCraft v52 phase 1: canonical nav
+                                // destinations. Old routes below stay
+                                // alive; see the v52 plan mapping.
+                                <Route path=path!("/projects") view=ProjectsPage/>
+                                <Route path=path!("/archived-projects") view=ArchivedProjectsPage/>
+                                <Route path=path!("/documents") view=DocumentsPage/>
+                                <Route path=path!("/repository") view=RepositoryPage/>
+                                <Route path=path!("/notifications") view=NotificationsPage/>
+                                <Route path=path!("/board") view=|| view! { <BoardRedirectPage list=false/> }/>
+                                <Route path=path!("/list") view=|| view! { <BoardRedirectPage list=true/> }/>
                                 <Route path=path!("/majelis") view=MajelisPage/>
                                 <Route path=path!("/agents/connections") view=ConnectionsPage/>
                                 <Route path=path!("/agents/connections/new") view=NewConnectionPage/>
@@ -464,7 +474,7 @@ pub fn App() -> impl IntoView {
                             </Routes>
                         </main>
                         <footer class="shell-footer">
-                            "Paws v1.0, Build better, together. Meow Labs."
+                            "Paws, build better together. Meow Labs."
                         </footer>
                     </div>
                 </div>

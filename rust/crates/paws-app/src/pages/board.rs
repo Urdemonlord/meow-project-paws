@@ -1,6 +1,6 @@
 use leptos::prelude::*;
 use leptos_router::components::A;
-use leptos_router::hooks::use_params_map;
+use leptos_router::hooks::{use_params_map, use_query_map};
 use paws_core::{MemoryStore, Priority, Task, TaskStatus, TaskUpdate, WorkspaceStore};
 
 use crate::app::NowMs;
@@ -221,11 +221,24 @@ pub fn BoardPage() -> impl IntoView {
     let delegate_agent = RwSignal::new("Task Agent".to_string());
     let delegate_done = RwSignal::new(None::<String>);
 
-    let view_mode = RwSignal::new(BoardView::Board);
+    // FigCraft v52: the List nav item opens this page with
+    // `?view=list`, so the initial tab follows the query parameter.
+    let query = use_query_map();
+    let initial_view = query
+        .read_untracked()
+        .get("view")
+        .filter(|v| v == "list")
+        .map(|_| "list")
+        .unwrap_or("board");
+    let view_mode = RwSignal::new(if initial_view == "list" {
+        BoardView::List
+    } else {
+        BoardView::Board
+    });
     // Phase 18: the tab strip is `PawsTabs`, bound to a string id.
     // This effect keeps the `BoardView` source of truth in sync
     // with the tab the user picked.
-    let view_tab = RwSignal::new("board".to_string());
+    let view_tab = RwSignal::new(initial_view.to_string());
     Effect::new(move |_| {
         view_mode.set(match view_tab.get().as_str() {
             "list" => BoardView::List,

@@ -1,23 +1,40 @@
-/* Paws design tokens, FigCraft v11. Light mode first.
-   Dark tokens are defined under [data-theme="dark"] for milestone 1.2;
-   nothing in Phase 01 sets data-theme, so the app renders light. */
+/* Paws design tokens, FigCraft v52 DS-01 (11 December 2026).
+   Warm paper plus one BoardUI blue accent. Sidebar app fill is
+   #1F2227; the legacy sidebar token #221D17 stays as --sidebar-legacy
+   for the DS header and old surfaces, not remapped. Dark tokens are
+   the DS-01 warm dark set under [data-theme="dark"]. */
 
 :root {
   --paper: #FAF7F2;
   --surface: #FFFFFF;
   --surface-warm: #F3EFE7;
-  --border: #E7DFD2;
-  --ink: #221D17;
-  --ink-2: #57534A;
-  --muted: #6E6759;
-  --accent: #00D9FF;
-  --accent-text: #0B7285;
+  --border: #EBEBEB;
+  --border-control: #6A6A6A;
+  --ink: #121212;
+  --ink-2: #525252;
+  --muted: #6A6A6A;
+  --accent: #2B7FFF;
+  --accent-text: #155DFC;
+  --accent-soft: #EFF6FF;
+  --blue-50: #EFF6FF;
+  --blue-100: #DBEAFE;
+  --blue-200: #BEDBFF;
+  --blue-300: #8EC5FF;
+  --blue-400: #51A2FF;
+  --blue-500: #2B7FFF;
+  --blue-600: #155DFC;
+  --blue-700: #1447E6;
+  --blue-800: #193CB8;
+  --blue-900: #1C398E;
+  --blue-950: #162456;
+  --gradient-primary: linear-gradient(180deg, #155DFC, #1447E6);
   --mus: #0B7285;
   --meow: #C84870;
   --arya: #B45309;
-  --success: #15803D;
+  --success: #3C6300;
   --hand: #9A3050;
-  --info: #1D4ED8;
+  --info: #155DFC;
+  --delta: #577F6E;
   --danger: #DC2626;
   --danger-text: #991B1B;
   --warning: #B45309;
@@ -25,23 +42,34 @@
   --danger-soft: #FEE2E2;
   --warning-soft: #FEF3C7;
   --success-soft: #DCFCE7;
-  --info-soft: #DBEAFE;
-  --sidebar-bg: #221D17;
-  --sidebar-text: #EDE7DA;
-  --sidebar-muted: #A39A87;
-  --presence-online: #15803D;
+  --info-soft: #EFF6FF;
+  --sidebar-bg: #1F2227;
+  --sidebar-legacy: #221D17;
+  --sidebar-text: #D8D5CF;
+  --sidebar-muted: #A3A3A3;
+  --presence-online: #3C6300;
   --presence-working: #B45309;
-  --presence-away: #8A8375;
+  --presence-away: #6A6A6A;
   --font-ui: "Inter", "Geist Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-editorial: Georgia, "Times New Roman", serif;
   --font-code: "JetBrains Mono", "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
   --radius-card: 8px;
-  --radius-control: 6px;
-  --radius-badge: 4px;
+  --radius-chip: 6px;
+  --radius-control: 10px;
+  --radius-panel: 20px;
+  --radius-pill: 999px;
+  --radius-badge: 999px;
   --sidebar-width: 248px;
   --topbar-height: 56px;
   --content-margin: 24px;
   --content-gutter: 16px;
+  --text-page: 22px;
+  --text-panel: 15px;
+  --text-body: 13px;
+  --text-label: 12px;
+  --text-section: 11px;
+  --text-editorial: 36px;
+  --shadow-card: 0 1px 2px rgba(18, 18, 18, 0.06);
   /* Gerak tokens, FigCraft v13 (Design System panel Motion + Gerak):
      ease-out for all UI motion, press 100-160ms, popover 125-200ms. */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -1006,4 +1034,168 @@ button:active, .btn:active, .pill:active, .icon-button:active { transform: scale
   .slack-agent-grid { grid-template-columns: 1fr; }
   .slack-form-grid { grid-template-columns: 1fr; }
   .slack-diff-grid { grid-template-columns: 1fr; }
+}
+
+/* FigCraft v52 phase 1: shell, Dashboard, Projects.
+   Values from DS-01 and DS-02. This section overrides the v11 shell
+   rules above; unmigrated screens keep their layout and only follow
+   the new tokens. */
+.brand { padding: 20px 16px 24px; gap: 10px; }
+.brand-mark, .brand-mark img { width: 28px; height: 28px; }
+.brand-name { font-size: 20px; letter-spacing: -0.01em; }
+.sidebar-nav { padding: 0 12px; display: flex; flex-direction: column; gap: 4px; }
+.nav-item {
+  min-height: 32px; padding: 6px 10px;
+  border-radius: var(--radius-control);
+  color: var(--sidebar-text); font-size: var(--text-body);
+}
+.nav-item.active {
+  background: var(--gradient-primary); color: #FFFFFF; font-weight: 600;
+}
+.nav-badge { border-radius: var(--radius-pill); padding: 1px 7px; font-size: 11px; }
+.nav-badge-tasks { background: #F59E0B; color: #1C1917; }
+.nav-badge-notifications { background: var(--danger); color: #FFFFFF; }
+.sidebar-user {
+  display: flex; align-items: center; gap: 10px;
+  margin: 16px 12px 0; padding: 16px 4px 20px;
+  border-top: 1px solid #31363F;
+}
+.sidebar-user-name { display: block; color: #FFFFFF; font-weight: 600; font-size: var(--text-body); }
+.sidebar-user-handle { display: block; color: var(--sidebar-muted); font-size: var(--text-label); }
+
+.topbar { gap: 16px; }
+.topbar-title { min-width: 0; }
+.topbar-title h1 { font-size: 15px; font-weight: 700; line-height: 1.25; white-space: nowrap; }
+.topbar-title p {
+  margin: 0; color: var(--muted); font-size: var(--text-label);
+  line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.topbar-search {
+  flex: none; width: 240px; margin-left: auto;
+  padding: 7px 12px; border: 1px solid var(--border-control);
+  border-radius: var(--radius-control); background: var(--surface);
+  cursor: pointer;
+}
+.topbar-right { margin-left: 0; gap: 12px; }
+.topbar-logout { font-size: 12px; padding: 4px 8px; }
+
+.btn { border-color: var(--border-control); border-radius: var(--radius-control); padding: 8px 16px; }
+.btn-primary {
+  background: var(--gradient-primary); border-color: var(--blue-700);
+  color: #FFFFFF; font-weight: 600;
+}
+[data-theme="dark"] .btn-primary { color: #FFFFFF; }
+.pill { border-radius: var(--radius-pill); border-color: var(--border-control); }
+.pill-primary { background: var(--gradient-primary); border-color: var(--blue-700); }
+.badge { border-radius: var(--radius-pill); padding: 2px 8px; }
+.card { box-shadow: var(--shadow-card); }
+.panel {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-panel); padding: 20px;
+  box-shadow: var(--shadow-card); min-width: 0;
+}
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.panel-head h2 { font-size: var(--text-panel); font-weight: 600; }
+.view-all { font-size: var(--text-label); font-weight: 600; white-space: nowrap; }
+:focus-visible { outline-color: var(--accent-text); }
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover, .pill:hover { border-color: var(--accent-text); }
+  .nav-item:hover { background: rgba(255, 255, 255, 0.08); }
+  .nav-item.active:hover { background: var(--gradient-primary); }
+}
+
+/* Dashboard v52. */
+.dash-hero { display: flex; align-items: flex-end; gap: 24px; }
+.dash-hero-text { flex: 1; min-width: 0; }
+.dash-welcome { font-size: 28px; font-weight: 400; letter-spacing: -0.01em; }
+.dash-name { font-size: 36px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; }
+.dash-sub { color: var(--ink-2); margin: 8px 0 16px; }
+.dash-mochi { width: 150px; height: auto; flex-shrink: 0; }
+.dash-continue {
+  display: inline-flex; align-items: center; gap: 10px;
+  min-height: 52px; padding: 12px 28px; font-size: 15px;
+}
+.stat-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--content-gutter); }
+.stat-card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-card); box-shadow: var(--shadow-card);
+  padding: 16px; min-height: 132px; display: flex; flex-direction: column;
+}
+.stat-head { display: flex; align-items: center; gap: 10px; color: var(--ink-2); font-weight: 600; }
+.stat-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 36px; height: 36px; border-radius: var(--radius-control); flex-shrink: 0;
+}
+.stat-icon-projects { color: var(--blue-400); }
+.stat-icon-tasks { background: #22C55E; color: #FFFFFF; border-radius: 50%; }
+.stat-icon-agents { color: var(--blue-700); }
+.stat-icon-documents { color: #8B5CF6; }
+.stat-value { margin-top: auto; font-size: 28px; font-weight: 700; line-height: 1.1; }
+.dash-panels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--content-gutter); align-items: start; }
+.dash-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
+.dash-row + .dash-row { border-top: 1px solid var(--border); }
+.dash-row-tile {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 40px; height: 40px; border-radius: var(--radius-control);
+  background: var(--surface-warm); color: var(--ink); flex-shrink: 0;
+}
+.dash-row-main { flex: 1; min-width: 0; }
+.dash-row-title { font-weight: 600; overflow-wrap: break-word; }
+.dash-row-title a { color: var(--ink); }
+.dash-row-meta { color: var(--muted); font-size: var(--text-label); }
+.dash-check { width: 24px; height: 24px; border-radius: 50%; flex-shrink: 0; }
+.live-label { color: var(--success); font-size: var(--text-label); font-weight: 600; }
+
+/* Projects v52. */
+.project-panel { padding: 8px 20px; }
+.project-row {
+  display: flex; align-items: center; gap: 14px;
+  min-height: 76px; padding: 12px 0; color: var(--ink);
+}
+.project-row + .project-row { border-top: 1px solid var(--border); }
+.project-row:hover { text-decoration: none; }
+.project-row-main { flex: 1; min-width: 0; }
+.project-row-name { font-size: 15px; font-weight: 600; overflow-wrap: break-word; }
+.project-row-meta { color: var(--muted); font-size: var(--text-label); }
+.project-chevron { color: var(--muted); display: inline-flex; }
+.new-project-btn { align-self: flex-start; min-height: 44px; padding: 10px 28px; }
+.empty-state { text-align: center; padding: 32px 20px; }
+.empty-state img { width: 96px; height: auto; }
+.empty-state h2 { font-size: 18px; margin: 12px 0 6px; }
+.empty-state p { color: var(--muted); max-width: 420px; margin: 0 auto 16px; }
+
+@media (max-width: 1100px) {
+  .dash-panels { grid-template-columns: 1fr; }
+  .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 768px) {
+  /* Drawer: same 11 items, 44px rows, active pill centred. */
+  .sidebar .nav-item { min-height: 44px; justify-content: center; padding: 6px 12px; }
+  .sidebar .nav-item a { flex: none; justify-content: center; }
+  .sidebar .nav-item.active {
+    width: calc(100% - 32px); margin: 0 auto; border-radius: var(--radius-pill);
+  }
+  .sidebar .nav-badge { margin-left: 8px; }
+  .topbar-title p { display: none; }
+  .topbar-user span:last-child { display: none; }
+  .dash-mochi { width: 88px; }
+  .dash-welcome { font-size: 22px; }
+  .dash-name { font-size: 28px; }
+  .stat-card { min-height: 112px; }
+  .project-row { min-height: 64px; }
+}
+@media (max-width: 420px) {
+  .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .dash-hero { align-items: flex-start; }
+  .topbar-logout { display: none; }
+}
+.dash-check {
+  appearance: none; -webkit-appearance: none; margin: 0; cursor: pointer;
+  border: 2px solid var(--border-control); background: var(--surface);
+  display: inline-grid; place-content: center;
+}
+.dash-check:checked { background: var(--accent-text); border-color: var(--accent-text); }
+.dash-check:checked::after {
+  content: ""; width: 12px; height: 12px; background: #FFFFFF;
+  clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
 }
