@@ -42,12 +42,12 @@ pub const RUNNER_LEASE_SECS: u64 = 900;
 pub const RUNNER_OFFLINE_AFTER_SECS: u64 = 300;
 
 /// Seconds since the Unix epoch, from the system clock. Server
-/// use only; core logic takes `now` as a parameter.
+/// use only; core logic takes `now` as a parameter. Delegates to
+/// `now_ms()` so no second `SystemTime::now()` lives in this
+/// crate: that call panics on wasm32, and this crate compiles
+/// into the browser.
 pub fn now_unix() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+    (crate::now_ms() / 1000).max(0) as u64
 }
 
 /// Which external runner works a queue item.
