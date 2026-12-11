@@ -109,6 +109,64 @@ pub fn focus_selector(selector: &str) {
     }
 }
 
+/// Keep Tab inside `container` (decision v55-3): focus wraps from
+/// the last focusable element to the first, and back with Shift.
+/// Hidden elements (zero client size, e.g. the desktop-only More
+/// section inside a closed drawer) never take focus.
+pub fn trap_tab_within(container: &web_sys::Element, ev: &KeyboardEvent) {
+    if ev.key() != "Tab" {
+        return;
+    }
+    let selector = "a[href], button:not([disabled]), input:not([disabled]), \
+        select:not([disabled]), textarea:not([disabled]), \
+        [tabindex]:not([tabindex=\"-1\"])";
+    let Ok(nodes) = container.query_selector_all(selector) else {
+        return;
+    };
+    let mut focusable: Vec<web_sys::HtmlElement> = Vec::new();
+    for i in 0..nodes.length() {
+        if let Some(node) = nodes.item(i) {
+            if let Ok(el) = node.dyn_into::<web_sys::HtmlElement>() {
+                if el.client_width() > 0 || el.client_height() > 0 {
+                    focusable.push(el);
+                }
+            }
+        }
+    }
+    if focusable.is_empty() {
+        ev.prevent_default();
+        return;
+    }
+    let active = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.active_element());
+    let index = active.and_then(|a| {
+        focusable
+            .iter()
+            .position(|el| el.as_ref() as &web_sys::Element == &a)
+    });
+    let next = match (index, ev.shift_key()) {
+        (Some(0), true) => Some(focusable.len() - 1),
+        (Some(i), true) => Some(i - 1),
+        (Some(i), false) if i + 1 < focusable.len() => Some(i + 1),
+        _ => Some(0),
+    };
+    // Only intercept at the wrap points and when focus is outside
+    // the list; normal Tab order inside stays native.
+    let wrap = match (index, ev.shift_key()) {
+        (None, _) => true,
+        (Some(0), true) => true,
+        (Some(i), false) => i + 1 >= focusable.len(),
+        _ => false,
+    };
+    if wrap {
+        ev.prevent_default();
+        if let Some(el) = next.and_then(|i| focusable.get(i)) {
+            let _ = el.focus();
+        }
+    }
+}
+
 /// Member avatar: the locked Mochi pose for that member, in a round
 /// warm slot. Same contract as `Avatar` (owned name, size), but the
 /// picture is the verbatim pose crop from /assets/.
@@ -575,6 +633,28 @@ pub fn Sidebar(drawer: RwSignal<bool>, load_state: RwSignal<&'static str>) -> im
             format!("Notifications, {n} unread")
         }
     };
+    // Approvals badge in More in Paws (decision v55-1): pending
+    // approvals only, hidden until the first load is ready.
+    let approvals_badge = move || {
+        if ready() {
+            store.with(|s| {
+                s.approvals()
+                    .into_iter()
+                    .filter(|a| a.status == ApprovalStatus::Pending)
+                    .count()
+            })
+        } else {
+            0
+        }
+    };
+    let approvals_label = move || {
+        let n = approvals_badge();
+        if n == 0 {
+            "Approvals".to_string()
+        } else {
+            format!("Approvals, {n} pending")
+        }
+    };
     // Bottom nav "More" lights up only when the active route
     // lives in the drawer. Opening the drawer does not light it,
     // so exactly one pill is active at a time.
@@ -594,6 +674,19 @@ pub fn Sidebar(drawer: RwSignal<bool>, load_state: RwSignal<&'static str>) -> im
                 .any(|item| nav_active(&pathname(), item))
         }
     };
+    // Decision v55-7: on narrow widths More carries aria-current
+    // for routes outside the bottom bar, and its label names the
+    // active page. Sidebar links then carry none, so exactly one
+    // visible aria-current exists per page.
+    let more_label = {
+        move || {
+            if more_active() {
+                format!("More, current page: {}", page_title(&pathname()).0)
+            } else {
+                "More".to_string()
+            }
+        }
+    };
     let identity = move || store.with(|s| session_identity(s, &session_user.get()));
     let logout = move |_| {
         leptos::task::spawn_local(async move {
@@ -608,7 +701,23 @@ pub fn Sidebar(drawer: RwSignal<bool>, load_state: RwSignal<&'static str>) -> im
             class:visible=move || drawer.get()
             on:click=close
         />
-        <aside id="primary-drawer" class="sidebar" class:open=move || drawer.get() aria-label="Workspace">
+        <aside
+            id="primary-drawer"
+            class="sidebar"
+            class:open=move || drawer.get()
+            role=move || narrow.get().then_some("dialog")
+            aria-modal=move || narrow.get().then_some("false")
+            aria-label=move || if narrow.get() { "Workspace navigation" } else { "Workspace" }
+            on:keydown=move |ev: KeyboardEvent| {
+                if drawer.get() {
+                    if let Some(target) = ev.current_target() {
+                        if let Ok(el) = target.dyn_into::<web_sys::Element>() {
+                            trap_tab_within(&el, &ev);
+                        }
+                    }
+                }
+            }
+        >
             <div class="brand">
                 <span class="brand-mark"><img src="/assets/paws-logo-c-dark-512.png" alt="" width=28 height=28/></span>
                 <span class="brand-name">"Paws"</span>
@@ -624,19 +733,19 @@ pub fn Sidebar(drawer: RwSignal<bool>, load_state: RwSignal<&'static str>) -> im
                     <a href=board_href aria-current=move || (board_active() && current_owner(narrow.get(), true) == "sidebar").then_some("page") on:click=close><Icon name="square-kanban" size=16/><span>"Board"</span></a>
                 </div>
                 <div class="nav-item" class:active=list_active.clone()>
-                    <a href=list_href aria-current=move || list_active().then_some("page") on:click=close><Icon name="list" size=16/><span>"List"</span></a>
+                    <a href=list_href aria-current=move || (list_active() && !narrow.get()).then_some("page") on:click=close><Icon name="list" size=16/><span>"List"</span></a>
                 </div>
                 <div class="nav-item" class:active=move || nav_active(&pathname(), "archived")>
-                    <a href="/archived-projects" aria-current=move || nav_active(&pathname(), "archived").then_some("page") on:click=close><Icon name="archive" size=16/><span>"Archived projects"</span></a>
+                    <a href="/archived-projects" aria-current=move || (nav_active(&pathname(), "archived") && !narrow.get()).then_some("page") on:click=close><Icon name="archive" size=16/><span>"Archived projects"</span></a>
                 </div>
                 <div class="nav-item" class:active=move || nav_active(&pathname(), "documents")>
-                    <a href="/documents" aria-current=move || nav_active(&pathname(), "documents").then_some("page") on:click=close><Icon name="file-text" size=16/><span>"Documents"</span></a>
+                    <a href="/documents" aria-current=move || (nav_active(&pathname(), "documents") && !narrow.get()).then_some("page") on:click=close><Icon name="file-text" size=16/><span>"Documents"</span></a>
                 </div>
                 <div class="nav-item" class:active=move || nav_active(&pathname(), "repository")>
-                    <a href="/repository" aria-current=move || nav_active(&pathname(), "repository").then_some("page") on:click=close><Icon name="git-branch" size=16/><span>"Repository"</span></a>
+                    <a href="/repository" aria-current=move || (nav_active(&pathname(), "repository") && !narrow.get()).then_some("page") on:click=close><Icon name="git-branch" size=16/><span>"Repository"</span></a>
                 </div>
                 <div class="nav-item" class:active=move || nav_active(&pathname(), "agents")>
-                    <a href="/agents" aria-current=move || nav_active(&pathname(), "agents").then_some("page") on:click=close><Icon name="users" size=16/><span>"Agents"</span></a>
+                    <a href="/agents" aria-current=move || (nav_active(&pathname(), "agents") && !narrow.get()).then_some("page") on:click=close><Icon name="users" size=16/><span>"Agents"</span></a>
                 </div>
                 <div class="nav-item" class:active=move || nav_active(&pathname(), "tasks")>
                     <a href="/tasks" aria-label=tasks_label aria-current=move || (nav_active(&pathname(), "tasks") && current_owner(narrow.get(), true) == "sidebar").then_some("page") on:click=close>
@@ -647,7 +756,7 @@ pub fn Sidebar(drawer: RwSignal<bool>, load_state: RwSignal<&'static str>) -> im
                     </a>
                 </div>
                 <div class="nav-item" class:active=move || nav_active(&pathname(), "notifications")>
-                    <a href="/notifications" aria-label=notifications_label aria-current=move || nav_active(&pathname(), "notifications").then_some("page") on:click=close>
+                    <a href="/notifications" aria-label=notifications_label aria-current=move || (nav_active(&pathname(), "notifications") && !narrow.get()).then_some("page") on:click=close>
                         <Icon name="bell" size=16/><span>"Notifications"</span>
                         <Show when=move || notifications_badge() != 0 fallback=|| ()>
                             <span class="nav-badge nav-badge-notifications" aria-hidden="true">{move || notifications_badge().to_string()}</span>
@@ -655,24 +764,32 @@ pub fn Sidebar(drawer: RwSignal<bool>, load_state: RwSignal<&'static str>) -> im
                     </a>
                 </div>
                 <div class="nav-item" class:active=move || nav_active(&pathname(), "settings")>
-                    <a href="/settings" aria-current=move || nav_active(&pathname(), "settings").then_some("page") on:click=close><Icon name="settings" size=16/><span>"Settings"</span></a>
+                    <a href="/settings" aria-current=move || (nav_active(&pathname(), "settings") && !narrow.get()).then_some("page") on:click=close><Icon name="settings" size=16/><span>"Settings"</span></a>
                 </div>
             </nav>
-            // B4: older routes keep a door on touch widths. This
-            // is not new primary nav: the 11 items above and the
-            // bottom bar are unchanged, and this section only
-            // renders inside the drawer below 768px.
+            // Decision v55-1: More in Paws shows on desktop too,
+            // below the unchanged 11-item nav. Room, channel, and
+            // ONLINE stay on the Slack page; Slack is the door.
+            // These links never carry aria-current: the mapped
+            // primary item (or More on mobile) owns it, exactly
+            // one per page. Exact-route rows still light up.
             <div class="drawer-more">
                 <p class="drawer-more-label">"More in Paws"</p>
-                <a href="/approvals" on:click=close><Icon name="square-check-big" size=16/><span>"Approvals"</span></a>
-                <a href="/routines" on:click=close><Icon name="clock" size=16/><span>"Routines"</span></a>
-                <a href="/skills" on:click=close><Icon name="book-open" size=16/><span>"Skills"</span></a>
-                <a href="/delegate" on:click=close><Icon name="bot" size=16/><span>"Delegate"</span></a>
-                <a href="/mail" on:click=close><Icon name="mail" size=16/><span>"Mail"</span></a>
-                <a href="/social" on:click=close><Icon name="share-2" size=16/><span>"Social"</span></a>
-                <a href="/transfers" on:click=close><Icon name="send" size=16/><span>"Transfers"</span></a>
-                <a href="/agents/connections" on:click=close><Icon name="plug" size=16/><span>"Connections"</span></a>
-                <a href="/" on:click=close><Icon name="message-square" size=16/><span>"Slack shell"</span></a>
+                <a href="/approvals" class:active=move || is_active(&pathname(), "/approvals") aria-label=approvals_label on:click=close>
+                    <Icon name="square-check-big" size=16/><span>"Approvals"</span>
+                    <Show when=move || approvals_badge() != 0 fallback=|| ()>
+                        <span class="nav-badge nav-badge-tasks" aria-hidden="true">{move || approvals_badge().to_string()}</span>
+                    </Show>
+                </a>
+                <a href="/routines" class:active=move || is_active(&pathname(), "/routines") on:click=close><Icon name="clock" size=16/><span>"Routines"</span></a>
+                <a href="/skills" class:active=move || is_active(&pathname(), "/skills") on:click=close><Icon name="book-open" size=16/><span>"Skills"</span></a>
+                <a href="/delegate" class:active=move || is_active(&pathname(), "/delegate") on:click=close><Icon name="bot" size=16/><span>"Delegate"</span></a>
+                <a href="/mail" class:active=move || is_active(&pathname(), "/mail") on:click=close><Icon name="mail" size=16/><span>"Mail"</span></a>
+                <a href="/social" class:active=move || is_active(&pathname(), "/social") on:click=close><Icon name="share-2" size=16/><span>"Social"</span></a>
+                <a href="/transfers" class:active=move || is_active(&pathname(), "/transfers") on:click=close><Icon name="send" size=16/><span>"Transfers"</span></a>
+                <a href="/agents/connections" class:active=move || is_active(&pathname(), "/agents/connections") && !is_active(&pathname(), "/agents/connections/new") on:click=close><Icon name="plug" size=16/><span>"Connections"</span></a>
+                <a href="/agents/connections/new" class:active=move || is_active(&pathname(), "/agents/connections/new") on:click=close><Icon name="bot" size=16/><span>"Connect agent"</span></a>
+                <a href="/" class:active=move || pathname() == "/" on:click=close><Icon name="message-square" size=16/><span>"Slack"</span></a>
             </div>
             <button type="button" class="drawer-logout" on:click=logout>
                 <Icon name="x" size=16/><span>"Log out"</span>
@@ -717,7 +834,8 @@ pub fn Sidebar(drawer: RwSignal<bool>, load_state: RwSignal<&'static str>) -> im
                 id="bottom-nav-more"
                 class="bottom-nav-item"
                 class:active=more_active
-                aria-label="More"
+                aria-label=more_label
+                aria-current=move || more_active().then_some("page")
                 aria-haspopup="dialog"
                 aria-controls="primary-drawer"
                 aria-expanded=move || drawer.get().to_string()

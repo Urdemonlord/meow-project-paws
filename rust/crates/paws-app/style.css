@@ -1342,19 +1342,32 @@ kbd { border-radius: var(--radius-kbd); border-color: var(--border-control); }
   box-shadow: 0 0 0 2px var(--slack-mention);
 }
 
-/* B6: every form control boundary uses border-control, including
-   legacy screens whose inline styles still name --border. The
-   !important is the point: inline style wins over classes. */
-input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
-select, textarea { border-color: var(--border-control) !important; }
+/* B6 narrowed by decision v55-6: the border-control override
+   applies only on new shell surfaces (sidebar, topbar, bottom
+   nav, dashboard, projects, bell panel, palette). Legacy screens
+   keep their own form borders, so an error border set inline or
+   by a legacy class is never repainted by this rule. The
+   aria-invalid rule below wins everywhere, shell included. */
+.sidebar input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+.sidebar select, .sidebar textarea,
+.topbar input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+.topbar select, .topbar textarea,
+.mobile-bottom-nav input, .mobile-bottom-nav select,
+.dash-hero input, .stat-grid input, .dash-panels input,
+.dash-panels select, .dash-panels textarea,
+.project-panel input, .project-panel select, .project-panel textarea,
+.bell-panel input, .bell-panel select, .bell-panel textarea,
+.palette-search input {
+  border-color: var(--border-control) !important;
+}
 .topbar-search input, .palette-search input, .slack-search input {
   border-color: transparent !important;
 }
-[data-shell="slack"] input:not([type="checkbox"]):not([type="radio"]),
-[data-shell="slack"] select, [data-shell="slack"] textarea {
-  border-color: var(--slack-secondary) !important;
-}
 [data-shell="slack"] .slack-search input { border-color: transparent !important; }
+input[aria-invalid="true"], select[aria-invalid="true"],
+textarea[aria-invalid="true"] {
+  border-color: var(--danger) !important;
+}
 select, label { cursor: pointer; }
 
 /* B10: touch targets. Desktop nav rows and icon buttons are
@@ -1438,24 +1451,32 @@ button:disabled, .btn:disabled, .pill:disabled {
 }
 .timeline-row:last-child, .bell-row:last-child { border-bottom: none; }
 
-/* B3/B4: drawer-only sections. More links and Log out live in
-   the drawer on touch widths; desktop keeps the 11-item nav and
-   the topbar log out, so these blocks hide above 768px. */
-.drawer-more, .drawer-logout { display: none; }
+/* B3/B4, changed by decision v55-1: More in Paws shows in the
+   desktop sidebar below the 11-item nav and in the mobile
+   drawer. Log out stays drawer-only; desktop keeps the topbar
+   log out. The sidebar scrolls when both sections exceed the
+   viewport height. */
+.drawer-logout { display: none; }
+.sidebar-nav { flex: 0 0 auto; }
+.drawer-more { display: block; padding: 8px 12px 0; }
+.drawer-more-label {
+  margin: 12px 8px 6px; font-size: 11px; font-weight: 700;
+  letter-spacing: 0.06em; color: var(--sidebar-muted);
+  text-transform: uppercase;
+}
+.drawer-more a {
+  display: flex; align-items: center; gap: 8px;
+  min-height: 32px; padding: 4px 10px;
+  border-radius: var(--radius-control);
+  color: var(--sidebar-text); font-size: var(--text-body);
+}
+.drawer-more a:hover { background: rgba(255, 255, 255, 0.08); text-decoration: none; }
+.drawer-more a.active {
+  background: rgba(255, 255, 255, 0.12); color: #FFFFFF; font-weight: 600;
+}
+.drawer-more .nav-badge { margin-left: auto; }
 @media (max-width: 768px) {
-  .drawer-more { display: block; padding: 8px 12px 0; }
-  .drawer-more-label {
-    margin: 12px 8px 6px; font-size: 11px; font-weight: 700;
-    letter-spacing: 0.06em; color: var(--sidebar-muted);
-    text-transform: uppercase;
-  }
-  .drawer-more a {
-    display: flex; align-items: center; gap: 8px;
-    min-height: 44px; padding: 6px 10px;
-    border-radius: var(--radius-control);
-    color: var(--sidebar-text); font-size: var(--text-body);
-  }
-  .drawer-more a:hover { background: rgba(255, 255, 255, 0.08); text-decoration: none; }
+  .drawer-more a { min-height: 44px; }
   .drawer-logout {
     display: flex; align-items: center; gap: 8px;
     margin: 12px; min-height: 44px; padding: 8px 12px;
@@ -1539,3 +1560,36 @@ button:disabled, .btn:disabled, .pill:disabled {
 }
 .sync-state h2 { font-size: 18px; margin-bottom: 8px; }
 .sync-state p { color: var(--muted); margin-bottom: 16px; }
+
+/* Decision v55-2/v55-5: dashboard quick actions, project table,
+   My Focus undo bar. */
+.quick-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.quick-action {
+  display: inline-flex; align-items: center; gap: 8px;
+  min-height: 40px; padding: 8px 14px; font-size: 13px;
+}
+.dash-table { width: 100%; border-collapse: collapse; }
+.dash-table th, .dash-table td {
+  text-align: left; padding: 8px 6px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--text-body); overflow-wrap: anywhere;
+}
+.dash-table th {
+  color: var(--muted); font-size: var(--text-label);
+  font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+}
+.dash-table td a { color: var(--ink); font-weight: 600; }
+.undo-bar {
+  display: flex; align-items: center; gap: 12px;
+  padding: 8px 12px; margin-bottom: 8px;
+  background: var(--surface-warm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  font-size: var(--text-body);
+}
+.undo-bar span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.undo-button { min-height: 36px; padding: 6px 12px; }
+@media (max-width: 768px) {
+  .quick-action { min-height: 44px; }
+  .undo-button { min-height: 44px; }
+}

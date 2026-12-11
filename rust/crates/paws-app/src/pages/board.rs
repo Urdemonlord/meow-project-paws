@@ -409,16 +409,27 @@ pub fn BoardPage() -> impl IntoView {
         }
     });
     let drawer_task = move || selected.get().and_then(|id| store.with(|s| s.task(&id)));
+    let drawer_opener: RwSignal<Option<web_sys::HtmlElement>> = RwSignal::new(None);
     let open_task = move |id: String| {
+        if let Some(active) = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.active_element())
+        {
+            drawer_opener.set(wasm_bindgen::JsCast::dyn_into::<web_sys::HtmlElement>(active).ok());
+        }
         selected.set(Some(id));
         desc_editing.set(false);
         delegate_done.set(None);
     };
-    let close_drawer = move |_| {
+    let close_drawer_plain = move || {
         selected.set(None);
         desc_editing.set(false);
         delegate_done.set(None);
+        if let Some(el) = drawer_opener.get_untracked() {
+            let _ = el.focus();
+        }
     };
+    let close_drawer = move |_| close_drawer_plain();
     let create_task = move || {
         let pid = project_id();
         let title = new_task_title.get().trim().to_string();
@@ -881,9 +892,15 @@ pub fn BoardPage() -> impl IntoView {
                     on:keydown=move |ev: leptos::ev::KeyboardEvent| {
                         if ev.key() == "Escape" {
                             ev.prevent_default();
-                            selected.set(None);
-                            desc_editing.set(false);
-                            delegate_done.set(None);
+                            close_drawer_plain();
+                        } else if ev.key() == "Tab" {
+                            if let Some(target) = ev.current_target() {
+                                if let Ok(el) =
+                                    wasm_bindgen::JsCast::dyn_into::<web_sys::Element>(target)
+                                {
+                                    crate::components::trap_tab_within(&el, &ev);
+                                }
+                            }
                         }
                     }
                 >
@@ -980,9 +997,7 @@ pub fn BoardPage() -> impl IntoView {
                                     // `Callback<()>` for `PawsButton`.
                                     <span class="task-drawer-close">
                                     <PawsButton variant="outline" on_click=Callback::new(move |_| {
-                                        selected.set(None);
-                                        desc_editing.set(false);
-                                        delegate_done.set(None);
+                                        close_drawer_plain();
                                     })>"Tutup"</PawsButton>
                                     </span>
                                 </div>

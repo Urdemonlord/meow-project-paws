@@ -4,6 +4,7 @@ use paws_core::{MemoryStore, SearchHit, SearchKind, WorkspaceStore};
 
 use crate::app::PaletteOpen;
 use crate::components::Icon;
+use wasm_bindgen::JsCast;
 
 /// First project id, or create "Paws Rewrite" when the workspace
 /// is still empty (Phase 10: fresh databases start empty, so the
@@ -238,10 +239,15 @@ pub fn CommandPalette() -> impl IntoView {
     let selected = RwSignal::new(0usize);
     let input_ref = NodeRef::<leptos::html::Input>::new();
 
+    // Focus returns to the opener on close (decision v55-3).
+    let opener: RwSignal<Option<web_sys::HtmlElement>> = RwSignal::new(None);
     let close = move || {
         open.set(false);
         query.set(String::new());
         selected.set(0);
+        if let Some(el) = opener.get_untracked() {
+            let _ = el.focus();
+        }
     };
 
     // Flat selectable list for the current query. Recomputed on demand
@@ -509,6 +515,12 @@ pub fn CommandPalette() -> impl IntoView {
     // When the palette opens, clear the query and focus the input.
     Effect::new(move |_| {
         if open.get() {
+            if let Some(active) = web_sys::window()
+                .and_then(|w| w.document())
+                .and_then(|d| d.active_element())
+            {
+                opener.set(active.dyn_into::<web_sys::HtmlElement>().ok());
+            }
             query.set(String::new());
             selected.set(0);
             if let Some(el) = input_ref.get() {
@@ -529,7 +541,7 @@ pub fn CommandPalette() -> impl IntoView {
                 let section = entry.section;
                 out.push(
                     view! {
-                        <p style="margin: 12px 12px 4px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; color: var(--muted);">{section}</p>
+                        <p role="presentation" style="margin: 12px 12px 4px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; color: var(--muted);">{section}</p>
                     }
                     .into_any(),
                 );
@@ -557,6 +569,8 @@ pub fn CommandPalette() -> impl IntoView {
                 view! {
                     <button
                         type="button"
+                        id=format!("palette-option-{i}")
+                        tabindex="-1"
                         role="option"
                         aria-selected=is_selected.to_string()
                         style=row_style
@@ -577,7 +591,7 @@ pub fn CommandPalette() -> impl IntoView {
             let q = query.get();
             out.push(
                 view! {
-                    <p style="margin: 12px; color: var(--muted);">{format!("Tidak ada hasil untuk '{}'.", q.trim())}</p>
+                    <p role="presentation" style="margin: 12px; color: var(--muted);">{format!("Tidak ada hasil untuk '{}'.", q.trim())}</p>
                 }
                 .into_any(),
             );
@@ -597,14 +611,40 @@ pub fn CommandPalette() -> impl IntoView {
                     aria-label="Command palette"
                     style="width: 100%; max-width: 560px; max-height: 70vh; overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 16px 48px rgba(34, 29, 23, 0.25);"
                     on:click=move |ev| ev.stop_propagation()
+                    on:keydown=move |ev: leptos::ev::KeyboardEvent| {
+                        // Tab stays inside the modal palette. The
+                        // combobox input is the only tabbable
+                        // element; options are reached by arrows
+                        // through aria-activedescendant.
+                        if ev.key() == "Tab" {
+                            ev.prevent_default();
+                            if let Some(el) = input_ref.get() {
+                                let _ = el.focus();
+                            }
+                        }
+                    }
                 >
                     <div class="palette-search" style="display: flex; align-items: center; gap: 8px; padding: 12px; border-bottom: 1px solid var(--border);">
                         <Icon name="search" size=16/>
                         <input
                             node_ref=input_ref
                             type="search"
+                            role="combobox"
                             aria-label="Search pages, commands, or members"
                             aria-expanded="true"
+                            aria-controls="palette-listbox"
+                            aria-autocomplete="list"
+                            aria-activedescendant=move || {
+                                let count = entries().len();
+                                if count == 0 {
+                                    None
+                                } else {
+                                    Some(format!(
+                                        "palette-option-{}",
+                                        selected.get().min(count - 1)
+                                    ))
+                                }
+                            }
                             placeholder="Cari halaman, perintah, atau anggota..."
                             prop:value=move || query.get()
                             on:input=move |ev| {
@@ -636,7 +676,7 @@ pub fn CommandPalette() -> impl IntoView {
                         />
                         <kbd>"⌘K"</kbd>
                     </div>
-                    <div role="listbox" aria-label="Results" style="padding-bottom: 8px;">
+                    <div id="palette-listbox" role="listbox" aria-label="Results" style="padding-bottom: 8px;">
                         {rows}
                     </div>
                     <div style="display: flex; gap: 16px; padding: 8px 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted);">

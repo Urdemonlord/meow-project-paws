@@ -54,5 +54,5 @@ serde_json = { workspace = true }
 pulldown-cmark = { workspace = true }
 gloo-net = "0.6"
 js-sys = "0.3"
-web-sys = { version = "0.3", features = ["EventSource", "MessageEvent", "Event", "Window", "Location", "Storage", "MediaQueryList"] }
+web-sys = { version = "0.3", features = ["EventSource", "MessageEvent", "Event", "Window", "Location", "Storage", "MediaQueryList", "NodeList"] }
 paws-core = { workspace = true }

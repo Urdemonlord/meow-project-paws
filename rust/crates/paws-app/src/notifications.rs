@@ -187,6 +187,7 @@ pub fn NotificationsBell() -> impl IntoView {
                 <div
                     class="card bell-panel"
                     role="dialog"
+                    aria-modal="false"
                     aria-label="Notifications"
                     style="position: absolute; top: 48px; right: 0; max-height: 420px; overflow-y: auto; z-index: 50; padding: 0;"
                     on:keydown=move |ev: leptos::ev::KeyboardEvent| {
@@ -194,6 +195,14 @@ pub fn NotificationsBell() -> impl IntoView {
                             ev.prevent_default();
                             open.set(false);
                             focus_selector("#notifications-bell-button");
+                        } else if ev.key() == "Tab" {
+                            if let Some(target) = ev.current_target() {
+                                if let Ok(el) =
+                                    wasm_bindgen::JsCast::dyn_into::<web_sys::Element>(target)
+                                {
+                                    crate::components::trap_tab_within(&el, &ev);
+                                }
+                            }
                         }
                     }
                 >

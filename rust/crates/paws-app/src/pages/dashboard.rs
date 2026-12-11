@@ -1,7 +1,8 @@
 use leptos::prelude::*;
 use leptos_router::components::A;
 use leptos_router::hooks::use_navigate;
-use paws_core::{AgentStatus, MemoryStore, TaskStatus, WorkspaceStore};
+use paws_core::{ActorKind, AgentStatus, MemoryStore, TaskStatus, WorkspaceStore};
+use std::time::Duration;
 
 use crate::app::{SessionUser, SseConnected};
 use crate::components::{active_project_id, assignee_is_session, session_identity, Icon};
@@ -13,6 +14,27 @@ fn continue_label(has_project: bool) -> &'static str {
         "Continue Project"
     } else {
         "View Projects"
+    }
+}
+
+/// Activity heading (decision v55-2): agent actors only when the
+/// store can classify actors. With no actor data at all the honest
+/// label is plain Activity, never Agent Activity.
+fn activity_heading(has_actor_data: bool) -> &'static str {
+    if has_actor_data {
+        "Agent Activity"
+    } else {
+        "Activity"
+    }
+}
+
+/// Project status for display: the stored value, with the legacy
+/// Indonesian active value shown in English. Nothing is invented.
+fn status_label(status: &str) -> String {
+    match status.to_lowercase().as_str() {
+        "aktif" | "active" => "Active".to_string(),
+        "" => "Not set".to_string(),
+        _ => status.to_string(),
     }
 }
 
@@ -94,15 +116,48 @@ pub fn Dashboard() -> impl IntoView {
             tasks
         })
     };
-    // Agent Activity: newest real activity events.
-    let activity = move || {
+    // Activity (decision v55-2): newest events from agent actors
+    // only. An actor counts as agent when it matches a store agent
+    // or an actor record of kind Agent. When no event actor can be
+    // classified at all, actor data is absent: show the events
+    // under the honest Activity heading instead of dropping them.
+    let activity_state = move || {
         store.with(|s| {
+            let agent_names: Vec<String> = s
+                .agents()
+                .iter()
+                .flat_map(|a| [a.name.to_lowercase(), a.id.to_lowercase()])
+                .chain(
+                    s.actors()
+                        .into_iter()
+                        .filter(|a| a.kind == ActorKind::Agent)
+                        .flat_map(|a| [a.name.to_lowercase(), a.id.to_lowercase()]),
+                )
+                .collect();
+            let known_names: Vec<String> = s
+                .actors()
+                .into_iter()
+                .flat_map(|a| [a.name.to_lowercase(), a.id.to_lowercase()])
+                .chain(agent_names.iter().cloned())
+                .collect();
             let mut events = s.activity_events();
             events.reverse();
+            let has_actor_data = events
+                .iter()
+                .any(|e| known_names.contains(&e.actor.to_lowercase()));
+            if has_actor_data {
+                events.retain(|e| agent_names.contains(&e.actor.to_lowercase()));
+            }
             events.truncate(3);
-            events
+            (events, has_actor_data)
         })
     };
+    let activity = move || activity_state().0;
+    let activity_title = move || activity_heading(activity_state().1);
+    // My Focus undo (decision v55-5): the last completed task and
+    // its previous status, offered back for a few seconds.
+    let undo_task: RwSignal<Option<(String, String, TaskStatus)>> = RwSignal::new(None);
+    let undo_generation = RwSignal::new(0u32);
     // Continue Project opens the active project (decision O-2: last
     // project opened in this browser, validated). With none stored
     // it falls back to the first project, then to Projects.
@@ -136,6 +191,18 @@ pub fn Dashboard() -> impl IntoView {
                 </div>
                 <img class="dash-mochi" src="/assets/thinking.png" alt="Mochi, the Paws mascot" width=150 height=150/>
             </section>
+
+            <div class="quick-actions" aria-label="Quick actions">
+                <button class="btn quick-action" on:click=new_project.clone()>
+                    <Icon name="folder" size=16/><span>"New project"</span>
+                </button>
+                <A href="/approvals" attr:class="btn quick-action">
+                    <Icon name="square-check-big" size=16/><span>"Review approvals"</span>
+                </A>
+                <A href="/agents/connections/new" attr:class="btn quick-action">
+                    <Icon name="bot" size=16/><span>"Connect agent"</span>
+                </A>
+            </div>
 
             <Show when=move || is_empty() fallback=|| ()>
                 <section class="panel empty-state">
@@ -183,50 +250,74 @@ pub fn Dashboard() -> impl IntoView {
                         <h2>"Continue Working"</h2>
                         <A href="/projects" attr:class="view-all">"View all"</A>
                     </div>
+                    <table class="dash-table">
+                        <thead>
+                            <tr><th>"Project"</th><th>"Owner"</th><th>"Progress"</th><th>"Status"</th></tr>
+                        </thead>
+                        <tbody>
                     <For
                         each=continue_working
                         key=|(p, _)| p.id.clone()
                         children=move |(project, _open)| {
-                            // Keyed rows are built once, so name and
-                            // count read the store by id on every
-                            // change instead of the captured snapshot.
+                            // Keyed rows are built once, so every cell
+                            // reads the store by id on every change
+                            // instead of the captured snapshot.
                             let id = project.id.clone();
                             let href = format!("/project/{id}");
-                            let name = {
+                            let fallback = project.clone();
+                            let current = {
                                 let id = id.clone();
-                                let fallback = project.name.clone();
                                 move || {
                                     store.with(|s| {
-                                        s.project(&id)
-                                            .map(|p| p.name)
-                                            .unwrap_or_else(|| fallback.clone())
+                                        s.project(&id).unwrap_or_else(|| fallback.clone())
                                     })
                                 }
                             };
-                            let meta = move || {
-                                let open = store.with(|s| {
-                                    s.tasks_for_project(&id)
-                                        .into_iter()
-                                        .filter(|t| t.status != TaskStatus::Done)
-                                        .count()
-                                });
-                                if open == 1 {
-                                    "1 active task".to_string()
-                                } else {
-                                    format!("{open} active tasks")
+                            let name = {
+                                let current = current.clone();
+                                move || current().name
+                            };
+                            let owner = {
+                                let current = current.clone();
+                                move || {
+                                    let owner = current().owner;
+                                    if owner.trim().is_empty() {
+                                        "Not set".to_string()
+                                    } else {
+                                        owner
+                                    }
                                 }
                             };
+                            let progress = {
+                                let id = id.clone();
+                                move || {
+                                    store.with(|s| {
+                                        let tasks = s.tasks_for_project(&id);
+                                        if tasks.is_empty() {
+                                            "No tasks".to_string()
+                                        } else {
+                                            let done = tasks
+                                                .iter()
+                                                .filter(|t| t.status == TaskStatus::Done)
+                                                .count();
+                                            format!("{done}/{} done", tasks.len())
+                                        }
+                                    })
+                                }
+                            };
+                            let status = move || status_label(&current().status);
                             view! {
-                                <div class="dash-row">
-                                    <span class="dash-row-tile"><Icon name="folder" size=20/></span>
-                                    <div class="dash-row-main">
-                                        <p class="dash-row-title"><A href=href>{name}</A></p>
-                                        <p class="dash-row-meta">{meta}</p>
-                                    </div>
-                                </div>
+                                <tr>
+                                    <td><A href=href>{name}</A></td>
+                                    <td>{owner}</td>
+                                    <td>{progress}</td>
+                                    <td>{status}</td>
+                                </tr>
                             }
                         }
                     />
+                        </tbody>
+                    </table>
                     <Show when=move || continue_working().is_empty() fallback=|| ()>
                         <p class="muted">"No projects yet."</p>
                     </Show>
@@ -237,6 +328,23 @@ pub fn Dashboard() -> impl IntoView {
                         <h2>"My Focus"</h2>
                         <A href="/tasks" attr:class="view-all">"View all"</A>
                     </div>
+                    <Show when=move || undo_task.get().is_some() fallback=|| ()>
+                        <div class="undo-bar" role="status" aria-live="polite">
+                            <span>{move || undo_task.get().map(|(_, title, _)| format!("Done: {title}")).unwrap_or_default()}</span>
+                            <button
+                                type="button"
+                                class="btn undo-button"
+                                on:click=move |_| {
+                                    if let Some((id, _, previous)) = undo_task.get_untracked() {
+                                        store.update(|s| {
+                                            s.move_task(&id, previous);
+                                        });
+                                    }
+                                    undo_task.set(None);
+                                }
+                            >"Undo"</button>
+                        </div>
+                    </Show>
                     <For
                         each=my_focus
                         key=|t| t.id.clone()
@@ -280,12 +388,35 @@ pub fn Dashboard() -> impl IntoView {
                                         prop:checked=done
                                         on:change=move |ev| {
                                             let checked = event_target_checked(&ev);
-                                            store.update(|s| {
-                                                s.move_task(
-                                                    &id,
-                                                    if checked { TaskStatus::Done } else { TaskStatus::Todo },
-                                                );
-                                            });
+                                            if checked {
+                                                let previous = store.with(|s| {
+                                                    s.tasks()
+                                                        .into_iter()
+                                                        .find(|t| t.id == id)
+                                                        .map(|t| (t.title, t.status))
+                                                });
+                                                store.update(|s| {
+                                                    s.move_task(&id, TaskStatus::Done);
+                                                });
+                                                if let Some((title, status)) = previous {
+                                                    undo_task.set(Some((id.clone(), title, status)));
+                                                    let generation = undo_generation.get_untracked() + 1;
+                                                    undo_generation.set(generation);
+                                                    set_timeout(
+                                                        move || {
+                                                            if undo_generation.get_untracked() == generation {
+                                                                undo_task.set(None);
+                                                            }
+                                                        },
+                                                        Duration::from_secs(6),
+                                                    );
+                                                }
+                                            } else {
+                                                store.update(|s| {
+                                                    s.move_task(&id, TaskStatus::Todo);
+                                                });
+                                                undo_task.set(None);
+                                            }
                                         }
                                     />
                                     <div class="dash-row-main">
@@ -302,7 +433,7 @@ pub fn Dashboard() -> impl IntoView {
 
                 <section class="panel">
                     <div class="panel-head">
-                        <h2>"Agent Activity"</h2>
+                        <h2>{activity_title}</h2>
                         <Show when=move || sse_connected.get() fallback=|| ()>
                             <span class="live-label">"Live"</span>
                         </Show>
@@ -342,7 +473,7 @@ pub fn Dashboard() -> impl IntoView {
                         }
                     />
                     <Show when=move || activity().is_empty() fallback=|| ()>
-                        <p class="muted">"No agent activity yet."</p>
+                        <p class="muted">{move || if activity_state().1 { "No agent activity yet." } else { "No activity yet." }}</p>
                     </Show>
                 </section>
             </div>
@@ -352,11 +483,25 @@ pub fn Dashboard() -> impl IntoView {
 
 #[cfg(test)]
 mod tests {
-    use super::continue_label;
+    use super::{activity_heading, continue_label, status_label};
 
     #[test]
     fn continue_label_is_honest_when_workspace_is_empty() {
         assert_eq!(continue_label(true), "Continue Project");
         assert_eq!(continue_label(false), "View Projects");
+    }
+
+    #[test]
+    fn activity_heading_is_honest_without_actor_data() {
+        assert_eq!(activity_heading(true), "Agent Activity");
+        assert_eq!(activity_heading(false), "Activity");
+    }
+
+    #[test]
+    fn status_label_maps_legacy_active_only() {
+        assert_eq!(status_label("Aktif"), "Active");
+        assert_eq!(status_label("active"), "Active");
+        assert_eq!(status_label(""), "Not set");
+        assert_eq!(status_label("Paused"), "Paused");
     }
 }
