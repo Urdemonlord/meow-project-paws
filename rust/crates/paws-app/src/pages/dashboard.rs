@@ -1,417 +1,507 @@
 use leptos::prelude::*;
 use leptos_router::components::A;
 use leptos_router::hooks::use_navigate;
-use paws_core::{MemoryStore, TaskStatus, WorkspaceStore};
+use paws_core::{ActorKind, AgentStatus, MemoryStore, TaskStatus, WorkspaceStore};
+use std::time::Duration;
 
-use crate::app::PaletteOpen;
-use crate::components::{
-    Icon, PawsBadge, PawsButton, PawsCard, PawsCardContent, PawsCardHeader, PawsCardTitle,
-    PawsCheckbox, PawsTable, PawsTableBody, PawsTableCell, PawsTableHead, PawsTableHeader,
-    PawsTableRow,
-};
+use crate::app::{SessionUser, SseConnected};
+use crate::components::{active_project_id, assignee_is_session, session_identity, Icon};
 
-/// First project id, or create "Paws Rewrite" when the workspace
-/// is still empty (Phase 10: fresh databases start empty, so the
-/// quick actions must work without a seed project).
-fn ensure_project(store: RwSignal<MemoryStore>) -> String {
-    if let Some(p) = store.with(|s| s.projects().into_iter().next()) {
-        return p.id;
-    }
-    let mut id = String::new();
-    store.update(|s| id = s.add_project("Paws Rewrite"));
-    id
-}
-
-/// Time-of-day greeting in Bahasa Indonesia, from the local clock
-/// (P3: the old "Good morning, Arya." showed at any hour).
-fn greeting() -> &'static str {
-    match js_sys::Date::new_0().get_hours() {
-        4..=10 => "Selamat pagi, Arya.",
-        11..=14 => "Selamat siang, Arya.",
-        15..=18 => "Selamat sore, Arya.",
-        _ => "Selamat malam, Arya.",
+/// Hero button label. With no project the button goes to Projects,
+/// so it must not promise a project to continue.
+fn continue_label(has_project: bool) -> &'static str {
+    if has_project {
+        "Continue Project"
+    } else {
+        "View Projects"
     }
 }
 
-/// Honest badge tone for a project status string (P9): only an
-/// active project is green. A finished project reads info, a
-/// paused one warning, and anything unrecognised falls back to
-/// neutral, never success.
-fn project_status_tone(status: &str) -> &'static str {
+/// Activity heading (decision v55-2): agent actors only when the
+/// store can classify actors. With no actor data at all the honest
+/// label is plain Activity, never Agent Activity.
+fn activity_heading(has_actor_data: bool) -> &'static str {
+    if has_actor_data {
+        "Agent Activity"
+    } else {
+        "Activity"
+    }
+}
+
+/// Project status for display: the stored value, with the legacy
+/// Indonesian active value shown in English. Nothing is invented.
+fn status_label(status: &str) -> String {
     match status.to_lowercase().as_str() {
-        "aktif" | "active" => "success",
-        "selesai" | "done" | "complete" | "completed" => "info",
-        "jeda" | "ditunda" | "paused" | "on hold" => "warning",
-        _ => "",
+        "aktif" | "active" => "Active".to_string(),
+        "" => "Not set".to_string(),
+        _ => status.to_string(),
     }
 }
 
-/// Dashboard, Phase 10: every number and list is read live from
-/// the store. A fresh workspace shows an honest empty state; the
-/// quick actions create real projects, rooms, documents, and tasks.
-/// Phase 18: cards, table, badges, and quick actions render through
-/// the shared `Paws*` wrappers (singlestage 0.4.1).
+/// Dashboard, FigCraft v52 phase 1. Every number and row comes from
+/// the real store, which syncs with `/api/state`. No sample data from
+/// the mockup enters this page. English UI.
 #[component]
 pub fn Dashboard() -> impl IntoView {
     let store = use_context::<RwSignal<MemoryStore>>().expect("store context");
+    let sse_connected = use_context::<SseConnected>()
+        .map(|s| s.0)
+        .unwrap_or_else(|| RwSignal::new(false));
     let navigate = use_navigate();
+    let session_user = use_context::<SessionUser>()
+        .map(|u| u.0)
+        .unwrap_or_else(|| RwSignal::new(String::new()));
+    let display_name = move || store.with(|s| session_identity(s, &session_user.get()).0);
 
     let is_empty = move || store.with(|s| s.projects().is_empty());
+    let active_projects = move || {
+        store.with(|s| {
+            s.projects()
+                .into_iter()
+                .filter(|p| matches!(p.status.to_lowercase().as_str(), "aktif" | "active"))
+                .count()
+        })
+    };
+    let completed_tasks = move || {
+        store.with(|s| {
+            s.tasks()
+                .into_iter()
+                .filter(|t| t.status == TaskStatus::Done)
+                .count()
+        })
+    };
+    let active_agents = move || {
+        store.with(|s| {
+            s.agents()
+                .into_iter()
+                .filter(|a| a.status == AgentStatus::Active)
+                .count()
+        })
+    };
+    let documents = move || store.with(|s| s.documents().len());
 
-    // `use_navigate` is Clone but not Copy: each handler takes
-    // its own clone.
+    // Continue Working: real projects with their real open-task
+    // count. The store has no project updated-at field, so order is
+    // store order; no fake relative time is shown.
+    let continue_working = move || {
+        store.with(|s| {
+            s.projects()
+                .into_iter()
+                .take(3)
+                .map(|p| {
+                    let open = s
+                        .tasks_for_project(&p.id)
+                        .into_iter()
+                        .filter(|t| t.status != TaskStatus::Done)
+                        .count();
+                    (p, open)
+                })
+                .collect::<Vec<_>>()
+        })
+    };
+    // My Focus: real open tasks assigned to the session user.
+    // the list, so the checkbox only completes; the change persists
+    // through sync.
+    let my_focus = move || {
+        store.with(|s| {
+            let username = session_user.get();
+            let mut tasks: Vec<_> = s
+                .tasks()
+                .into_iter()
+                .filter(|t| {
+                    t.status != TaskStatus::Done && assignee_is_session(s, &username, &t.assignee)
+                })
+                .collect();
+            tasks.truncate(5);
+            tasks
+        })
+    };
+    // Activity (decision v55-2): newest events from agent actors
+    // only. An actor counts as agent when it matches a store agent
+    // or an actor record of kind Agent. When no event actor can be
+    // classified at all, actor data is absent: show the events
+    // under the honest Activity heading instead of dropping them.
+    let activity_state = move || {
+        store.with(|s| {
+            let agent_names: Vec<String> = s
+                .agents()
+                .iter()
+                .flat_map(|a| [a.name.to_lowercase(), a.id.to_lowercase()])
+                .chain(
+                    s.actors()
+                        .into_iter()
+                        .filter(|a| a.kind == ActorKind::Agent)
+                        .flat_map(|a| [a.name.to_lowercase(), a.id.to_lowercase()]),
+                )
+                .collect();
+            let known_names: Vec<String> = s
+                .actors()
+                .into_iter()
+                .flat_map(|a| [a.name.to_lowercase(), a.id.to_lowercase()])
+                .chain(agent_names.iter().cloned())
+                .collect();
+            let mut events = s.activity_events();
+            events.reverse();
+            let has_actor_data = events
+                .iter()
+                .any(|e| known_names.contains(&e.actor.to_lowercase()));
+            if has_actor_data {
+                events.retain(|e| agent_names.contains(&e.actor.to_lowercase()));
+            }
+            events.truncate(3);
+            (events, has_actor_data)
+        })
+    };
+    let activity = move || activity_state().0;
+    let activity_title = move || activity_heading(activity_state().1);
+    // My Focus undo (decision v55-5): the last completed task and
+    // its previous status, offered back for a few seconds.
+    let undo_task: RwSignal<Option<(String, String, TaskStatus)>> = RwSignal::new(None);
+    let undo_generation = RwSignal::new(0u32);
+    // Continue Project opens the active project (decision O-2: last
+    // project opened in this browser, validated). With none stored
+    // it falls back to the first project, then to Projects.
+    let continue_href = move || {
+        store.with(|s| {
+            active_project_id(s, "/dashboard")
+                .or_else(|| s.projects().into_iter().next().map(|p| p.id))
+                .map(|id| format!("/project/{id}"))
+                .unwrap_or_else(|| "/projects".to_string())
+        })
+    };
     let new_project = {
         let navigate = navigate.clone();
         move |_| {
             let mut id = String::new();
-            store.update(|s| id = s.add_project("Proyek baru"));
+            store.update(|s| id = s.add_project("New project"));
             navigate(&format!("/project/{id}"), Default::default());
         }
-    };
-    let new_room = {
-        let navigate = navigate.clone();
-        move |_| {
-            let pid = ensure_project(store);
-            let mut id = String::new();
-            store.update(|s| id = s.add_room(&pid, "Room baru"));
-            navigate(&format!("/project/{pid}/room/{id}"), Default::default());
-        }
-    };
-    let new_document = {
-        let navigate = navigate.clone();
-        move |_| {
-            let pid = ensure_project(store);
-            store.update(|s| {
-                s.add_document(&pid, "Dokumen baru");
-            });
-            navigate(&format!("/project/{pid}/notes"), Default::default());
-        }
-    };
-    let new_task = {
-        let navigate = navigate.clone();
-        move |_| {
-            let pid = ensure_project(store);
-            store.update(|s| {
-                s.add_task(&pid, "Task baru");
-            });
-            navigate(&format!("/project/{pid}/board"), Default::default());
-        }
-    };
-    let ask_agent = {
-        let navigate = navigate.clone();
-        move |_| {
-            navigate("/delegate", Default::default());
-        }
-    };
-
-    // Continue Working: Arya's newest open tasks first (D13: the
-    // task is the thing most often picked back up), then the newest
-    // documents and rooms.
-    let continue_working = move || {
-        store.with(|s| {
-            let mut items: Vec<(String, String, String)> = Vec::new();
-            let mut tasks = s.tasks();
-            tasks.reverse();
-            for t in tasks
-                .into_iter()
-                .filter(|t| t.assignee == "Arya" && t.status != TaskStatus::Done)
-                .take(3)
-            {
-                items.push((
-                    t.title,
-                    "Task".to_string(),
-                    format!("/project/{}/board", t.project_id),
-                ));
-            }
-            let mut docs = s.documents();
-            docs.reverse();
-            for d in docs.into_iter().take(3) {
-                items.push((
-                    d.title,
-                    "Dokumen".to_string(),
-                    format!("/project/{}/notes", d.project_id),
-                ));
-            }
-            let mut rooms = s.rooms();
-            rooms.reverse();
-            for r in rooms.into_iter().take(2) {
-                items.push((
-                    format!("#{}", r.name),
-                    "Room".to_string(),
-                    format!("/project/{}/room/{}", r.project_id, r.id),
-                ));
-            }
-            items
-        })
-    };
-    // My Focus: tasks assigned to Arya. The checkbox moves the
-    // task to Done and back, and the change persists.
-    let my_focus = move || {
-        store.with(|s| {
-            s.tasks()
-                .into_iter()
-                .filter(|t| t.assignee == "Arya")
-                .collect::<Vec<_>>()
-        })
-    };
-    let focus_open = move || {
-        my_focus()
-            .iter()
-            .filter(|t| t.status != TaskStatus::Done)
-            .count()
-    };
-    // Phase 15 (v19): the subtitle counts Arya's open focus tasks
-    // live, instead of a hardcoded "1 hal butuh kamu".
-    let needs_count = move || {
-        store.with(|s| {
-            s.tasks()
-                .into_iter()
-                .filter(|t| t.assignee == "Arya" && t.status != TaskStatus::Done)
-                .count()
-        })
-    };
-    let palette_open = use_context::<PaletteOpen>().expect("palette context").0;
-    // Live activity: the newest activity events, newest first.
-    let activity = move || {
-        store.with(|s| {
-            let mut events = s.activity_events();
-            events.reverse();
-            events.truncate(8);
-            events
-        })
     };
 
     view! {
         <div class="page">
-            <header class="page-header">
-                <h1 class="page-title">{greeting()}</h1>
-                <p class="page-subtitle">{move || format!("Ringkasan harimu · {} hal butuh kamu", needs_count())}</p>
-            </header>
-
-            <section class="hero">
-                <p class="hero-eyebrow">"Meow Labs"</p>
-                <div class="hero-search" role="button" on:click=move |_| palette_open.set(true)>
-                    <Icon name="search" size=16/>
-                    <span class="hero-search-text">"Cari apa pun di workspace..."</span>
-                    <kbd>"⌘K"</kbd>
+            <section class="dash-hero">
+                <div class="dash-hero-text">
+                    <p class="dash-welcome">"Welcome back,"</p>
+                    <h2 class="dash-name">{move || format!("{}.", display_name())}</h2>
+                    <p class="dash-sub">"Let's continue your work today."</p>
+                    <A href=continue_href attr:class="btn btn-primary dash-continue">
+                        <Icon name="play" size=18/><span>{move || continue_label(!is_empty())}</span>
+                    </A>
                 </div>
-                <div class="quick-actions">
-                    <PawsButton variant="primary" on_click=Callback::new(new_project)>"Proyek baru"</PawsButton>
-                    <PawsButton variant="secondary" on_click=Callback::new(new_room)>"Room baru"</PawsButton>
-                    <PawsButton variant="secondary" on_click=Callback::new(new_document)>"Dokumen baru"</PawsButton>
-                    <PawsButton variant="secondary" on_click=Callback::new(new_task)>"Task baru"</PawsButton>
-                    <PawsButton variant="secondary" on_click=Callback::new(ask_agent)>"Tanya agent"</PawsButton>
+                <img class="dash-mochi" src="/assets/thinking.png" alt="Mochi, the Paws mascot" width=150 height=150/>
+            </section>
+
+            <div class="quick-actions" aria-label="Quick actions">
+                <button class="btn quick-action" on:click=new_project.clone()>
+                    <Icon name="folder" size=16/><span>"New project"</span>
+                </button>
+                <A href="/approvals" attr:class="btn quick-action">
+                    <Icon name="square-check-big" size=16/><span>"Review approvals"</span>
+                </A>
+                <A href="/agents/connections/new" attr:class="btn quick-action">
+                    <Icon name="bot" size=16/><span>"Connect agent"</span>
+                </A>
+            </div>
+
+            <Show when=move || is_empty() fallback=|| ()>
+                <section class="panel empty-state">
+                    <img src="/assets/thinking.png" alt="" width=96 height=96/>
+                    <h2>"Your workspace is empty"</h2>
+                    <p>"No projects yet. Create the first one and Paws will keep its rooms, board, documents, and agents together."</p>
+                    <button class="btn btn-primary new-project-btn" on:click=new_project.clone()>"New project"</button>
+                </section>
+            </Show>
+
+            <section class="stat-grid" aria-label="Workspace summary">
+                <div class="stat-card">
+                    <div class="stat-head">
+                        <span class="stat-icon stat-icon-projects"><Icon name="folder" size=22/></span>
+                        <span>"Active Projects"</span>
+                    </div>
+                    <p class="stat-value">{move || active_projects().to_string()}</p>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-head">
+                        <span class="stat-icon stat-icon-tasks"><Icon name="check" size=20/></span>
+                        <span>"Completed Tasks"</span>
+                    </div>
+                    <p class="stat-value">{move || completed_tasks().to_string()}</p>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-head">
+                        <span class="stat-icon stat-icon-agents"><Icon name="bot" size=22/></span>
+                        <span>"Active Agents"</span>
+                    </div>
+                    <p class="stat-value">{move || active_agents().to_string()}</p>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-head">
+                        <span class="stat-icon stat-icon-documents"><Icon name="file-text" size=22/></span>
+                        <span>"Documents"</span>
+                    </div>
+                    <p class="stat-value">{move || documents().to_string()}</p>
                 </div>
             </section>
 
-            <Show when=move || is_empty() fallback=|| ()>
-                <PawsCard>
-                    <PawsCardHeader>
-                        <PawsCardTitle>"Workspace masih kosong"</PawsCardTitle>
-                    </PawsCardHeader>
-                    <PawsCardContent>
-                        <p class="muted">"Belum ada proyek, room, dokumen, atau task. Buat yang pertama dari tombol di atas, atau minta agent mengerjakannya dari Tanya agent."</p>
-                    </PawsCardContent>
-                </PawsCard>
-            </Show>
-
-            <div class="grid-2">
-                <PawsCard>
-                    <PawsCardHeader>
-                        <PawsCardTitle>"Lanjutkan kerja"</PawsCardTitle>
-                    </PawsCardHeader>
-                    <PawsCardContent>
-                        <For
-                            each=continue_working
-                            key=|(title, kind, _)| format!("{kind}:{title}")
-                            children=move |(title, kind, href)| {
-                                view! {
-                                    <div class="list-row">
-                                        <span class="list-row-title"><A href=href>{title}</A></span>
-                                        <PawsBadge text=kind tone="info"/>
-                                    </div>
+            <div class="dash-panels">
+                <section class="panel">
+                    <div class="panel-head">
+                        <h2>"Continue Working"</h2>
+                        <A href="/projects" attr:class="view-all">"View all"</A>
+                    </div>
+                    <table class="dash-table">
+                        <thead>
+                            <tr><th>"Project"</th><th>"Owner"</th><th>"Progress"</th><th>"Status"</th></tr>
+                        </thead>
+                        <tbody>
+                    <For
+                        each=continue_working
+                        key=|(p, _)| p.id.clone()
+                        children=move |(project, _open)| {
+                            // Keyed rows are built once, so every cell
+                            // reads the store by id on every change
+                            // instead of the captured snapshot.
+                            let id = project.id.clone();
+                            let href = format!("/project/{id}");
+                            let fallback = project.clone();
+                            let current = {
+                                let id = id.clone();
+                                move || {
+                                    store.with(|s| {
+                                        s.project(&id).unwrap_or_else(|| fallback.clone())
+                                    })
                                 }
-                            }
-                        />
-                        <Show when=move || continue_working().is_empty() fallback=|| ()>
-                            <p class="muted">"Belum ada yang dikerjakan. Buat dokumen, room, atau task dari tombol di atas."</p>
-                        </Show>
-                    </PawsCardContent>
-                </PawsCard>
-
-                <PawsCard>
-                    <PawsCardHeader>
-                        <PawsCardTitle>"Fokus saya"</PawsCardTitle>
-                    </PawsCardHeader>
-                    <PawsCardContent>
-                        <For
-                            each=my_focus
-                            key=|t| t.id.clone()
-                            children=move |task| {
-                                let done = task.status == TaskStatus::Done;
-                                let meta = if task.due.is_empty() {
-                                    task.status.label().to_string()
-                                } else {
-                                    format!("jatuh tempo {}", task.due)
-                                };
-                                let board_href = format!("/project/{}/board", task.project_id);
-                                let title = task.title.clone();
-                                // Phase 18: the checkbox is `PawsCheckbox`,
-                                // two-way bound to this row-local signal.
-                                // The effect persists flips to the store,
-                                // and only flips: on mount the signal
-                                // already matches the store, so it is a
-                                // no-op, and the row re-renders from the
-                                // store when the status changes elsewhere.
-                                let checked = RwSignal::new(done);
-                                let id_write = task.id.clone();
-                                Effect::new(move |_| {
-                                    let c = checked.get();
-                                    store.update(|s| {
-                                        if let Some(t) = s.task(&id_write) {
-                                            let is_done = t.status == TaskStatus::Done;
-                                            if is_done != c {
-                                                s.move_task(
-                                                    &id_write,
-                                                    if c { TaskStatus::Done } else { TaskStatus::Todo },
-                                                );
-                                            }
-                                        }
-                                    });
-                                });
-                                view! {
-                                    <div class="list-row">
-                                        <PawsCheckbox checked=checked aria_label=format!("Tandai {} selesai", title)/>
-                                        <span class="list-row-title" class:done=done><A href=board_href>{task.title}</A></span>
-                                        <span class="list-row-meta">{meta}</span>
-                                    </div>
-                                }
-                            }
-                        />
-                        <Show when=move || my_focus().is_empty() fallback=|| ()>
-                            <p class="muted">"Tidak ada task yang ditugaskan ke Arya."</p>
-                        </Show>
-                        <p class="panel-foot">{move || format!("Hari ini, {} task", focus_open())}</p>
-                    </PawsCardContent>
-                </PawsCard>
-            </div>
-
-            <div class="grid-2">
-                <PawsCard>
-                    <PawsCardHeader>
-                        <PawsCardTitle>"Proyek"</PawsCardTitle>
-                    </PawsCardHeader>
-                    <PawsCardContent>
-                        <PawsTable>
-                            <PawsTableHeader>
-                                <PawsTableRow>
-                                    <PawsTableHead>"Proyek"</PawsTableHead>
-                                    <PawsTableHead>"Pemilik"</PawsTableHead>
-                                    <PawsTableHead>"Progres"</PawsTableHead>
-                                    <PawsTableHead>"Status"</PawsTableHead>
-                                </PawsTableRow>
-                            </PawsTableHeader>
-                            <PawsTableBody>
-                                <For
-                                    each=move || store.with(|s| s.projects())
-                                    key=|p| p.id.clone()
-                                    children=move |project| {
-                                        let href = format!("/project/{}", project.id);
-                                        let pid = project.id.clone();
-                                        let progress = move || {
-                                            let pid = pid.clone();
-                                            store.with(|s| {
-                                                let tasks = s.tasks_for_project(&pid);
-                                                if tasks.is_empty() {
-                                                    0
-                                                } else {
-                                                    let done = tasks.iter().filter(|t| t.status == TaskStatus::Done).count();
-                                                    (done * 100 / tasks.len()) as u8
-                                                }
-                                            })
-                                        };
-                                        // The closure is used twice (bar
-                                        // width + label), so it is cloned.
-                                        let progress_text = progress.clone();
-                                        let tone = project_status_tone(&project.status);
-                                        view! {
-                                            <PawsTableRow>
-                                                <PawsTableCell><A href=href>{project.name}</A></PawsTableCell>
-                                                <PawsTableCell>{project.owner}</PawsTableCell>
-                                                <PawsTableCell>
-                                                    <span class="progress">
-                                                        <span class="progress-bar" style=move || format!("width: {}%", progress())/>
-                                                    </span>
-                                                    {move || format!("{}%", progress_text())}
-                                                </PawsTableCell>
-                                                <PawsTableCell><PawsBadge text=project.status tone=tone/></PawsTableCell>
-                                            </PawsTableRow>
-                                        }
+                            };
+                            let name = {
+                                let current = current.clone();
+                                move || current().name
+                            };
+                            let owner = {
+                                let current = current.clone();
+                                move || {
+                                    let owner = current().owner;
+                                    if owner.trim().is_empty() {
+                                        "Not set".to_string()
+                                    } else {
+                                        owner
                                     }
-                                />
-                            </PawsTableBody>
-                        </PawsTable>
-                        <Show when=move || store.with(|s| s.projects()).is_empty() fallback=|| ()>
-                            <p class="muted">"Belum ada proyek."</p>
-                        </Show>
-                    </PawsCardContent>
-                </PawsCard>
+                                }
+                            };
+                            let progress = {
+                                let id = id.clone();
+                                move || {
+                                    store.with(|s| {
+                                        let tasks = s.tasks_for_project(&id);
+                                        if tasks.is_empty() {
+                                            "No tasks".to_string()
+                                        } else {
+                                            let done = tasks
+                                                .iter()
+                                                .filter(|t| t.status == TaskStatus::Done)
+                                                .count();
+                                            format!("{done}/{} done", tasks.len())
+                                        }
+                                    })
+                                }
+                            };
+                            let status = move || status_label(&current().status);
+                            view! {
+                                <tr>
+                                    <td><A href=href>{name}</A></td>
+                                    <td>{owner}</td>
+                                    <td>{progress}</td>
+                                    <td>{status}</td>
+                                </tr>
+                            }
+                        }
+                    />
+                        </tbody>
+                    </table>
+                    <Show when=move || continue_working().is_empty() fallback=|| ()>
+                        <p class="muted">"No projects yet."</p>
+                    </Show>
+                </section>
 
-                <PawsCard>
-                    <PawsCardHeader>
-                        <PawsCardTitle>"Aktivitas"</PawsCardTitle>
-                    </PawsCardHeader>
-                    <PawsCardContent>
-                        <For
-                            each=activity
-                            key=|e| e.id.clone()
-                            children=move |event| {
-                                view! {
-                                    <div class="list-row">
-                                        <span class="list-row-title"><strong>{event.actor}</strong> {format!(" {}", event.text)}</span>
-                                        <span class="list-row-meta">{event.time}</span>
-                                    </div>
+                <section class="panel">
+                    <div class="panel-head">
+                        <h2>"My Focus"</h2>
+                        <A href="/tasks" attr:class="view-all">"View all"</A>
+                    </div>
+                    <Show when=move || undo_task.get().is_some() fallback=|| ()>
+                        <div class="undo-bar" role="status" aria-live="polite">
+                            <span>{move || undo_task.get().map(|(_, title, _)| format!("Done: {title}")).unwrap_or_default()}</span>
+                            <button
+                                type="button"
+                                class="btn undo-button"
+                                on:click=move |_| {
+                                    if let Some((id, _, previous)) = undo_task.get_untracked() {
+                                        store.update(|s| {
+                                            s.move_task(&id, previous);
+                                        });
+                                    }
+                                    undo_task.set(None);
                                 }
-                            }
-                        />
-                        <Show when=move || activity().is_empty() fallback=|| ()>
-                            <p class="muted">"Belum ada aktivitas tercatat."</p>
-                        </Show>
-                        <h2 class="panel-title panel-title-spaced">"Aktivitas agent"</h2>
-                        {move || {
-                            let cards = store.with(|s| s.progress_cards());
-                            if cards.is_empty() {
-                                view! { <p class="muted">"Belum ada aktivitas agent."</p> }.into_any()
-                            } else {
-                                view! {
-                                    <div>
-                                        <For
-                                            each=move || {
-                                                let mut c = store.with(|s| s.progress_cards());
-                                                c.reverse();
-                                                c.truncate(3);
-                                                c
-                                            }
-                                            key=|c| c.id.clone()
-                                            children=move |card| {
-                                                let done = card.steps.iter().filter(|s| s.state == paws_core::ProgressStepState::Done).count();
-                                                let total = card.steps.len();
-                                                view! {
-                                                    <div class="list-row">
-                                                        <span class="list-row-title"><strong>{card.agent}</strong> {format!(" {}", card.title)}</span>
-                                                        <span class="list-row-meta">{format!("{done} dari {total} · {}", card.state.label())}</span>
-                                                    </div>
+                            >"Undo"</button>
+                        </div>
+                    </Show>
+                    <For
+                        each=my_focus
+                        key=|t| t.id.clone()
+                        children=move |task| {
+                            // Reactive by id: title and done state
+                            // follow the store, not the snapshot the
+                            // keyed row was built from.
+                            let id = task.id.clone();
+                            let current = {
+                                let id = id.clone();
+                                let fallback = task.clone();
+                                move || {
+                                    store.with(|s| {
+                                        s.tasks()
+                                            .into_iter()
+                                            .find(|t| t.id == id)
+                                            .unwrap_or_else(|| fallback.clone())
+                                    })
+                                }
+                            };
+                            let done = {
+                                let current = current.clone();
+                                move || current().status == TaskStatus::Done
+                            };
+                            let href = {
+                                let current = current.clone();
+                                move || format!("/project/{}/board", current().project_id)
+                            };
+                            let label = {
+                                let current = current.clone();
+                                move || format!("Mark {} as done", current().title)
+                            };
+                            let title = move || current().title;
+                            let done_class = done.clone();
+                            view! {
+                                <div class="dash-row">
+                                    <input
+                                        class="dash-check"
+                                        type="checkbox"
+                                        aria-label=label
+                                        prop:checked=done
+                                        on:change=move |ev| {
+                                            let checked = event_target_checked(&ev);
+                                            if checked {
+                                                let previous = store.with(|s| {
+                                                    s.tasks()
+                                                        .into_iter()
+                                                        .find(|t| t.id == id)
+                                                        .map(|t| (t.title, t.status))
+                                                });
+                                                store.update(|s| {
+                                                    s.move_task(&id, TaskStatus::Done);
+                                                });
+                                                if let Some((title, status)) = previous {
+                                                    undo_task.set(Some((id.clone(), title, status)));
+                                                    let generation = undo_generation.get_untracked() + 1;
+                                                    undo_generation.set(generation);
+                                                    set_timeout(
+                                                        move || {
+                                                            if undo_generation.get_untracked() == generation {
+                                                                undo_task.set(None);
+                                                            }
+                                                        },
+                                                        Duration::from_secs(6),
+                                                    );
                                                 }
+                                            } else {
+                                                store.update(|s| {
+                                                    s.move_task(&id, TaskStatus::Todo);
+                                                });
+                                                undo_task.set(None);
                                             }
-                                        />
+                                        }
+                                    />
+                                    <div class="dash-row-main">
+                                        <p class="dash-row-title" class:done=done_class><A href=href>{title}</A></p>
                                     </div>
-                                }
-                                .into_any()
+                                </div>
                             }
-                        }}
-                    </PawsCardContent>
-                </PawsCard>
+                        }
+                    />
+                    <Show when=move || my_focus().is_empty() fallback=|| ()>
+                        <p class="muted">"No tasks assigned to you."</p>
+                    </Show>
+                </section>
+
+                <section class="panel">
+                    <div class="panel-head">
+                        <h2>{activity_title}</h2>
+                        <Show when=move || sse_connected.get() fallback=|| ()>
+                            <span class="live-label">"Live"</span>
+                        </Show>
+                    </div>
+                    <For
+                        each=activity
+                        key=|e| e.id.clone()
+                        children=move |event| {
+                            let id = event.id.clone();
+                            let current = move || {
+                                store.with(|s| {
+                                    s.activity_events()
+                                        .into_iter()
+                                        .find(|e| e.id == id)
+                                        .unwrap_or_else(|| event.clone())
+                                })
+                            };
+                            let actor = {
+                                let current = current.clone();
+                                move || current().actor
+                            };
+                            let text = {
+                                let current = current.clone();
+                                move || current().text
+                            };
+                            let time = move || current().time;
+                            view! {
+                                <div class="dash-row">
+                                    <span class="dash-row-tile"><Icon name="bot" size=20/></span>
+                                    <div class="dash-row-main">
+                                        <p class="dash-row-title">{actor}</p>
+                                        <p class="dash-row-meta">{text}</p>
+                                    </div>
+                                    <span class="dash-row-meta">{time}</span>
+                                </div>
+                            }
+                        }
+                    />
+                    <Show when=move || activity().is_empty() fallback=|| ()>
+                        <p class="muted">{move || if activity_state().1 { "No agent activity yet." } else { "No activity yet." }}</p>
+                    </Show>
+                </section>
             </div>
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{activity_heading, continue_label, status_label};
+
+    #[test]
+    fn continue_label_is_honest_when_workspace_is_empty() {
+        assert_eq!(continue_label(true), "Continue Project");
+        assert_eq!(continue_label(false), "View Projects");
+    }
+
+    #[test]
+    fn activity_heading_is_honest_without_actor_data() {
+        assert_eq!(activity_heading(true), "Agent Activity");
+        assert_eq!(activity_heading(false), "Activity");
+    }
+
+    #[test]
+    fn status_label_maps_legacy_active_only() {
+        assert_eq!(status_label("Aktif"), "Active");
+        assert_eq!(status_label("active"), "Active");
+        assert_eq!(status_label(""), "Not set");
+        assert_eq!(status_label("Paused"), "Paused");
     }
 }

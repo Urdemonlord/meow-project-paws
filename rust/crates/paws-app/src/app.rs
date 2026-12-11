@@ -43,6 +43,14 @@ pub struct TurnProgress(pub RwSignal<(String, String)>);
 /// absent, so the label still renders, it just does not age.
 #[derive(Clone, Copy)]
 pub struct NowMs(pub RwSignal<i64>);
+
+/// The logged-in username from `GET /api/me`. Empty until the
+/// boot check answers. Shell identity (sidebar, topbar,
+/// Dashboard greeting, My Focus, Tasks badge) reads this, never
+/// a hardcoded name.
+#[derive(Clone, Copy)]
+pub struct SessionUser(pub RwSignal<String>);
+
 ///
 /// The workspace store lives here as `RwSignal<MemoryStore>` context,
 /// so every page reads and mutates the same store (see
@@ -301,6 +309,13 @@ pub fn App() -> impl IntoView {
     // Set after the first server load. The push effect stays off
     // until then: the seed must never overwrite saved state.
     let synced = RwSignal::new(false);
+    let session_user = RwSignal::new(String::new());
+    provide_context(SessionUser(session_user));
+    // First-sync state: "loading", "ready", or "error". The
+    // store starts as seed data, so routes render only when
+    // this is "ready"; "error" offers a retry instead of
+    // showing seed data as if it were real.
+    let load_state = RwSignal::new("loading");
     // Phase 14.1: true when this tab's build is older than the
     // server (409 on push, or a newer snapshot version on
     // re-fetch). Shows the wajib-reload banner and stops pushes.
@@ -312,10 +327,12 @@ pub fn App() -> impl IntoView {
     Effect::new(move |_| {
         leptos::task::spawn_local(async move {
             match sync::fetch_me().await {
-                Ok(Some(_)) => {
+                Ok(Some(username)) => {
+                    session_user.set(username);
                     auth.set(AuthState::LoggedIn);
                     if refetch_state(store, last_synced, stale_version).await {
                         synced.set(true);
+                        load_state.set("ready");
                     } else if let Ok(json) = sync::fetch_state_json().await {
                         // The server state equals the seed (fresh
                         // database): nothing to replace, but the
@@ -327,10 +344,16 @@ pub fn App() -> impl IntoView {
                             }
                         }
                         synced.set(true);
+                        load_state.set("ready");
                         last_synced.set(
                             serde_json::to_string(&store.with(|s| s.snapshot()))
                                 .unwrap_or_default(),
                         );
+                    } else {
+                        // First load failed. Keep the seed store
+                        // hidden behind the error state; never
+                        // present it as the real workspace.
+                        load_state.set("error");
                     }
                     start_sse(
                         store,
@@ -416,9 +439,9 @@ pub fn App() -> impl IntoView {
             <Router>
                 <CommandPalette/>
                 <div class="shell">
-                    <Sidebar drawer=drawer_open/>
+                    <Sidebar drawer=drawer_open load_state=load_state/>
                     <div class="shell-main">
-                        <Topbar drawer=drawer_open/>
+                        <Topbar drawer=drawer_open load_state=load_state/>
                         <Show when=move || stale_version.get()>
                             <div class="stale-banner" role="alert">
                                 <span>
@@ -431,6 +454,26 @@ pub fn App() -> impl IntoView {
                             </div>
                         </Show>
                         <main class="content">
+                            <Show
+                                when=move || load_state.get() == "ready"
+                                fallback=move || view! {
+                                    <Show
+                                        when=move || load_state.get() == "error"
+                                        fallback=move || view! {
+                                            <div class="panel sync-state" role="status">
+                                                <h2>"Loading your workspace"</h2>
+                                                <p>"Fetching the latest projects, tasks, and agents from the server."</p>
+                                            </div>
+                                        }
+                                    >
+                                        <div class="panel sync-state" role="alert">
+                                            <h2>"Could not load your workspace"</h2>
+                                            <p>"The server did not answer. Your saved data is untouched. Check the connection and try again."</p>
+                                            <button class="btn btn-primary" on:click=move |_| sync::reload_page()>"Try again"</button>
+                                        </div>
+                                    </Show>
+                                }
+                            >
                             <Routes fallback=|| view! { <NotFound/> }>
                                 // Phase 21: the Slack shell is the
                                 // default screen (DESIGN.md v22, pill
@@ -439,6 +482,16 @@ pub fn App() -> impl IntoView {
                                 // variant of the same shell.
                                 <Route path=path!("/") view=SlackShellPage/>
                                 <Route path=path!("/dashboard") view=Dashboard/>
+                                // FigCraft v52 phase 1: canonical nav
+                                // destinations. Old routes below stay
+                                // alive; see the v52 plan mapping.
+                                <Route path=path!("/projects") view=ProjectsPage/>
+                                <Route path=path!("/archived-projects") view=ArchivedProjectsPage/>
+                                <Route path=path!("/documents") view=DocumentsPage/>
+                                <Route path=path!("/repository") view=RepositoryPage/>
+                                <Route path=path!("/notifications") view=NotificationsPage/>
+                                <Route path=path!("/board") view=|| view! { <BoardRedirectPage list=false/> }/>
+                                <Route path=path!("/list") view=|| view! { <BoardRedirectPage list=true/> }/>
                                 <Route path=path!("/majelis") view=MajelisPage/>
                                 <Route path=path!("/agents/connections") view=ConnectionsPage/>
                                 <Route path=path!("/agents/connections/new") view=NewConnectionPage/>
@@ -462,9 +515,10 @@ pub fn App() -> impl IntoView {
                                 <Route path=path!("/transfers") view=TransfersPage/>
                                 <Route path=path!("/settings") view=SettingsPage/>
                             </Routes>
+                            </Show>
                         </main>
                         <footer class="shell-footer">
-                            "Paws v1.0, Build better, together. Meow Labs."
+                            "Paws, build better together. Meow Labs."
                         </footer>
                     </div>
                 </div>

@@ -10,6 +10,7 @@ mod mail;
 mod notes;
 mod notfound;
 mod project;
+mod projects;
 mod room;
 mod routines;
 mod settings;
@@ -32,6 +33,10 @@ pub use mail::MailPage;
 pub use notes::NotesPage;
 pub use notfound::NotFound;
 pub use project::ProjectPage;
+pub use projects::{
+    ArchivedProjectsPage, BoardRedirectPage, DocumentsPage, NotificationsPage, ProjectsPage,
+    RepositoryPage,
+};
 pub use room::RoomPage;
 pub use routines::RoutinesPage;
 pub use settings::SettingsPage;

@@ -277,7 +277,24 @@ pub fn TasksPage() -> impl IntoView {
 
     view! {
         <div class="page">
-            <PageHeader title="Tasks — Butuh kamu" subtitle="Serahkan kerjanya · kembali untuk jawabannya"/>
+            <PageHeader title="Tasks" subtitle="Serahkan kerjanya, kembali untuk jawabannya"/>
+            <p>
+                <A href="/approvals" attr:class="btn">
+                    {move || {
+                        let pending = store.with(|s| {
+                            s.approvals()
+                                .into_iter()
+                                .filter(|a| a.status == ApprovalStatus::Pending)
+                                .count()
+                        });
+                        if pending == 0 {
+                            "Review approvals".to_string()
+                        } else {
+                            format!("Review approvals ({pending} waiting)")
+                        }
+                    }}
+                </A>
+            </p>
             <h2 style="font-size: 22px; margin: 4px 0 2px;">"Serahkan kerjanya."</h2>
             <p style="font-size: 22px; margin: 0 0 8px; color: var(--accent-text);">"Kembali untuk jawabannya."</p>
             <p class="muted">"Agentmu bekerja berdampingan. Setiap jawaban menunggumu di sini."</p>
@@ -287,6 +304,7 @@ pub fn TasksPage() -> impl IntoView {
                     <img src=format!("/assets/{}.png", agent_pose(&agent_id.get())) alt="Blob agent dipilih" width=32 height=32 style="width: 32px; height: 32px; object-fit: contain; flex-shrink: 0;"/>
                     <input
                         type="text"
+                        aria-label="Mau dikerjakan apa?"
                         placeholder="Mau dikerjakan apa?"
                         prop:value=move || title.get()
                         on:input=move |ev| title.set(event_target_value(&ev))

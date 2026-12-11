@@ -1,7 +1,7 @@
 //! Phase 18: the Paws theme for singlestage, and the bridge that keeps
 //! singlestage's light/dark mode following Paws' own theme setting.
 //!
-//! The design does not change (FigCraft v19): every value below is taken
+//! Values follow FigCraft v52 DS-01: every value below is taken
 //! from `style.css` (`:root` for light, `[data-theme="dark"]` for dark).
 //! Only the variable *names* are singlestage/shadcn ones.
 //!
@@ -20,12 +20,16 @@
 //!   table header) render in that mid-taupe instead of a pale wash.
 //!   `PawsTabsList` / `PawsSkeleton` override their own background
 //!   with an inline style for exactly this reason.
-//! * `--accent` — Paws: the cyan action colour (`#00D9FF`); shadcn: a
-//!   subtle hover background. This theme keeps cyan. Consequence:
-//!   singlestage hover surfaces (`bg-accent`, mostly `/50` washes) and
-//!   the Skeleton (`bg-accent`) render cyan; `PawsSkeleton` overrides
-//!   its own background. Toggle-on (`data-[state=on]:bg-accent`) and
-//!   Select option hover being cyan is on-brand.
+//! * `--accent`: Paws: the strong action colour; shadcn: a subtle
+//!   hover background. This theme keeps the Paws value (`#155DFC`
+//!   in both modes) with white `--accent-foreground`, so
+//!   legacy consumers (unread dot, selected-agent border, focus)
+//!   stay visible: `#155DFC` on white is 5.25:1. The pale
+//!   `#EFF6FF` wash lives on as `--accent-soft` / `--blue-50` in
+//!   style.css only. Consequence: singlestage hover surfaces
+//!   (`bg-accent`) render strong blue with white text, and the
+//!   Skeleton (`bg-accent`) renders blue; `PawsSkeleton` overrides
+//!   its own background.
 //! * `--surface` / `--border` — same meaning in both systems; this
 //!   theme sets them to exactly the Paws values, so nothing changes.
 //!
@@ -62,7 +66,7 @@ use singlestage::{Mode, ThemeProviderContext};
 
 use crate::app::saved_theme;
 
-/// The Paws theme (FigCraft v19 tokens) as a singlestage `Theme`.
+/// The Paws theme (FigCraft v52 DS-01 tokens) as a singlestage `Theme`.
 pub const PAWS_THEME: SsTheme = SsTheme {
     common: Cow::Borrowed(
         r#"
@@ -70,47 +74,47 @@ pub const PAWS_THEME: SsTheme = SsTheme {
   --chart-1: #0B7285;
   --chart-2: #C84870;
   --chart-3: #B45309;
-  --chart-4: #15803D;
-  --chart-5: #1D4ED8;
+  --chart-4: #3C6300;
+  --chart-5: #155DFC;
 "#,
     ),
     light: Cow::Borrowed(
         r#"
   --background: #FAF7F2;
-  --foreground: #221D17;
+  --foreground: #121212;
   --card: #FFFFFF;
-  --card-foreground: #221D17;
+  --card-foreground: #121212;
   --popover: #FFFFFF;
-  --popover-foreground: #221D17;
-  --primary: #00D9FF;
-  --primary-foreground: #221D17;
+  --popover-foreground: #121212;
+  --primary: #155DFC;
+  --primary-foreground: #FFFFFF;
   --secondary: #F3EFE7;
-  --secondary-foreground: #221D17;
-  --muted: #6E6759;
-  --muted-foreground: #6E6759;
-  --accent: #00D9FF;
-  --accent-foreground: #221D17;
+  --secondary-foreground: #121212;
+  --muted: #6A6A6A;
+  --muted-foreground: #6A6A6A;
+  --accent: #155DFC;
+  --accent-foreground: #FFFFFF;
   --destructive: #DC2626;
   --destructive-foreground: #FFFFFF;
-  --border: #E7DFD2;
-  --input: #E7DFD2;
-  --ring: #00D9FF;
-  --sidebar: #221D17;
-  --sidebar-foreground: #EDE7DA;
-  --sidebar-primary: #00D9FF;
-  --sidebar-primary-foreground: #221D17;
-  --sidebar-accent: #3A332A;
-  --sidebar-accent-foreground: #F3EFE7;
-  --sidebar-border: #453B2F;
-  --sidebar-ring: #00D9FF;
+  --border: #EBEBEB;
+  --input: #6A6A6A;
+  --ring: #155DFC;
+  --sidebar: #1F2227;
+  --sidebar-foreground: #D8D5CF;
+  --sidebar-primary: #155DFC;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #2A2E35;
+  --sidebar-accent-foreground: #FFFFFF;
+  --sidebar-border: #31363F;
+  --sidebar-ring: #2B7FFF;
   --surface: #FFFFFF;
-  --surface-foreground: #221D17;
+  --surface-foreground: #121212;
   --code: #FFFFFF;
-  --code-foreground: #221D17;
+  --code-foreground: #121212;
   --code-highlight: #F3EFE7;
-  --code-number: #6E6759;
-  --selection: #221D17;
-  --selection-foreground: #FAF7F2;
+  --code-number: #6A6A6A;
+  --selection: #155DFC;
+  --selection-foreground: #FFFFFF;
   --warning: #B45309;
 "#,
     ),
@@ -122,27 +126,27 @@ pub const PAWS_THEME: SsTheme = SsTheme {
   --card-foreground: #F3EFE7;
   --popover: #2A251F;
   --popover-foreground: #F3EFE7;
-  --primary: #00D9FF;
-  --primary-foreground: #221D17;
+  --primary: #155DFC;
+  --primary-foreground: #FFFFFF;
   --secondary: #332C24;
   --secondary-foreground: #F3EFE7;
   --muted: #A39A87;
   --muted-foreground: #A39A87;
-  --accent: #00D9FF;
-  --accent-foreground: #221D17;
+  --accent: #155DFC;
+  --accent-foreground: #FFFFFF;
   --destructive: #F87171;
   --destructive-foreground: #221D17;
   --border: #453B2F;
-  --input: #453B2F;
-  --ring: #00D9FF;
-  --sidebar: #221D17;
+  --input: #A39A87;
+  --ring: #93C5FD;
+  --sidebar: #232529;
   --sidebar-foreground: #F3EFE7;
-  --sidebar-primary: #00D9FF;
-  --sidebar-primary-foreground: #221D17;
+  --sidebar-primary: #5865F2;
+  --sidebar-primary-foreground: #FFFFFF;
   --sidebar-accent: #453B2F;
   --sidebar-accent-foreground: #F3EFE7;
   --sidebar-border: #453B2F;
-  --sidebar-ring: #00D9FF;
+  --sidebar-ring: #93C5FD;
   --surface: #2A251F;
   --surface-foreground: #F3EFE7;
   --code: #2A251F;

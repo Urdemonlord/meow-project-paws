@@ -85,7 +85,7 @@ pub fn RoutinesPage() -> impl IntoView {
                         }
                     }>"Tambah routine"</button>
                 </div>
-                {move || form_error.get().map(|e| view! { <p style="color: #991B1B;">{e}</p> })}
+                {move || form_error.get().map(|e| view! { <p style="color: var(--danger-text);">{e}</p> })}
             </section>
 
             <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
@@ -167,7 +167,7 @@ pub fn RoutinesPage() -> impl IntoView {
                                         store.with(|st| st.routines().into_iter().find(|r| r.id == id).map(|r| !r.enabled && r.failure_count >= 10).unwrap_or(false))
                                     }>
                                         <div style="flex-basis: 100%; min-width: 0;">
-                                            <p style="margin: 0; color: #991B1B;">{"Dimatikan otomatis setelah 10 kegagalan beruntun. Aktifkan lagi secara manual bila masalahnya sudah diperbaiki; penghitung kegagalan direset ke 0 saat diaktifkan lagi."}</p>
+                                            <p style="margin: 0; color: var(--danger-text);">{"Dimatikan otomatis setelah 10 kegagalan beruntun. Aktifkan lagi secara manual bila masalahnya sudah diperbaiki; penghitung kegagalan direset ke 0 saat diaktifkan lagi."}</p>
                                         </div>
                                     </Show>
                                     <Show when=move || {
