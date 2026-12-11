@@ -133,10 +133,6 @@ pub fn trap_tab_within(container: &web_sys::Element, ev: &KeyboardEvent) {
             }
         }
     }
-    if focusable.is_empty() {
-        ev.prevent_default();
-        return;
-    }
     let active = web_sys::window()
         .and_then(|w| w.document())
         .and_then(|d| d.active_element());
@@ -146,28 +142,54 @@ pub fn trap_tab_within(container: &web_sys::Element, ev: &KeyboardEvent) {
             .position(|el| el.as_ref() as &web_sys::Element == &a)
     });
     // Only intercept at the wrap points and when focus is outside
-    // the list; normal Tab order inside stays native.
-    if let Some(next) = trap_wrap_target(index, focusable.len(), ev.shift_key()) {
-        ev.prevent_default();
-        if let Some(el) = focusable.get(next) {
-            let _ = el.focus();
+    // the list; normal Tab order inside stays native. With no
+    // focusable element at all, Tab and Shift+Tab are still
+    // intercepted and focus stays on the container itself.
+    match trap_wrap_target(index, focusable.len(), ev.shift_key()) {
+        TrapAction::Native => {}
+        TrapAction::Focus(next) => {
+            ev.prevent_default();
+            if let Some(el) = focusable.get(next) {
+                let _ = el.focus();
+            }
+        }
+        TrapAction::StayInContainer => {
+            ev.prevent_default();
+            if let Some(el) = container.dyn_ref::<web_sys::HtmlElement>() {
+                if !el.has_attribute("tabindex") {
+                    let _ = el.set_attribute("tabindex", "-1");
+                }
+                let _ = el.focus();
+            }
         }
     }
 }
 
-/// Where Tab must wrap to inside a trap, or `None` to keep native
-/// order. Focus outside the focusable list (e.g. on the container
-/// itself) enters at the first element, or the last with Shift.
-fn trap_wrap_target(index: Option<usize>, len: usize, shift: bool) -> Option<usize> {
+/// What Tab must do inside a trap.
+#[derive(Debug, PartialEq, Eq)]
+enum TrapAction {
+    /// Keep native Tab order.
+    Native,
+    /// Wrap focus to this index in the focusable list.
+    Focus(usize),
+    /// No focusable element exists: intercept Tab and keep
+    /// focus on the container so it cannot escape the trap.
+    StayInContainer,
+}
+
+/// Where Tab must wrap to inside a trap. Focus outside the
+/// focusable list (e.g. on the container itself) enters at the
+/// first element, or the last with Shift.
+fn trap_wrap_target(index: Option<usize>, len: usize, shift: bool) -> TrapAction {
     if len == 0 {
-        return None;
+        return TrapAction::StayInContainer;
     }
     match (index, shift) {
-        (None, true) => Some(len - 1),
-        (None, false) => Some(0),
-        (Some(0), true) => Some(len - 1),
-        (Some(i), false) if i + 1 >= len => Some(0),
-        _ => None,
+        (None, true) => TrapAction::Focus(len - 1),
+        (None, false) => TrapAction::Focus(0),
+        (Some(0), true) => TrapAction::Focus(len - 1),
+        (Some(i), false) if i + 1 >= len => TrapAction::Focus(0),
+        _ => TrapAction::Native,
     }
 }
 
@@ -2466,7 +2488,7 @@ pub fn SlackShell(#[prop(default = false)] majelis: bool) -> impl IntoView {
 mod tests {
     use super::{
         agent_pose, assignee_is_session, current_owner, is_active, member_pose, nav_active,
-        page_title, project_id_from_path, session_identity, trap_wrap_target,
+        page_title, project_id_from_path, session_identity, trap_wrap_target, TrapAction,
     };
     use paws_core::MemoryStore;
 
@@ -2589,14 +2611,27 @@ mod tests {
     fn trap_wrap_target_enters_from_the_pressed_side() {
         // Focus outside the list (on the container): Tab enters at
         // the first element, Shift+Tab at the last.
-        assert_eq!(trap_wrap_target(None, 4, false), Some(0));
-        assert_eq!(trap_wrap_target(None, 4, true), Some(3));
+        assert_eq!(trap_wrap_target(None, 4, false), TrapAction::Focus(0));
+        assert_eq!(trap_wrap_target(None, 4, true), TrapAction::Focus(3));
         // Wrap points at both ends.
-        assert_eq!(trap_wrap_target(Some(0), 4, true), Some(3));
-        assert_eq!(trap_wrap_target(Some(3), 4, false), Some(0));
+        assert_eq!(trap_wrap_target(Some(0), 4, true), TrapAction::Focus(3));
+        assert_eq!(trap_wrap_target(Some(3), 4, false), TrapAction::Focus(0));
         // Inside the list native order stays.
-        assert_eq!(trap_wrap_target(Some(1), 4, false), None);
-        assert_eq!(trap_wrap_target(Some(1), 4, true), None);
-        assert_eq!(trap_wrap_target(None, 0, true), None);
+        assert_eq!(trap_wrap_target(Some(1), 4, false), TrapAction::Native);
+        assert_eq!(trap_wrap_target(Some(1), 4, true), TrapAction::Native);
+    }
+
+    #[test]
+    fn trap_wrap_target_empty_stays_in_container() {
+        // No focusable element: Tab and Shift+Tab are both
+        // intercepted, focus stays on the container.
+        assert_eq!(
+            trap_wrap_target(None, 0, false),
+            TrapAction::StayInContainer
+        );
+        assert_eq!(
+            trap_wrap_target(None, 0, true),
+            TrapAction::StayInContainer
+        );
     }
 }
