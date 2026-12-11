@@ -331,6 +331,19 @@ pub fn Sidebar(drawer: RwSignal<bool>) -> impl IntoView {
         })
     };
     let notifications_badge = move || store.with(|s| s.unread_count());
+    // Bottom nav "More" lights up when the active route lives in the
+    // drawer only (List, Archived projects, Documents, Repository,
+    // Agents, Notifications, Settings), or while the drawer is open.
+    let more_active = {
+        let list_active = list_active.clone();
+        move || {
+            drawer.get()
+                || list_active()
+                || ["archived", "documents", "repository", "agents", "notifications", "settings"]
+                    .iter()
+                    .any(|item| nav_active(&pathname(), item))
+        }
+    };
 
     view! {
         <div
@@ -392,6 +405,43 @@ pub fn Sidebar(drawer: RwSignal<bool>) -> impl IntoView {
                 </span>
             </div>
         </aside>
+        // Mobile bottom nav (Arya, 11 December 2026): Home, Projects,
+        // Board, Tasks, More. Shown only at the drawer breakpoint
+        // (768px, see style.css); desktop keeps the 11-item sidebar
+        // untouched. Rendered here so Board reuses the O-2 href and
+        // Tasks reuses the exact badge count from the sidebar above.
+        // More opens the existing drawer with the remaining items.
+        <nav class="mobile-bottom-nav" aria-label="Mobile">
+            <A href="/dashboard" attr:class="bottom-nav-item" class:active=move || nav_active(&pathname(), "home")>
+                <Icon name="home" size=20/><span>"Home"</span>
+            </A>
+            <A href="/projects" attr:class="bottom-nav-item" class:active=move || nav_active(&pathname(), "projects")>
+                <Icon name="folder" size=20/><span>"Projects"</span>
+            </A>
+            <A href=board_href attr:class="bottom-nav-item" class:active=board_active>
+                <Icon name="square-kanban" size=20/><span>"Board"</span>
+            </A>
+            <A href="/tasks" attr:class="bottom-nav-item" class:active=move || nav_active(&pathname(), "tasks")>
+                <span class="bottom-nav-icon">
+                    <Icon name="check-square" size=20/>
+                    <Show when=move || tasks_badge() != 0 fallback=|| ()>
+                        <span class="nav-badge nav-badge-tasks bottom-nav-badge">{move || tasks_badge().to_string()}</span>
+                    </Show>
+                </span>
+                <span>"Tasks"</span>
+            </A>
+            <button
+                type="button"
+                class="bottom-nav-item"
+                class:active=more_active
+                aria-label="More"
+                aria-haspopup="true"
+                aria-expanded=move || drawer.get().to_string()
+                on:click=move |_| drawer.set(true)
+            >
+                <Icon name="menu" size=20/><span>"More"</span>
+            </button>
+        </nav>
     }
 }
 

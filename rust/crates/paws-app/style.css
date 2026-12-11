@@ -61,6 +61,7 @@
   --radius-badge: 999px;
   --sidebar-width: 248px;
   --topbar-height: 56px;
+  --bottom-nav-height: 56px;
   --content-margin: 24px;
   --content-gutter: 16px;
   --text-page: 22px;
@@ -1198,4 +1199,55 @@ button:active, .btn:active, .pill:active, .icon-button:active { transform: scale
 .dash-check:checked::after {
   content: ""; width: 12px; height: 12px; background: #FFFFFF;
   clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
+}
+
+/* Mobile bottom nav (Arya, 11 December 2026): Home, Projects, Board,
+   Tasks, More. Dark surface on purpose: the mobile shell identity is
+   the dark drawer (--sidebar-bg), so the bar matches the drawer More
+   opens, and the active slot uses the same blue gradient pill as the
+   sidebar active item. Hidden on desktop; shown only at the drawer
+   breakpoint (768px). Sits below the drawer backdrop (z 35) and the
+   drawer itself (z 40), level with the topbar (z 30). */
+.mobile-bottom-nav { display: none; }
+@media (max-width: 768px) {
+  .mobile-bottom-nav {
+    display: flex;
+    position: fixed; left: 0; right: 0; bottom: 0;
+    z-index: 30;
+    background: var(--sidebar-bg);
+    border-top: 1px solid #31363F;
+    padding: 4px 8px calc(4px + env(safe-area-inset-bottom, 0px));
+  }
+  .bottom-nav-item {
+    flex: 1; min-width: 0;
+    min-height: calc(var(--bottom-nav-height) - 8px);
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 2px;
+    padding: 4px 2px;
+    background: transparent; border: none;
+    border-radius: var(--radius-pill);
+    color: var(--sidebar-muted);
+    font-family: var(--font-ui); font-size: 11px; font-weight: 600;
+    line-height: 1.2; text-align: center;
+  }
+  .bottom-nav-item:hover { text-decoration: none; }
+  .bottom-nav-item.active {
+    background: var(--gradient-primary); color: #FFFFFF;
+  }
+  .bottom-nav-icon { position: relative; display: inline-flex; }
+  .bottom-nav-badge {
+    position: absolute; top: -6px; right: -14px;
+    margin-left: 0; padding: 0 5px; line-height: 1.5;
+  }
+  /* Page content and footer clear the fixed bar, safe area included. */
+  .content {
+    padding-bottom: calc(16px + var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px));
+  }
+  .shell-footer {
+    padding-bottom: calc(24px + var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px));
+  }
+  /* The sticky room composer rests on top of the bar, not under it. */
+  .composer {
+    bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px));
+  }
 }
