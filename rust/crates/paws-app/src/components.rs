@@ -145,25 +145,29 @@ pub fn trap_tab_within(container: &web_sys::Element, ev: &KeyboardEvent) {
             .iter()
             .position(|el| el.as_ref() as &web_sys::Element == &a)
     });
-    let next = match (index, ev.shift_key()) {
-        (Some(0), true) => Some(focusable.len() - 1),
-        (Some(i), true) => Some(i - 1),
-        (Some(i), false) if i + 1 < focusable.len() => Some(i + 1),
-        _ => Some(0),
-    };
     // Only intercept at the wrap points and when focus is outside
     // the list; normal Tab order inside stays native.
-    let wrap = match (index, ev.shift_key()) {
-        (None, _) => true,
-        (Some(0), true) => true,
-        (Some(i), false) => i + 1 >= focusable.len(),
-        _ => false,
-    };
-    if wrap {
+    if let Some(next) = trap_wrap_target(index, focusable.len(), ev.shift_key()) {
         ev.prevent_default();
-        if let Some(el) = next.and_then(|i| focusable.get(i)) {
+        if let Some(el) = focusable.get(next) {
             let _ = el.focus();
         }
+    }
+}
+
+/// Where Tab must wrap to inside a trap, or `None` to keep native
+/// order. Focus outside the focusable list (e.g. on the container
+/// itself) enters at the first element, or the last with Shift.
+fn trap_wrap_target(index: Option<usize>, len: usize, shift: bool) -> Option<usize> {
+    if len == 0 {
+        return None;
+    }
+    match (index, shift) {
+        (None, true) => Some(len - 1),
+        (None, false) => Some(0),
+        (Some(0), true) => Some(len - 1),
+        (Some(i), false) if i + 1 >= len => Some(0),
+        _ => None,
     }
 }
 
@@ -421,6 +425,8 @@ fn page_title(pathname: &str) -> (&'static str, &'static str) {
         ("Documents", "Notes and documents")
     } else if is_active(pathname, "/repository") {
         ("Repository", "Code connected to Paws")
+    } else if is_active(pathname, "/agents/connections") {
+        ("Connections", "Connected agents")
     } else if is_active(pathname, "/agents") || pathname.starts_with("/channel/") {
         ("Agents", "Your agent team")
     } else if is_active(pathname, "/tasks") {
@@ -443,8 +449,6 @@ fn page_title(pathname: &str) -> (&'static str, &'static str) {
         ("Transfers", "Files in and out")
     } else if is_active(pathname, "/skills") {
         ("Skills", "Skills and memory")
-    } else if is_active(pathname, "/agents/connections") {
-        ("Connections", "Connected agents")
     } else if pathname.starts_with("/threads/") {
         ("Thread Diff", "Changes in a thread")
     } else if pathname == "/" || pathname == "/majelis" {
@@ -2462,7 +2466,7 @@ pub fn SlackShell(#[prop(default = false)] majelis: bool) -> impl IntoView {
 mod tests {
     use super::{
         agent_pose, assignee_is_session, current_owner, is_active, member_pose, nav_active,
-        page_title, project_id_from_path, session_identity,
+        page_title, project_id_from_path, session_identity, trap_wrap_target,
     };
     use paws_core::MemoryStore;
 
@@ -2572,10 +2576,27 @@ mod tests {
         assert_eq!(page_title("/documents").0, "Documents");
         assert_eq!(page_title("/repository").0, "Repository");
         assert_eq!(page_title("/agents").0, "Agents");
+        assert_eq!(page_title("/agents/connections").0, "Connections");
+        assert_eq!(page_title("/agents/connections/new").0, "Connections");
         assert_eq!(page_title("/tasks").0, "Tasks");
         assert_eq!(page_title("/notifications").0, "Notifications");
         assert_eq!(page_title("/settings").0, "Settings");
         assert_eq!(page_title("/project/abc").0, "Project");
         assert_eq!(page_title("/unknown").0, "Paws");
+    }
+
+    #[test]
+    fn trap_wrap_target_enters_from_the_pressed_side() {
+        // Focus outside the list (on the container): Tab enters at
+        // the first element, Shift+Tab at the last.
+        assert_eq!(trap_wrap_target(None, 4, false), Some(0));
+        assert_eq!(trap_wrap_target(None, 4, true), Some(3));
+        // Wrap points at both ends.
+        assert_eq!(trap_wrap_target(Some(0), 4, true), Some(3));
+        assert_eq!(trap_wrap_target(Some(3), 4, false), Some(0));
+        // Inside the list native order stays.
+        assert_eq!(trap_wrap_target(Some(1), 4, false), None);
+        assert_eq!(trap_wrap_target(Some(1), 4, true), None);
+        assert_eq!(trap_wrap_target(None, 0, true), None);
     }
 }
