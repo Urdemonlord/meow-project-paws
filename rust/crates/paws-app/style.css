@@ -1065,14 +1065,17 @@ button:active, .btn:active, .pill:active, .icon-button:active { transform: scale
 .sidebar-user-handle { display: block; color: var(--sidebar-muted); font-size: var(--text-label); }
 
 .topbar { gap: 16px; }
-.topbar-title { min-width: 0; }
-.topbar-title h1 { font-size: 15px; font-weight: 700; line-height: 1.25; white-space: nowrap; }
+.topbar-title { min-width: 0; flex: 0 1 auto; }
+.topbar-title h1 {
+  font-size: 15px; font-weight: 700; line-height: 1.25;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 .topbar-title p {
   margin: 0; color: var(--muted); font-size: var(--text-label);
   line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .topbar-search {
-  flex: none; width: 240px; margin-left: auto;
+  flex: 0 1 240px; min-width: 0; margin-left: auto;
   padding: 7px 12px; border: 1px solid var(--border-control);
   border-radius: var(--radius-control); background: var(--surface);
   cursor: pointer;
@@ -1250,4 +1253,15 @@ button:active, .btn:active, .pill:active, .icon-button:active { transform: scale
   .composer {
     bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px));
   }
+}
+
+/* Notification rows are buttons for keyboard access; reset the
+   native button chrome so they match the project rows. */
+.notification-row {
+  width: 100%; background: transparent; border: none;
+  border-radius: 0; text-align: left; font: inherit; color: inherit;
+  cursor: pointer;
+}
+.project-row + .notification-row, .notification-row + .project-row {
+  border-top: 1px solid var(--border);
 }

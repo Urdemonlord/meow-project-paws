@@ -4,7 +4,7 @@ use leptos_router::hooks::use_navigate;
 use paws_core::{AgentStatus, MemoryStore, TaskStatus, WorkspaceStore};
 
 use crate::app::SseConnected;
-use crate::components::Icon;
+use crate::components::{active_project_id, Icon};
 
 /// Dashboard, FigCraft v52 phase 1. Every number and row comes from
 /// the real store, which syncs with `/api/state`. No sample data from
@@ -63,14 +63,15 @@ pub fn Dashboard() -> impl IntoView {
                 .collect::<Vec<_>>()
         })
     };
-    // My Focus: real tasks assigned to Arya. The checkbox moves the
-    // task to Done and back, and the change persists through sync.
+    // My Focus: real open tasks assigned to Arya. Done tasks leave
+    // the list, so the checkbox only completes; the change persists
+    // through sync.
     let my_focus = move || {
         store.with(|s| {
             let mut tasks: Vec<_> = s
                 .tasks()
                 .into_iter()
-                .filter(|t| t.assignee == "Arya")
+                .filter(|t| t.assignee == "Arya" && t.status != TaskStatus::Done)
                 .collect();
             tasks.truncate(5);
             tasks
@@ -85,12 +86,14 @@ pub fn Dashboard() -> impl IntoView {
             events
         })
     };
-    let first_project_href = move || {
+    // Continue Project opens the active project (decision O-2: last
+    // project opened in this browser, validated). With none stored
+    // it falls back to the first project, then to Projects.
+    let continue_href = move || {
         store.with(|s| {
-            s.projects()
-                .into_iter()
-                .next()
-                .map(|p| format!("/project/{}", p.id))
+            active_project_id(s, "/dashboard")
+                .or_else(|| s.projects().into_iter().next().map(|p| p.id))
+                .map(|id| format!("/project/{id}"))
                 .unwrap_or_else(|| "/projects".to_string())
         })
     };
@@ -110,7 +113,7 @@ pub fn Dashboard() -> impl IntoView {
                     <p class="dash-welcome">"Welcome back,"</p>
                     <h2 class="dash-name">"Arya Afendi."</h2>
                     <p class="dash-sub">"Let's continue your work today."</p>
-                    <A href=first_project_href attr:class="btn btn-primary dash-continue">
+                    <A href=continue_href attr:class="btn btn-primary dash-continue">
                         <Icon name="play" size=18/><span>"Continue Project"</span>
                     </A>
                 </div>
@@ -166,18 +169,41 @@ pub fn Dashboard() -> impl IntoView {
                     <For
                         each=continue_working
                         key=|(p, _)| p.id.clone()
-                        children=move |(project, open)| {
-                            let href = format!("/project/{}", project.id);
-                            let meta = if open == 1 {
-                                "1 active task".to_string()
-                            } else {
-                                format!("{open} active tasks")
+                        children=move |(project, _open)| {
+                            // Keyed rows are built once, so name and
+                            // count read the store by id on every
+                            // change instead of the captured snapshot.
+                            let id = project.id.clone();
+                            let href = format!("/project/{id}");
+                            let name = {
+                                let id = id.clone();
+                                let fallback = project.name.clone();
+                                move || {
+                                    store.with(|s| {
+                                        s.project(&id)
+                                            .map(|p| p.name)
+                                            .unwrap_or_else(|| fallback.clone())
+                                    })
+                                }
+                            };
+                            let meta = move || {
+                                let open = store.with(|s| {
+                                    s.tasks_for_project(&id)
+                                        .into_iter()
+                                        .filter(|t| t.status != TaskStatus::Done)
+                                        .count()
+                                });
+                                if open == 1 {
+                                    "1 active task".to_string()
+                                } else {
+                                    format!("{open} active tasks")
+                                }
                             };
                             view! {
                                 <div class="dash-row">
                                     <span class="dash-row-tile"><Icon name="folder" size=20/></span>
                                     <div class="dash-row-main">
-                                        <p class="dash-row-title"><A href=href>{project.name}</A></p>
+                                        <p class="dash-row-title"><A href=href>{name}</A></p>
                                         <p class="dash-row-meta">{meta}</p>
                                     </div>
                                 </div>
@@ -198,10 +224,36 @@ pub fn Dashboard() -> impl IntoView {
                         each=my_focus
                         key=|t| t.id.clone()
                         children=move |task| {
-                            let done = task.status == TaskStatus::Done;
-                            let href = format!("/project/{}/board", task.project_id);
+                            // Reactive by id: title and done state
+                            // follow the store, not the snapshot the
+                            // keyed row was built from.
                             let id = task.id.clone();
-                            let label = format!("Mark {} as done", task.title);
+                            let current = {
+                                let id = id.clone();
+                                let fallback = task.clone();
+                                move || {
+                                    store.with(|s| {
+                                        s.tasks()
+                                            .into_iter()
+                                            .find(|t| t.id == id)
+                                            .unwrap_or_else(|| fallback.clone())
+                                    })
+                                }
+                            };
+                            let done = {
+                                let current = current.clone();
+                                move || current().status == TaskStatus::Done
+                            };
+                            let href = {
+                                let current = current.clone();
+                                move || format!("/project/{}/board", current().project_id)
+                            };
+                            let label = {
+                                let current = current.clone();
+                                move || format!("Mark {} as done", current().title)
+                            };
+                            let title = move || current().title;
+                            let done_class = done.clone();
                             view! {
                                 <div class="dash-row">
                                     <input
@@ -220,7 +272,7 @@ pub fn Dashboard() -> impl IntoView {
                                         }
                                     />
                                     <div class="dash-row-main">
-                                        <p class="dash-row-title" class:done=done><A href=href>{task.title}</A></p>
+                                        <p class="dash-row-title" class:done=done_class><A href=href>{title}</A></p>
                                     </div>
                                 </div>
                             }
@@ -242,14 +294,32 @@ pub fn Dashboard() -> impl IntoView {
                         each=activity
                         key=|e| e.id.clone()
                         children=move |event| {
+                            let id = event.id.clone();
+                            let current = move || {
+                                store.with(|s| {
+                                    s.activity_events()
+                                        .into_iter()
+                                        .find(|e| e.id == id)
+                                        .unwrap_or_else(|| event.clone())
+                                })
+                            };
+                            let actor = {
+                                let current = current.clone();
+                                move || current().actor
+                            };
+                            let text = {
+                                let current = current.clone();
+                                move || current().text
+                            };
+                            let time = move || current().time;
                             view! {
                                 <div class="dash-row">
                                     <span class="dash-row-tile"><Icon name="bot" size=20/></span>
                                     <div class="dash-row-main">
-                                        <p class="dash-row-title">{event.actor}</p>
-                                        <p class="dash-row-meta">{event.text}</p>
+                                        <p class="dash-row-title">{actor}</p>
+                                        <p class="dash-row-meta">{text}</p>
                                     </div>
-                                    <span class="dash-row-meta">{event.time}</span>
+                                    <span class="dash-row-meta">{time}</span>
                                 </div>
                             }
                         }

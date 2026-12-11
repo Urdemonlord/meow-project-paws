@@ -288,11 +288,17 @@ pub fn Sidebar(drawer: RwSignal<bool>) -> impl IntoView {
     let close = move |_| drawer.set(false);
 
     // Remember the last project opened, for O-2 Board and List.
+    // Validate against the real project list before writing, so a
+    // stale or typed URL never stores a project that does not exist.
+    // The store read is tracked, so this reruns once sync lands.
     Effect::new(move |_| {
         if let Some(id) = project_id_from_path(&pathname()) {
-            if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten())
-            {
-                let _ = storage.set_item("paws-active-project", &id);
+            if store.with(|s| s.project(&id).is_some()) {
+                if let Some(storage) =
+                    web_sys::window().and_then(|w| w.local_storage().ok().flatten())
+                {
+                    let _ = storage.set_item("paws-active-project", &id);
+                }
             }
         }
     });
@@ -339,9 +345,16 @@ pub fn Sidebar(drawer: RwSignal<bool>) -> impl IntoView {
         move || {
             drawer.get()
                 || list_active()
-                || ["archived", "documents", "repository", "agents", "notifications", "settings"]
-                    .iter()
-                    .any(|item| nav_active(&pathname(), item))
+                || [
+                    "archived",
+                    "documents",
+                    "repository",
+                    "agents",
+                    "notifications",
+                    "settings",
+                ]
+                .iter()
+                .any(|item| nav_active(&pathname(), item))
         }
     };
 
@@ -467,7 +480,10 @@ pub fn Topbar(drawer: RwSignal<bool>) -> impl IntoView {
                 <h1>{move || title().0}</h1>
                 <p>{move || title().1}</p>
             </div>
-            <div class="topbar-search" role="button" aria-label="Search Paws" on:click=move |_| palette_open.set(true)>
+            // One control only: the readonly input opens the palette
+            // on click or focus. No button role on the wrapper, so
+            // assistive tech sees a single named search field.
+            <div class="topbar-search">
                 <Icon name="search" size=14/>
                 <input
                     type="search"
@@ -2007,5 +2023,69 @@ pub fn SlackShell(#[prop(default = false)] majelis: bool) -> impl IntoView {
                 <A href="/agents/connections/new" attr:class="btn btn-primary">"+ Sambung agent"</A>
             </aside>
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{nav_active, page_title, project_id_from_path};
+
+    #[test]
+    fn project_id_from_path_reads_project_routes_only() {
+        assert_eq!(
+            project_id_from_path("/project/paws-rewrite/board").as_deref(),
+            Some("paws-rewrite")
+        );
+        assert_eq!(
+            project_id_from_path("/project/paws-rewrite").as_deref(),
+            Some("paws-rewrite")
+        );
+        assert_eq!(project_id_from_path("/projects"), None);
+        assert_eq!(project_id_from_path("/project/"), None);
+        assert_eq!(project_id_from_path("/dashboard"), None);
+        assert_eq!(project_id_from_path("/"), None);
+    }
+
+    #[test]
+    fn nav_active_maps_routes_to_the_eleven_items() {
+        assert!(nav_active("/dashboard", "home"));
+        assert!(nav_active("/", "home"));
+        assert!(nav_active("/majelis", "home"));
+        assert!(nav_active("/projects", "projects"));
+        assert!(nav_active("/project/abc", "projects"));
+        assert!(nav_active("/project/abc/room/room-1", "projects"));
+        assert!(!nav_active("/project/abc/board", "projects"));
+        assert!(nav_active("/project/abc/board", "board"));
+        assert!(nav_active("/board", "board"));
+        assert!(nav_active("/list", "list"));
+        assert!(nav_active("/archived-projects", "archived"));
+        assert!(nav_active("/documents", "documents"));
+        assert!(nav_active("/project/abc/notes", "documents"));
+        assert!(nav_active("/repository", "repository"));
+        assert!(nav_active("/agents", "agents"));
+        assert!(nav_active("/channel/mus", "agents"));
+        assert!(nav_active("/tasks", "tasks"));
+        assert!(nav_active("/approvals", "tasks"));
+        assert!(nav_active("/notifications", "notifications"));
+        assert!(nav_active("/settings", "settings"));
+        assert!(!nav_active("/dashboard", "tasks"));
+        assert!(!nav_active("/dashboard", "unknown-item"));
+    }
+
+    #[test]
+    fn page_title_names_each_shell_route() {
+        assert_eq!(page_title("/dashboard").0, "Dashboard");
+        assert_eq!(page_title("/projects").0, "Projects");
+        assert_eq!(page_title("/archived-projects").0, "Archived projects");
+        assert_eq!(page_title("/project/abc/board").0, "Board");
+        assert_eq!(page_title("/list").0, "Board");
+        assert_eq!(page_title("/documents").0, "Documents");
+        assert_eq!(page_title("/repository").0, "Repository");
+        assert_eq!(page_title("/agents").0, "Agents");
+        assert_eq!(page_title("/tasks").0, "Tasks");
+        assert_eq!(page_title("/notifications").0, "Notifications");
+        assert_eq!(page_title("/settings").0, "Settings");
+        assert_eq!(page_title("/project/abc").0, "Project");
+        assert_eq!(page_title("/unknown").0, "Paws");
     }
 }

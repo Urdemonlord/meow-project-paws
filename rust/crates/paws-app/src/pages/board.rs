@@ -1,6 +1,7 @@
 use leptos::prelude::*;
 use leptos_router::components::A;
-use leptos_router::hooks::{use_params_map, use_query_map};
+use leptos_router::hooks::{use_location, use_navigate, use_params_map, use_query_map};
+use leptos_router::NavigateOptions;
 use paws_core::{MemoryStore, Priority, Task, TaskStatus, TaskUpdate, WorkspaceStore};
 
 use crate::app::NowMs;
@@ -222,31 +223,88 @@ pub fn BoardPage() -> impl IntoView {
     let delegate_done = RwSignal::new(None::<String>);
 
     // FigCraft v52: the List nav item opens this page with
-    // `?view=list`, so the initial tab follows the query parameter.
+    // `?view=list`. The query and the tab strip stay in sync both
+    // ways: clicking Board or List in the nav while already on this
+    // page switches the tab, and picking a tab here rewrites the
+    // query (replace, no history spam). `last_query_view` remembers
+    // the query value this page last applied or wrote, so a write
+    // from a tab click (Timeline drops `view=list`) is not read
+    // back as a fresh instruction to show the Board.
     let query = use_query_map();
-    let initial_view = query
-        .read_untracked()
-        .get("view")
-        .filter(|v| v == "list")
-        .map(|_| "list")
-        .unwrap_or("board");
+    let location = use_location();
+    let navigate = use_navigate();
+    let initial_query_view = query.read_untracked().get("view");
+    let initial_view = if initial_query_view.as_deref() == Some("list") {
+        "list"
+    } else {
+        "board"
+    };
     let view_mode = RwSignal::new(if initial_view == "list" {
         BoardView::List
     } else {
         BoardView::Board
     });
     // Phase 18: the tab strip is `PawsTabs`, bound to a string id.
-    // This effect keeps the `BoardView` source of truth in sync
-    // with the tab the user picked.
     let view_tab = RwSignal::new(initial_view.to_string());
+    let last_query_view = RwSignal::new(initial_query_view);
+    // Query to tab: only a query change from outside (nav click,
+    // back button, pasted URL) moves the tab.
     Effect::new(move |_| {
-        view_mode.set(match view_tab.get().as_str() {
+        let current = query.read().get("view");
+        if current != last_query_view.get_untracked() {
+            last_query_view.set(current.clone());
+            view_tab.set(
+                if current.as_deref() == Some("list") {
+                    "list"
+                } else {
+                    "board"
+                }
+                .to_string(),
+            );
+        }
+    });
+    // Tab to view mode, plus tab to query: List writes `view=list`,
+    // every other tab removes it. Other query parameters survive.
+    Effect::new(move |_| {
+        let tab = view_tab.get();
+        view_mode.set(match tab.as_str() {
             "list" => BoardView::List,
             "timeline" => BoardView::Timeline,
             "calendar" => BoardView::Calendar,
             "table" => BoardView::Table,
             _ => BoardView::Board,
         });
+        let desired = if tab == "list" {
+            Some("list".to_string())
+        } else {
+            None
+        };
+        if query.read_untracked().get("view") != desired {
+            last_query_view.set(desired.clone());
+            let mut params: Vec<String> = query
+                .read_untracked()
+                .latest_values()
+                .filter(|(k, _)| &***k != "view")
+                .map(|(k, v)| format!("{k}={v}"))
+                .collect();
+            if let Some(view) = &desired {
+                params.push(format!("view={view}"));
+            }
+            let path = location.pathname.get_untracked();
+            let target = if params.is_empty() {
+                path
+            } else {
+                format!("{path}?{}", params.join("&"))
+            };
+            navigate(
+                &target,
+                NavigateOptions {
+                    replace: true,
+                    scroll: false,
+                    ..Default::default()
+                },
+            );
+        }
     });
     // Phase 11 (Calendar): the month on display, starting at
     // the current month from the browser clock.

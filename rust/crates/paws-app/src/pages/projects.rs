@@ -43,21 +43,49 @@ pub fn ProjectsPage() -> impl IntoView {
                 <For
                     each=projects
                     key=|(p, _, _)| p.id.clone()
-                    children=move |(project, open, rooms)| {
-                        let href = format!("/project/{}", project.id);
-                        let meta = format!(
-                            "{} active {} · {} {} · {}",
-                            open,
-                            if open == 1 { "task" } else { "tasks" },
-                            rooms,
-                            if rooms == 1 { "room" } else { "rooms" },
-                            project.owner,
-                        );
+                    children=move |(project, _open, _rooms)| {
+                        // Keyed rows are built once, so name and meta
+                        // read the store by id on every change.
+                        let id = project.id.clone();
+                        let href = format!("/project/{id}");
+                        let name = {
+                            let id = id.clone();
+                            let fallback = project.name.clone();
+                            move || {
+                                store.with(|s| {
+                                    s.project(&id)
+                                        .map(|p| p.name)
+                                        .unwrap_or_else(|| fallback.clone())
+                                })
+                            }
+                        };
+                        let meta = move || {
+                            store.with(|s| {
+                                let open = s
+                                    .tasks_for_project(&id)
+                                    .into_iter()
+                                    .filter(|t| t.status != TaskStatus::Done)
+                                    .count();
+                                let rooms = s.rooms_for_project(&id).len();
+                                let owner = s
+                                    .project(&id)
+                                    .map(|p| p.owner)
+                                    .unwrap_or_else(|| project.owner.clone());
+                                format!(
+                                    "{} active {} · {} {} · {}",
+                                    open,
+                                    if open == 1 { "task" } else { "tasks" },
+                                    rooms,
+                                    if rooms == 1 { "room" } else { "rooms" },
+                                    owner,
+                                )
+                            })
+                        };
                         view! {
                             <A href=href attr:class="project-row">
                                 <span class="dash-row-tile"><Icon name="folder" size=20/></span>
                                 <span class="project-row-main">
-                                    <span class="project-row-name">{project.name}</span>
+                                    <span class="project-row-name">{name}</span>
                                     <span class="project-row-meta" style="display: block;">{meta}</span>
                                 </span>
                                 <span class="project-chevron"><Icon name="chevron-right" size=18/></span>
@@ -121,18 +149,45 @@ pub fn DocumentsPage() -> impl IntoView {
                 <For
                     each=documents
                     key=|(d, _)| d.id.clone()
-                    children=move |(doc, project_name)| {
-                        let href = format!("/project/{}/notes", doc.project_id);
-                        let meta = if doc.updated.is_empty() {
-                            project_name
-                        } else {
-                            format!("{project_name} · {}", doc.updated)
+                    children=move |(doc, _project_name)| {
+                        // Reactive by id, like the project rows above.
+                        let id = doc.id.clone();
+                        let current = {
+                            let id = id.clone();
+                            let fallback = doc.clone();
+                            move || {
+                                store.with(|s| {
+                                    s.documents()
+                                        .into_iter()
+                                        .find(|d| d.id == id)
+                                        .unwrap_or_else(|| fallback.clone())
+                                })
+                            }
+                        };
+                        let href = {
+                            let current = current.clone();
+                            move || format!("/project/{}/notes", current().project_id)
+                        };
+                        let title = {
+                            let current = current.clone();
+                            move || current().title
+                        };
+                        let meta = move || {
+                            let doc = current();
+                            let project_name = store.with(|s| {
+                                s.project(&doc.project_id).map(|p| p.name).unwrap_or_default()
+                            });
+                            if doc.updated.is_empty() {
+                                project_name
+                            } else {
+                                format!("{project_name} · {}", doc.updated)
+                            }
                         };
                         view! {
                             <A href=href attr:class="project-row">
                                 <span class="dash-row-tile"><Icon name="file-text" size=20/></span>
                                 <span class="project-row-main">
-                                    <span class="project-row-name">{doc.title}</span>
+                                    <span class="project-row-name">{title}</span>
                                     <span class="project-row-meta" style="display: block;">{meta}</span>
                                 </span>
                                 <span class="project-chevron"><Icon name="chevron-right" size=18/></span>
@@ -191,12 +246,36 @@ pub fn NotificationsPage() -> impl IntoView {
                     each=notifications
                     key=|n| n.id.clone()
                     children=move |notification| {
+                        // Reactive by id, and a real button so the
+                        // row works with keyboard (Tab, Enter, Space),
+                        // not mouse only.
                         let id = notification.id.clone();
-                        let read = notification.read;
+                        let current = {
+                            let id = id.clone();
+                            let fallback = notification.clone();
+                            move || {
+                                store.with(|s| {
+                                    s.notifications()
+                                        .into_iter()
+                                        .find(|n| n.id == id)
+                                        .unwrap_or_else(|| fallback.clone())
+                                })
+                            }
+                        };
+                        let read = {
+                            let current = current.clone();
+                            move || current().read
+                        };
+                        let title = {
+                            let current = current.clone();
+                            move || current().title
+                        };
+                        let body = move || current().body;
+                        let read_style = read.clone();
                         view! {
-                            <div
-                                class="project-row"
-                                style="cursor: pointer;"
+                            <button
+                                type="button"
+                                class="project-row notification-row"
                                 on:click=move |_| {
                                     store.update(|s| { s.mark_notification_read(&id); });
                                 }
@@ -205,16 +284,16 @@ pub fn NotificationsPage() -> impl IntoView {
                                 <span class="project-row-main">
                                     <span
                                         class="project-row-name"
-                                        style=if read { "font-weight: 400;" } else { "font-weight: 600;" }
+                                        style=move || if read_style() { "font-weight: 400;" } else { "font-weight: 600;" }
                                     >
-                                        {notification.title}
+                                        {title}
                                     </span>
-                                    <span class="project-row-meta" style="display: block;">{notification.body}</span>
+                                    <span class="project-row-meta" style="display: block;">{body}</span>
                                 </span>
-                                <Show when=move || !read fallback=|| ()>
+                                <Show when=move || !read() fallback=|| ()>
                                     <span class="nav-badge nav-badge-notifications">"New"</span>
                                 </Show>
-                            </div>
+                            </button>
                         }
                     }
                 />
