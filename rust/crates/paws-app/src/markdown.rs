@@ -55,9 +55,19 @@ fn is_hex_color(color: &str) -> bool {
 /// Longest names match first, so `@Task Agent` wins over `@Task`.
 /// Matching is case-insensitive and the typed casing is kept. A
 /// name immediately followed by a letter or digit is not a
-/// mention (`@Aryax` is not `@Arya`), and an unknown name or a
-/// non-hex color stays plain text.
-fn split_mention_text<'a>(text: &str, mentions: &[(String, String)]) -> Vec<Event<'a>> {
+/// mention (`@Aryax` is not `@Arya`), and an `@` immediately
+/// preceded by a letter, digit, or underscore is not one either
+/// (`email@Arya.com` is an address, not a mention). An unknown
+/// name or a non-hex color stays plain text. `prev_char` is the
+/// last character of the preceding text run, because the parser
+/// splits runs at characters like `_` (`foo_@Arya` arrives as
+/// `foo`, `_`, `@Arya`), and the boundary must see across that
+/// split. It is `None` at the start and after any non-text event.
+fn split_mention_text<'a>(
+    text: &str,
+    mentions: &[(String, String)],
+    prev_char: Option<char>,
+) -> Vec<Event<'a>> {
     let mut sorted: Vec<&(String, String)> = mentions
         .iter()
         .filter(|(name, color)| !name.is_empty() && is_hex_color(color))
@@ -80,10 +90,16 @@ fn split_mention_text<'a>(text: &str, mentions: &[(String, String)]) -> Vec<Even
             });
             if let Some((name, color)) = matched {
                 let end = pos + 1 + name.len();
-                let boundary_ok = text[end..]
+                let before_ok = text[..pos]
                     .chars()
-                    .next()
+                    .next_back()
+                    .or(prev_char)
                     .is_none_or(|c| !c.is_alphanumeric() && c != '_');
+                let boundary_ok = before_ok
+                    && text[end..]
+                        .chars()
+                        .next()
+                        .is_none_or(|c| !c.is_alphanumeric() && c != '_');
                 if boundary_ok {
                     if plain_start < pos {
                         out.push(Event::Text(text[plain_start..pos].to_string().into()));
@@ -217,7 +233,15 @@ fn sanitize_events<'a>(
     let mut image_as_link = false;
     let mut image_link_needs_text = false;
     let mut image_dropped_in_link = false;
+    // Last character of the previous text run, for the mention
+    // boundary check across parser-split runs. Any non-text event
+    // (tag, code, break) resets it: a mention right after markup
+    // starts fresh.
+    let mut prev_text_char: Option<char> = None;
     for event in events {
+        if !matches!(event, Event::Text(_)) {
+            prev_text_char = None;
+        }
         match event {
             Event::Html(html) | Event::InlineHtml(html) => {
                 let tag = html.trim();
@@ -329,10 +353,11 @@ fn sanitize_events<'a>(
                     && image_depth == 0
                     && code_block_depth == 0
                 {
-                    out.extend(split_mention_text(&text, mentions));
+                    out.extend(split_mention_text(&text, mentions, prev_text_char));
                 } else {
-                    out.push(Event::Text(text));
+                    out.push(Event::Text(text.clone()));
                 }
+                prev_text_char = text.chars().next_back();
             }
             Event::Code(_) => {
                 if image_as_link {
@@ -691,6 +716,21 @@ Dan `[[Arsitektur Paws]]` inline.
         assert_eq!(html.matches("class=\"mention\"").count(), 3, "{html}");
         // Bold mention still highlights inside the strong tag.
         assert!(html.contains("<strong><span class=\"mention\""), "{html}");
+    }
+
+    #[test]
+    fn mention_needs_a_boundary_before_the_at_sign() {
+        // Nit review PR #40: an `@` glued to a word character is
+        // part of that word, not a mention. An email address whose
+        // domain matches a known name stays plain text.
+        let html =
+            render_message_markdown_with_mentions("email@Arya.com foo_@Arya 1@Arya", &mentions());
+        assert!(!html.contains("class=\"mention\""), "{html}");
+        assert!(html.contains("email@Arya.com"), "{html}");
+        // Start of text and a non-word character before `@` are
+        // still mentions.
+        let html = render_message_markdown_with_mentions("@Arya (@Arya)", &mentions());
+        assert_eq!(html.matches("class=\"mention\"").count(), 2, "{html}");
     }
 
     #[test]
