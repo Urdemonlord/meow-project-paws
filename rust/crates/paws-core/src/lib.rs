@@ -120,7 +120,7 @@ pub enum AgentStatus {
 impl AgentStatus {
     pub fn label(&self) -> &'static str {
         match self {
-            AgentStatus::Active => "Aktif",
+            AgentStatus::Active => "Active",
             AgentStatus::Idle => "Idle",
         }
     }

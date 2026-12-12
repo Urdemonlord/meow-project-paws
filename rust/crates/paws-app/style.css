@@ -1825,3 +1825,66 @@ button:disabled, .btn:disabled, .pill:disabled {
   display: flex; align-items: center; justify-content: center;
   margin-top: 8px; text-align: center;
 }
+
+/* Slack rapikan (12 December 2026, audit slack-audit-rapi.md).
+   Last on purpose, same pattern as the p38 block above. */
+
+/* S5: the center column inner is a flex column, so the message
+   list fills the panel height and the composer pins to the
+   bottom instead of floating over empty space. */
+.slack-center-inner {
+  display: flex; flex-direction: column;
+  flex: 1; min-height: 0; width: 100%;
+}
+.slack-center-inner .slack-messages { flex: 1; min-height: 0; }
+
+/* S6: 44px touch targets on every Slack, channel, and room
+   control, desktop included. Buttons and pills follow the
+   same canonical target everywhere. */
+.btn, .pill { min-height: 44px; }
+.page .btn, .slack-shell .btn {
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.singlestage-btn-sm { min-height: 44px; }
+.slack-search { min-height: 44px; padding: 0 8px; }
+.slack-search input { min-height: 44px; }
+.slack-select { min-height: 44px; }
+.slack-composer-input { min-height: 44px; }
+.slack-card-btn { min-height: 44px; }
+.slack-tab { min-height: 44px; }
+.slack-radio { min-height: 44px; align-items: center; }
+.slack-owner-gear {
+  width: 44px; height: 44px; flex-shrink: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: var(--radius-card);
+}
+.channel-switcher .pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  flex: none; white-space: nowrap;
+}
+
+/* S10: heads wrap instead of squeezing, long names break,
+   message actions sit quiet under the message text. */
+.message-head { flex-wrap: wrap; }
+.message-head strong { min-width: 0; overflow-wrap: anywhere; }
+.message-actions {
+  display: flex; gap: 4px; flex-wrap: wrap;
+  margin-top: 4px; margin-left: 34px;
+}
+.progress-head {
+  display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+}
+.progress-head strong { min-width: 0; overflow-wrap: anywhere; }
+.slack-channel, .slack-thread { overflow-wrap: anywhere; }
+.slack-conn-row span, .slack-member-row span {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.slack-member-row .slack-header-meta { flex-shrink: 0; }
+
+/* S4: rendered Markdown in channel and room messages aligns
+   with the avatar column, same as the Slack shell. Same-origin
+   images never overflow the message. */
+.message .slack-message-text { margin-left: 34px; }
+.message-agent .slack-message-text { margin-left: 0; }
+.slack-message-text img { max-width: 100%; height: auto; border-radius: var(--radius-card); }
+.slack-message-text code { border-radius: var(--radius-card); }
