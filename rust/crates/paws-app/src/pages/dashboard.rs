@@ -208,7 +208,7 @@ pub fn Dashboard() -> impl IntoView {
                 <section class="panel empty-state">
                     <img src="/assets/thinking.png" alt="" width=96 height=96/>
                     <h2>"Your workspace is empty"</h2>
-                    <p>"No projects yet. Create the first one and Paws will keep its rooms, board, documents, and agents together."</p>
+                    <p>"No projects yet. Create the first one."</p>
                     <button class="btn btn-primary new-project-btn" on:click=new_project.clone()>"New project"</button>
                 </section>
             </Show>

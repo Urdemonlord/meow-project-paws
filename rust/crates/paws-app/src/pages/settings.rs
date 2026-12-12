@@ -419,7 +419,7 @@ pub fn SettingsPage() -> impl IntoView {
                                 }
                             }
                         />
-                        <p class="muted">"Anggota baru belum bisa diundang dari sini: belum ada alur undangan."</p>
+                        <p class="muted">"Invites are not available yet."</p>
                     </PawsCardContent>
                 </PawsCard>
 
@@ -428,13 +428,13 @@ pub fn SettingsPage() -> impl IntoView {
                         <PawsCardTitle>"Izin"</PawsCardTitle>
                     </PawsCardHeader>
                     <PawsCardContent>
-                        <p class="muted">"Permission hanya bisa diubah Founder. Perubahan tersimpan di server dan berlaku untuk semua agent."</p>
+                        <p class="muted">"Founder only. Saved on the server, applies to all agents."</p>
                         <label class="toggle-row"><PawsSwitch checked=sw_agent_move_todo/><span>"Agent boleh memindahkan todo sendiri"</span></label>
                         <label class="toggle-row"><PawsSwitch checked=sw_agent_send/><span>"Agent boleh mengirim pesan tanpa persetujuan"</span></label>
                         <label class="toggle-row"><PawsSwitch checked=sw_guest_read/><span>"Tamu bisa membaca dokumen publik"</span></label>
                         <label class="toggle-row"><PawsSwitch checked=sw_new_member/><span>"Anggota baru butuh persetujuan founder"</span></label>
                         <label class="toggle-row"><PawsSwitch checked=sw_routine_watcher/><span>"Routine watcher jalan (matikan untuk menjeda semua routine)"</span></label>
-                        <p class="muted">"Routine watcher: saat mati, tidak ada routine yang dieksekusi sampai dinyalakan lagi; halaman Routines tetap bisa dibuka. Pengaturan ini tersimpan di server dan tetap berlaku setelah restart."</p>
+                        <p class="muted">"When off, no routine runs. Saved on the server, survives restart."</p>
                     </PawsCardContent>
                 </PawsCard>
 
@@ -449,7 +449,7 @@ pub fn SettingsPage() -> impl IntoView {
                             <button class="pill" class:pill-primary=move || theme.get() == "dark" on:click=move |_| set_theme("dark")>"Gelap"</button>
                             <button class="pill" class:pill-primary=move || theme.get() == "system" on:click=move |_| set_theme("system")>"Sistem"</button>
                         </div>
-                        <p class="muted">"Tema tersimpan di browser ini dan diterapkan saat aplikasi dibuka."</p>
+                        <p class="muted">"Saved in this browser."</p>
                     </PawsCardContent>
                 </PawsCard>
 
@@ -617,12 +617,12 @@ pub fn SettingsPage() -> impl IntoView {
                             let linked = st.get("linked_chats").and_then(|v| v.as_u64()).unwrap_or(0);
                             let denied = st.get("denied_chats").and_then(|v| v.as_u64()).unwrap_or(0);
                             let last = st.get("last_update_id").and_then(|v| v.as_i64()).unwrap_or(0);
-                            format!("Chat terhubung: {linked}, chat belum diizinkan: {denied}, update terakhir: {last}.")
+                            format!("Linked chats: {linked}. Not allowed: {denied}. Last update: {last}.")
                         }}</p>
                     </Show>
-                    <p class="muted">"Bot yang sama dengan Hermes (@aleistermbot), bukan bot kedua. Satu chat Telegram jadi satu room diskusi di Paws; pesan masuk menunggu Arya atau agent, tidak ada balasan otomatis."</p>
-                    <p class="muted">"Peringatan handover: Telegram long-polling hanya boleh satu consumer. Selama Hermes masih polling, Paws tidak boleh polling token yang sama. Matikan dulu polling Telegram Hermes, baru adapter Paws di-deploy (langkah lengkap di PHASE12-AUDIT.md). Tombol di halaman ini tidak mematikan Hermes."</p>
-                    <p class="muted">"Status IRIS, Sebarin, Zapsend, dan Telegram di atas dibaca live dari server."</p>
+                    <p class="muted">"Same bot as Hermes (@aleistermbot). One Telegram chat becomes one Room. No auto-replies."</p>
+                    <p class="muted">"Warning: only one Telegram poller per token. Stop Hermes polling before Paws polls. This page cannot stop Hermes."</p>
+                    <p class="muted">"Statuses above are read live from the server."</p>
                     </PawsCardContent>
                 </PawsCard>
 
@@ -717,8 +717,8 @@ pub fn SettingsPage() -> impl IntoView {
                                     <PawsSwitch checked=hermes_switch disabled=!hermes_configured/>
                                 </div>
                                 {flight.map(|q| view! { <p class="muted">{format!("Sedang mengerjakan antrean {q}")}</p> })}
-                                <p class="muted">"mus mengecek antrean lewat API runner (token PAWS_RUNNER_TOKEN) dan melaporkan hasil lewat endpoint yang sama. Pengecekan berkala sudah jalan: cron paws-mus-runner-queue-check tiap 30 menit sejak 24 Nov 2026, jadi mus bekerja berkala tanpa menunggu Arya memintanya."</p>
-                                <p class="muted">"Eksekutor Hermes hanya memanggil API chat Hermes (model hermes-agent) dan melaporkan hasil sebagai teks. Ia tidak mengirim email, file, atau menjalankan shell: kalau hasilnya butuh aksi sensitif, ia membuat item Persetujuan dan berhenti. Switch di atas benar-benar menghidupkan dan mematikan watcher eksekutor di server, bukan label."</p>
+                                <p class="muted">"mus polls the runner queue every 30 minutes and reports results there."</p>
+                                <p class="muted">"Hermes only calls its chat API and reports text. Sensitive actions stop in Approvals. The switch controls the server watcher."</p>
                             }
                         }}
                     </PawsCardContent>
@@ -775,7 +775,7 @@ pub fn SettingsPage() -> impl IntoView {
                             </div>
                             <p class="muted">{format!("Agent luar terdaftar: {remote_count}")}</p>
                             {last_error.map(|e| view! { <p class="muted">{format!("Error terakhir: {e}")}</p> })}
-                            <p class="muted">"Pesan dari luar butuh aturan Allow di Policy (tool a2a_delegate), kalau tidak ditolak."</p>
+                            <p class="muted">"External messages need an Allow rule in Policy, else rejected."</p>
                         }
                     }}
                     <h2 class="panel-title panel-title-spaced">"Agent luar terdaftar"</h2>
@@ -868,7 +868,7 @@ pub fn SettingsPage() -> impl IntoView {
                     >
                         <p class="muted">{move || a2a_form_error.get().unwrap_or_default()}</p>
                     </Show>
-                    <p class="muted">"URL Agent Card diambil dari agent luar (/.well-known/agent-card.json); token disimpan di server dan tidak pernah ditampilkan lagi."</p>
+                    <p class="muted">"Fetched from the external agent. Token is stored and never shown again."</p>
                     </PawsCardContent>
                 </PawsCard>
 
@@ -963,7 +963,7 @@ pub fn SettingsPage() -> impl IntoView {
                         when=move || !ext_token.get().is_empty()
                         fallback=move || view! { <></> }
                     >
-                        <p class="muted">"Token agent baru, salin sekarang, tidak akan ditampilkan lagi:"</p>
+                        <p class="muted">"New agent token. Copy now, it will not be shown again:"</p>
                         <input
                             type="text"
                             readonly
@@ -1034,7 +1034,7 @@ pub fn SettingsPage() -> impl IntoView {
                     >
                         <p class="muted">{move || ext_form_error.get().unwrap_or_default()}</p>
                     </Show>
-                    <p class="muted">"Token dibuat acak per agent dan hanya ditampilkan sekali di atas; server hanya menyimpan hash-nya. Cabut mematikan token seketika. Agent hanya melihat tugas yang didelegasikan ke dirinya di room scope-nya, dan hasilnya masuk Persetujuan dulu selama switch di atas menyala."</p>
+                    <p class="muted">"Shown once. Server stores only the hash. Revoking kills the token at once."</p>
                     </PawsCardContent>
                 </PawsCard>
 
@@ -1043,12 +1043,12 @@ pub fn SettingsPage() -> impl IntoView {
                         <PawsCardTitle>"Bersihkan data contoh"</PawsCardTitle>
                     </PawsCardHeader>
                     <PawsCardContent>
-                    <p class="muted">"Menghapus baris yang ber-id contoh persis dari database lama (proyek paws-rewrite, waras-fase-4, zapsend, dan isi contoh lainnya). Data yang dibuat Arya tidak tersentuh: hanya id contoh yang dihapus."</p>
+                    <p class="muted">"Deletes exact sample rows only. Your data is untouched."</p>
                     <PawsButton variant="secondary" on_click=Callback::new(move |_| cleanup_show.set(true))>"Bersihkan data contoh"</PawsButton>
                     {move || cleanup_result.get().map(|c| {
                         let total = c.projects + c.rooms + c.tasks + c.messages + c.documents + c.notifications + c.approvals + c.routines + c.skills + c.memories;
                         view! {
-                            <p class="muted" style="margin-top: 8px;">{format!("Dihapus {total} baris contoh: {} proyek, {} room, {} task, {} pesan, {} dokumen, {} notifikasi, {} persetujuan, {} routine, {} skill, {} memori.", c.projects, c.rooms, c.tasks, c.messages, c.documents, c.notifications, c.approvals, c.routines, c.skills, c.memories)}</p>
+                            <p class="muted" style="margin-top: 8px;">{format!("Deleted {total} sample rows: {} projects, {} rooms, {} tasks, {} messages, {} documents, {} notifications, {} approvals, {} routines, {} skills, {} memories.", c.projects, c.rooms, c.tasks, c.messages, c.documents, c.notifications, c.approvals, c.routines, c.skills, c.memories)}</p>
                         }
                     })}
                     </PawsCardContent>
@@ -1058,7 +1058,7 @@ pub fn SettingsPage() -> impl IntoView {
             <ConfirmModal
                 show=cleanup_show
                 title="Bersihkan data contoh?"
-                body="Hanya baris ber-id contoh persis yang dihapus (proyek, room, task, dokumen, pesan, notifikasi, persetujuan, routine, skill, memori contoh). Data yang dibuat Arya tidak tersentuh. Tindakan ini tidak bisa dibatalkan."
+                body="Only exact sample rows are deleted. Your data is untouched. This cannot be undone."
                 confirm_label="Bersihkan"
                 on_confirm=Callback::new(move |_| {
                     let mut cleaned = SeedCleanup::default();
@@ -1078,7 +1078,7 @@ pub fn SettingsPage() -> impl IntoView {
                     <ConfirmModal
                         show=a2a_delete_show
                         title=format!("Hapus agent luar {name}?")
-                        body=format!("Agent {name} dihapus dari daftar agent luar. Tugas yang sudah didelegasikan ke agent ini tidak dihapus. Tindakan ini tidak bisa dibatalkan.")
+                        body=format!("Agent {name} removed. Delegated tasks stay. This cannot be undone.")
                         confirm_label="Hapus"
                         on_confirm=Callback::new(move |_| {
                             let id = id_for_confirm.clone();
@@ -1101,7 +1101,7 @@ pub fn SettingsPage() -> impl IntoView {
                     <ConfirmModal
                         show=ext_revoke_show
                         title=format!("Cabut agent luar {name}?")
-                        body=format!("Token {name} langsung tidak berlaku: agent tidak bisa lagi membaca antrean, claim, atau melapor. Tugas yang sudah didelegasikan ke agent ini tidak dihapus. Tindakan ini tidak bisa dibatalkan.")
+                        body=format!("Token for {name} stops working at once. Delegated tasks stay. This cannot be undone.")
                         confirm_label="Cabut"
                         on_confirm=Callback::new(move |_| {
                             let id = id_for_confirm.clone();

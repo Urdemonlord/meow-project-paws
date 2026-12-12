@@ -16,7 +16,7 @@ Phases:
      Stop, delete pol11 + set A/B due in the past, restart.
      B must auto-off on its 10th failure (policy refusal); A
      records 1 refusal and advances its due time. Routines page
-     shows "Dimatikan otomatis" for B.
+     shows the disabled note for B.
   C. Stop, restore pol11 + set A due in the past, restart.
      A must run through the policy gateway (Permitted, pol11)
      and create a task (title = routine name, body = description)
@@ -305,7 +305,7 @@ def main():
             page.goto(BASE + "/routines", wait_until="networkidle")
             page.wait_for_timeout(1200)
             check("B: auto-off badge visible on Routines page",
-                  "Dimatikan otomatis setelah 10 kegagalan beruntun" in text(page))
+                  "Disabled after 10 failures in a row" in text(page))
             page.screenshot(path="verify/paws-p19-routines.png")
 
             # ---- Phase C: restore pol11, A due in the past ----

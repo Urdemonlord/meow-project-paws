@@ -446,7 +446,7 @@ pub fn BoardPage() -> impl IntoView {
 
     view! {
         <div class="page">
-            <PageHeader title=format!("{} Board", project_name()) subtitle="Board, List, Timeline, Calendar, dan Table memakai satu sumber data yang sama. Klik task di view mana pun membuka detail yang sama."/>
+            <PageHeader title=format!("{} Board", project_name()) subtitle="All views share the same tasks. Click a task for details."/>
 
             <PawsTabs value=view_tab>
             <div class="board-toolbar">
@@ -662,8 +662,8 @@ pub fn BoardPage() -> impl IntoView {
             <PawsTabsContent value="timeline">
                 <div class="card">
                     <h2 class="panel-title">"Timeline"</h2>
-                    <p class="muted">"Task diurutkan menurut jatuh tempo, yang tanpa tanggal di akhir. Klik task membuka detail yang sama seperti di Board."</p>
-                    <Show when=move || !visible_tasks().is_empty() fallback=|| view! { <p class="muted">"Belum ada task yang cocok dengan filter."</p> }>
+                    <p class="muted">"Sorted by due date. Click a task for details."</p>
+                    <Show when=move || !visible_tasks().is_empty() fallback=|| view! { <p class="muted">"No tasks match the filter."</p> }>
                         <For
                             each=move || {
                                 let mut dated: Vec<(String, Vec<Task>)> = Vec::new();
@@ -748,8 +748,8 @@ pub fn BoardPage() -> impl IntoView {
                             if m == 12 { cal_year.set(y + 1); cal_month.set(1); } else { cal_month.set(m + 1); }
                         })>"›"</PawsButton>
                     </div>
-                    <p class="muted">"Task muncul di tanggal jatuh temponya. Klik task membuka detail yang sama seperti di Board."</p>
-                    <Show when=move || !visible_tasks().is_empty() fallback=|| view! { <p class="muted">"Belum ada task yang cocok dengan filter."</p> }>
+                    <p class="muted">"Tasks sit on their due date. Click for details."</p>
+                    <Show when=move || !visible_tasks().is_empty() fallback=|| view! { <p class="muted">"No tasks match the filter."</p> }>
                         <PawsTable class="table">
                             <PawsTableHeader>
                                 <PawsTableRow>
@@ -843,7 +843,7 @@ pub fn BoardPage() -> impl IntoView {
             <PawsTabsContent value="table">
                 <div class="card">
                     <h2 class="panel-title">"Table"</h2>
-                    <p class="muted">"Semua task proyek ini dalam satu tabel. Filter dan urutan yang sama seperti Board dipakai di sini. Klik baris membuka detail task."</p>
+                    <p class="muted">"All project tasks in one table. Click a row for details."</p>
                     <PawsTable class="table">
                         <PawsTableHeader>
                             <PawsTableRow>
@@ -873,7 +873,7 @@ pub fn BoardPage() -> impl IntoView {
                             />
                             <Show when=move || visible_tasks().is_empty() fallback=|| ()>
                                 <PawsTableRow>
-                                    <PawsTableCell colspan=5 class="muted">"Belum ada task yang cocok dengan filter."</PawsTableCell>
+                                    <PawsTableCell colspan=5 class="muted">"No tasks match the filter."</PawsTableCell>
                                 </PawsTableRow>
                             </Show>
                         </PawsTableBody>
@@ -1120,7 +1120,7 @@ pub fn BoardPage() -> impl IntoView {
                                             })>"Delegasikan"</PawsButton>
                                         </div>
                                         <Show when=move || delegate_done.get().as_deref() == Some(delegate_task_id_show.as_str()) fallback=|| ()>
-                                            <p class="muted">"Ditugaskan ke agent, status: bekerja. Tercatat di log delegasi profil agent."</p>
+                                            <p class="muted">"Assigned to the agent, status working."</p>
                                         </Show>
                                         <Show when=move || assignee_working fallback=|| ()>
                                             <p><PawsBadge text="Agent sedang bekerja" tone="info"/></p>
@@ -1355,7 +1355,7 @@ pub fn BoardPage() -> impl IntoView {
             <ConfirmModal
                 show=delete_show
                 title="Hapus task ini?"
-                body="Task beserta checklist dan komentarnya dihapus permanen dari Board dan tidak bisa dikembalikan."
+                body="Task, checklist, and comments are deleted permanently."
                 confirm_label="Hapus"
                 on_confirm=Callback::new(move |_| {
                     if let Some(id) = delete_target.get() {

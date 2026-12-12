@@ -295,7 +295,7 @@ pub fn TasksPage() -> impl IntoView {
             </p>
             <h2 style="font-size: 22px; margin: 4px 0 2px;">"Hand off the work."</h2>
             <p style="font-size: 22px; margin: 0 0 8px; color: var(--accent-text);">"Come back for the answer."</p>
-            <p class="muted">"Your agents work alongside you. Every answer waits for you here."</p>
+            <p class="muted">"Agent answers wait for you here."</p>
 
             <section class="card">
                 <label class="tasks-input-label" for="tasks-delegate-input">"What should the agent do?"</label>

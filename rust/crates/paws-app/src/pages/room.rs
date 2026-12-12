@@ -367,7 +367,7 @@ pub fn RoomPage() -> impl IntoView {
                                                 task_notice.set(Some(format!("Task created on the Board: {title}")));
                                             }
                                         })>"Make a task"</PawsButton>
-                                        <PawsButton variant="ghost" size="sm" title="Create a social draft from this message. The draft waits for approval before it is sent.".to_string() on_click=Callback::new(move |_| {
+                                        <PawsButton variant="ghost" size="sm" title="Draft waits for approval before sending.".to_string() on_click=Callback::new(move |_| {
                                             let mut created: Option<String> = None;
                                             store.update(|s| {
                                                 created = s.message_to_social_draft(&msg_id_social);
@@ -482,7 +482,7 @@ pub fn RoomPage() -> impl IntoView {
                             let held_text = h.as_ref().and_then(|x| x.held_text.clone()).unwrap_or_default();
                             view! {
                                 <div>
-                                    <p class="muted">{format!("Current hops: {} / 20. A human message resets the count.", hops)}</p>
+                                    <p class="muted">{format!("Hops: {} / 20. A human message resets it.", hops)}</p>
                                     {held.map(|to| view! {
                                         <p style="color: var(--warning);"> {format!("Handoff to {} held: the agent is busy. Message: {}", to, held_text)} </p>
                                     })}
@@ -494,7 +494,7 @@ pub fn RoomPage() -> impl IntoView {
 
                     <PawsCard class="panel-title-spaced">
                         <h2 class="panel-title">"Progress cards"</h2>
-                        <p class="muted">"One run per agent. Full context is kept when a run pauses. A card is a run record, not a live model call."</p>
+                        <p class="muted">"One run per agent. Cards are run records, not live calls."</p>
                         {move || {
                             store.with(|s| s.progress_for_room(&room_id()))
                                 .into_iter()

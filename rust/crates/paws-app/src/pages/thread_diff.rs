@@ -254,7 +254,7 @@ pub fn ThreadDiffPage() -> impl IntoView {
                                 </div>
                                 {move || match repo_linked.get() {
                                     Some(false) => view! {
-                                        <p class="slack-note">"Thread ini belum ada repo yang ditautkan, jadi tidak ada diff untuk ditinjau. Thread tetap bisa chat."</p>
+                                        <p class="slack-note">"No repo linked. No diff to review, chat still works."</p>
                                     }.into_any(),
                                     _ => view! {
                                         <div>
@@ -279,7 +279,7 @@ pub fn ThreadDiffPage() -> impl IntoView {
                                     <p class="slack-section-label">"TURN BARU"</p>
                                     {move || match repo_linked.get() {
                                         Some(false) => view! {
-                                            <p class="slack-note">"Thread ini belum ada repo yang ditautkan, jadi agent tidak bisa jalan di sini."</p>
+                                            <p class="slack-note">"No repo linked, so the agent cannot run here."</p>
                                         }.into_any(),
                                         _ => view! {
                                             <div>
@@ -301,7 +301,7 @@ pub fn ThreadDiffPage() -> impl IntoView {
                                                     show.then(|| view! { <p class="slack-turn-progress">{text}</p> })
                                                 }}
                                                 {move || thread.get().and_then(|t| t.running_turn).map(|n| view! {
-                                                    <p class="slack-note">{format!("Turn {n} sedang berjalan. Progres mengalir lewat SSE; halaman ini tidak perlu di-refresh.")}</p>
+                                                    <p class="slack-note">{format!("Turn {n} is running. Progress streams live.")}</p>
                                                 })}
                                                 {move || at_max_turns().then(|| view! {
                                                     <p class="slack-note">"Thread ini sudah mencapai jumlah turn maksimum."</p>
@@ -369,7 +369,7 @@ pub fn ThreadDiffPage() -> impl IntoView {
                                 <ModePicker thread_id=thread_id() mode=mode
                                     on_saved=Callback::new(move |_| refresh.update(|v| *v += 1))/>
                                 <p class="slack-section-label">"ANTREAN"</p>
-                                <p class="muted">{format!("Keputusan ini dicatat sebagai {approval_id} di Persetujuan.")}</p>
+                                <p class="muted">{format!("Recorded as {approval_id} in Approvals.")}</p>
                                 <A href="/approvals" attr:class="btn">"Lihat Persetujuan"</A>
                             </aside>
                         </div>

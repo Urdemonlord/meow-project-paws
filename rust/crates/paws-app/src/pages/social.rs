@@ -167,7 +167,7 @@ pub fn SocialPage() -> impl IntoView {
     view! {
         <div class="page">
             <PageHeader title="Sosial" subtitle="Jadwalkan dan publikasikan lewat Sebarin, setelah persetujuan."/>
-            <p class="muted">"Draft dibuat di sini atau dari Room, menunggu keputusan di Persetujuan, baru dikirim ke Sebarin oleh server. Status dibaca balik dari Sebarin dan tampil di kartu draft."</p>
+            <p class="muted">"Drafts wait in Approvals, then the server sends them to Sebarin."</p>
             <Show when=move || {
                 social_status.get().map(|st| {
                     let configured = st.get("configured").and_then(|v| v.as_bool()).unwrap_or(false);
@@ -178,7 +178,7 @@ pub fn SocialPage() -> impl IntoView {
                 <p style="color: var(--danger-text);">{move || social_status.get().and_then(|st| st.get("last_error").and_then(|v| v.as_str()).map(str::to_string)).unwrap_or_default()}</p>
             </Show>
             <Show when=move || accounts.get().is_empty() fallback=|| ()>
-                <p class="muted">"Belum ada akun Sebarin yang terhubung. Akun ditambahkan di Sebarin (dashboard Sebarin), lalu muncul di sini sebagai pilihan target draft."</p>
+                <p class="muted">"No Sebarin account yet. Add one in Sebarin first."</p>
             </Show>
 
             <section class="card">
@@ -227,7 +227,7 @@ pub fn SocialPage() -> impl IntoView {
                 <Show when=move || {
                     social_status.get().map(|st| !st.get("configured").and_then(|v| v.as_bool()).unwrap_or(false)).unwrap_or(false)
                 }>
-                    <p class="muted">"Belum dikonfigurasi: atur SEBARIN_API_KEY di env server, lalu restart. Draft tetap bisa dibuat dan disetujui, tapi tidak dikirim sampai kunci dipasang."</p>
+                    <p class="muted">"Not configured: set SEBARIN_API_KEY and restart. Drafts will not send yet."</p>
                 </Show>
                 <Show when=move || accounts_error.get().is_some()>
                     <p style="color: var(--danger-text);">{move || accounts_error.get().unwrap_or_default()}</p>
@@ -252,7 +252,7 @@ pub fn SocialPage() -> impl IntoView {
                         />
                     </label>
                     <Show when=move || !accounts.get().is_empty() fallback=move || view! {
-                        <p class="muted">"Belum ada akun Sebarin yang bisa dipilih. Draft tetap bisa dibuat; pilih akun di kartu draft setelah akun terhubung."</p>
+                        <p class="muted">"No Sebarin account yet. Drafts can still be created."</p>
                     }>
                         <div style="display: flex; gap: 12px; flex-wrap: wrap;">
                             <For

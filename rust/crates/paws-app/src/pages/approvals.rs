@@ -36,17 +36,17 @@ fn risk_tone(risk: RiskLevel) -> &'static str {
 fn consequence(id: &str) -> String {
     if let Some(draft) = id.strip_prefix("ap-social-") {
         return format!(
-            "Draft {draft} akan dikirim ke Sebarin dan dipublikasikan ke akun yang dipilih pada jadwalnya. Tindakan ini tidak bisa dibatalkan."
+            "Draft {draft} will be published via Sebarin. This cannot be undone."
         );
     }
     if let Some(transfer) = id.strip_prefix("ap-zapsend-") {
         return format!(
-            "Transfer {transfer} akan dikirim ke perangkat tujuan lewat Zapsend. File yang sudah terkirim tidak bisa ditarik kembali."
+            "Transfer {transfer} will be sent via Zapsend. Sent files cannot be recalled."
         );
     }
     if let Some(mail) = id.strip_prefix("ap-mail-") {
         return format!(
-            "Email {mail} dikirim manual oleh Arya lewat IRIS. Tindakan ini tidak bisa dibatalkan."
+            "Email {mail} will be sent via IRIS. This cannot be undone."
         );
     }
     "Tindakan ini akan dijalankan dan tidak bisa dibatalkan.".to_string()
@@ -176,16 +176,16 @@ pub fn ApprovalsPage() -> impl IntoView {
     view! {
         <div class="page">
             <PageHeader title="Persetujuan" subtitle="Tindakan agent yang menunggu keputusan Arya."/>
-            <p class="muted">"Keputusan tersimpan di server (SQLite). Semua tindakan berisiko (hapus, kirim, merge, bayar) selalu berhenti di sini, tidak ada yang jalan otomatis. Tiap kartu menunjukkan perintah persisnya, dan Policy gateway menilai tiap aksi berisiko SEBELUM masuk ke antrean ini (deny menang atas allow)."</p>
+            <p class="muted">"Risky actions always stop here. Nothing runs automatically. Deny wins over allow."</p>
 
             <PawsCard>
                 <PawsCardHeader>
                     <PawsCardTitle>"Policy gateway"</PawsCardTitle>
                 </PawsCardHeader>
                 <PawsCardContent>
-                <p class="muted">"Gateway fail-closed di depan Persetujuan: tiap aksi berisiko (kirim email, publish sosial, kirim transfer, shell) dinilai dan dicatat di audit SEBELUM dijalankan. Aturan kosong/rusak = Failed (ditolak). Tidak ada aturan cocok = Refused. Deny menang atas Allow."</p>
+                <p class="muted">"Fail-closed. Every risky action is judged and audited first. No matching rule means refused."</p>
                 <h3 class="panel-subtitle">"ATURAN"</h3>
-                <p class="muted">"Aturan dibaca gateway sebelum tiap aksi berisiko. Deny menang atas Allow; tiap perubahan (tambah, ubah, hapus) tercatat di audit log di bawah. Aturan kosong/rusak = Failed (ditolak). Selalu-izinkan yang dibuat dari kartu di bawah tetap terpisah dan tidak diubah dari form ini."</p>
+                <p class="muted">"Checked before every risky action. Deny wins. Empty or broken rules fail closed. Changes are audited."</p>
                 <div style="display: grid; gap: 8px; margin-bottom: 12px;">
                     <PawsInput value=form_name placeholder="Nama aturan, mis. Routine boleh kirim email" aria_label="Nama aturan".to_string()/>
                     <PawsInput value=form_tool placeholder="Tool, mis. send_mail" aria_label="Tool".to_string()/>
@@ -365,8 +365,8 @@ pub fn ApprovalsPage() -> impl IntoView {
             <Show when=move || store.with(|s| s.pending_approval_count()) == 0 fallback=|| ()>
                 <PawsCard>
                     <PawsCardContent>
-                    <p style="margin: 0;">"Tidak ada tindakan menunggu persetujuan."</p>
-                    <p class="muted">"Antrean ini hanya terisi dari aksi nyata: draft sosial yang dibuat di " <A href="/social">"Sosial"</A> ", transfer yang dibuat di " <A href="/transfers">"Transfer"</A> ", atau email yang dikirim agent/routine lewat " <A href="/mail">"Mail"</A> ". Keputusan yang sudah dibuat tercatat di riwayat di bawah."</p>
+                    <p style="margin: 0;">"Nothing waiting for approval."</p>
+                    <p class="muted">"From " <A href="/social">"Social"</A> " drafts, " <A href="/transfers">"Transfers"</A> ", or agent email via " <A href="/mail">"Mail"</A> "."</p>
                     </PawsCardContent>
                 </PawsCard>
             </Show>

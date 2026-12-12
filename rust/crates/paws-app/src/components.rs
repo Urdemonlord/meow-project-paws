@@ -2413,7 +2413,7 @@ pub fn SlackShell(#[prop(default = false)] majelis: bool) -> impl IntoView {
                     }
                     None => view! {
                         <div>
-                            <p class="slack-note">"Pick a channel on the left, or create a project first from the Dashboard."</p>
+                            <p class="slack-note">"Pick a channel, or create a project first."</p>
                             <A href="/dashboard" attr:class="btn btn-primary">"Open Dashboard"</A>
                         </div>
                     }.into_any()

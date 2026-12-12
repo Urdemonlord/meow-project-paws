@@ -446,7 +446,7 @@ pub fn App() -> impl IntoView {
                             <div class="stale-banner" role="alert">
                                 <span>
                                     <strong>"Versi Paws di tab ini sudah lama. "</strong>
-                                    "Muat ulang halaman untuk memakai versi terbaru, supaya balasan agent tidak duplikat."
+                                    "Reload to use the latest version."
                                 </span>
                                 <button on:click=move |_| sync::reload_page()>
                                     "Muat ulang sekarang"
@@ -468,7 +468,7 @@ pub fn App() -> impl IntoView {
                                     >
                                         <div class="panel sync-state" role="alert">
                                             <h2>"Could not load your workspace"</h2>
-                                            <p>"The server did not answer. Your saved data is untouched. Check the connection and try again."</p>
+                                            <p>"Server did not answer. Your data is untouched. Try again."</p>
                                             <button class="btn btn-primary" on:click=move |_| sync::reload_page()>"Try again"</button>
                                         </div>
                                     </Show>

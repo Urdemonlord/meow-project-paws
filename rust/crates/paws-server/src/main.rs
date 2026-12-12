@@ -3178,13 +3178,36 @@ async fn watch_chat(state: AppState) {
                         .find(|r| r.id == room_id)
                         .map(|r| r.name.clone())
                         .unwrap_or_else(|| room_id.clone());
-                    let project_name = snap
+                    let project_id = snap
                         .rooms
                         .iter()
                         .find(|r| r.id == room_id)
-                        .and_then(|r| snap.projects.iter().find(|p| p.id == r.project_id))
+                        .map(|r| r.project_id.clone())
+                        .unwrap_or_default();
+                    let project_name = snap
+                        .projects
+                        .iter()
+                        .find(|p| p.id == project_id)
                         .map(|p| p.name.clone())
                         .unwrap_or_default();
+                    // Open-task context, so Hermes proposes a
+                    // concrete continuation instead of asking
+                    // Arya to explain again.
+                    let open: Vec<String> = snap
+                        .tasks
+                        .iter()
+                        .filter(|t| {
+                            t.project_id == project_id
+                                && t.status != paws_core::TaskStatus::Done
+                        })
+                        .take(5)
+                        .map(|t| format!("- {} ({})", t.title, t.status.label()))
+                        .collect();
+                    let context = if open.is_empty() {
+                        "Belum ada task terbuka di proyek ini.".to_string()
+                    } else {
+                        open.join("\n")
+                    };
                     tokio::spawn(async move {
                         resolve_chat_with_hermes_answer(
                             run_state,
@@ -3192,6 +3215,7 @@ async fn watch_chat(state: AppState) {
                             pending_text,
                             room_name,
                             project_name,
+                            context,
                         )
                         .await;
                     });
@@ -3303,9 +3327,10 @@ async fn resolve_chat_with_hermes_answer(
     text: String,
     room: String,
     project: String,
+    context: String,
 ) {
     let system = hermes_chat_system_prompt();
-    let user = hermes_chat_prompt(&text, &room, &project);
+    let user = hermes_chat_prompt(&text, &room, &project, &context);
     let answer = state.hermes.chat(&system, &user).await;
     let today = today_from_unix(paws_core::now_unix());
     match answer {
