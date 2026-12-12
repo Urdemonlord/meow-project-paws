@@ -437,9 +437,9 @@ pub enum ProgressStepState {
 impl ProgressStepState {
     pub fn label(&self) -> &'static str {
         match self {
-            ProgressStepState::Pending => "Menunggu",
-            ProgressStepState::InProgress => "Berjalan",
-            ProgressStepState::Done => "Selesai",
+            ProgressStepState::Pending => "Waiting",
+            ProgressStepState::InProgress => "Running",
+            ProgressStepState::Done => "Done",
         }
     }
 }
@@ -463,10 +463,10 @@ pub enum ProgressState {
 impl ProgressState {
     pub fn label(&self) -> &'static str {
         match self {
-            ProgressState::Running => "Berjalan",
-            ProgressState::Paused => "Dijeda",
-            ProgressState::Interrupted => "Diinterupsi",
-            ProgressState::Done => "Selesai",
+            ProgressState::Running => "Running",
+            ProgressState::Paused => "Paused",
+            ProgressState::Interrupted => "Interrupted",
+            ProgressState::Done => "Done",
         }
     }
 }

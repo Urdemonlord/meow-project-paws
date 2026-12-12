@@ -71,7 +71,7 @@ pub fn ApprovalsPage() -> impl IntoView {
     // reopen it. A fresh mount always opens.
     let confirming = RwSignal::new(None::<(String, u64)>);
     let confirm_seq = RwSignal::new(0u64);
-    // `show` for the PawsDialog. Button closes (Batal / Ya,
+    // `show` for the PawsDialog. Button closes (Cancel / Ya,
     // setujui) reset it; Esc/backdrop closes do not, which is
     // why the rebuild above exists.
     let confirm_show = RwSignal::new(false);

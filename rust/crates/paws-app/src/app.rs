@@ -517,9 +517,6 @@ pub fn App() -> impl IntoView {
                             </Routes>
                             </Show>
                         </main>
-                        <footer class="shell-footer">
-                            "Paws, build better together. Meow Labs."
-                        </footer>
                     </div>
                 </div>
             </Router>

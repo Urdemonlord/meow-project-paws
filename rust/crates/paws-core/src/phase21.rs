@@ -237,11 +237,11 @@ pub enum AgentConnectionStatus {
 impl AgentConnectionStatus {
     pub fn label(&self) -> &'static str {
         match self {
-            Self::Connected => "Tersambung",
-            Self::Working => "Kerja",
+            Self::Connected => "Connected",
+            Self::Working => "Working",
             Self::Idle => "Idle",
-            Self::NotLoggedIn => "Belum login",
-            Self::Unknown => "Belum terverifikasi",
+            Self::NotLoggedIn => "Not logged in",
+            Self::Unknown => "Not verified",
         }
     }
 
@@ -456,7 +456,7 @@ pub enum ApprovalMode {
 impl ApprovalMode {
     pub fn label(&self) -> &'static str {
         match self {
-            Self::AskFirst => "Tanya dulu",
+            Self::AskFirst => "Ask first",
             Self::Bypass => "Bypass",
         }
     }
@@ -556,9 +556,9 @@ pub enum TurnStatus {
 impl TurnStatus {
     pub fn label(&self) -> &'static str {
         match self {
-            Self::PendingReview => "Menunggu persetujuan",
-            Self::Approved => "Disetujui",
-            Self::Rejected => "Ditolak",
+            Self::PendingReview => "Waiting for approval",
+            Self::Approved => "Approved",
+            Self::Rejected => "Rejected",
         }
     }
 
