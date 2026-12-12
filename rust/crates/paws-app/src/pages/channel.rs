@@ -222,7 +222,7 @@ pub fn ChannelPage() -> impl IntoView {
                                     <div class="message-head">
                                         <strong style="color: #0B7285">{n.clone()}</strong>
                                         <Badge text="AGENT" tone="info"/>
-                                        <Badge text="Sedang bekerja" tone="warning"/>
+                                        <Badge text="Working" tone="warning"/>
                                     </div>
                                     <p class="message-text">{format!("{n} is working...")}</p>
                                 </article>
@@ -289,7 +289,7 @@ pub fn ChannelPage() -> impl IntoView {
                         >
                             <div style="display: flex; gap: 8px">
                                 <PawsInput value=draft placeholder=format!("Message {name}...")/>
-                                <PawsButton variant="primary" on_click=send>"Kirim"</PawsButton>
+                                <PawsButton variant="primary" on_click=send>"Send"</PawsButton>
                             </div>
                             <span class="composer-hint">"Enter to send, Shift+Enter for a new line"</span>
                         </form>

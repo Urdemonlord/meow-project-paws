@@ -445,7 +445,7 @@ pub fn RoomPage() -> impl IntoView {
                             <div class="message-head">
                                 <strong style="color: #0B7285">{agent.clone()}</strong>
                                 <Badge text="AGENT" tone="info"/>
-                                <Badge text="Sedang bekerja" tone="warning"/>
+                                <Badge text="Working" tone="warning"/>
                             </div>
                             <p class="message-text">{format!("{agent} is working...")}</p>
                         </article>
@@ -562,8 +562,8 @@ pub fn RoomPage() -> impl IntoView {
                             </div>
                         </Show>
                         <div style="display: flex; gap: 8px">
-                            <PawsInput value=draft placeholder="Tulis pesan..."/>
-                            <PawsButton variant="primary" on_click=send>"Kirim"</PawsButton>
+                            <PawsInput value=draft placeholder="Write a message..."/>
+                            <PawsButton variant="primary" on_click=send>"Send"</PawsButton>
                         </div>
                         <span class="composer-hint">"Enter to send, Shift+Enter for a new line, @ to mention members and agents"</span>
                     </form>

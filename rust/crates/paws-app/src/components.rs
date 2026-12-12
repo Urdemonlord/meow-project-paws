@@ -11,7 +11,7 @@ use wasm_bindgen::JsCast;
 use crate::app::{NowMs, PaletteOpen, SessionUser, SseConnected};
 use crate::data::MEMBERS;
 use crate::icons::icon_svg;
-use crate::markdown::render_markdown_simple;
+use crate::markdown::render_message_markdown;
 use crate::notifications::NotificationsBell;
 use crate::sync;
 // Phase 18: singlestage components, aliased so they never clash with
@@ -2336,7 +2336,7 @@ pub fn SlackShell(#[prop(default = false)] majelis: bool) -> impl IntoView {
                                                         {is_agent.then(|| view! { <span class="slack-pill slack-pill-agent">"AGENT"</span> })}
                                                         <span class="slack-header-meta">{move || paws_core::format_relative_time(msg_created_at, now.get())}</span>
                                                     </div>
-                                                    <div class="slack-message-text" inner_html=render_markdown_simple(&msg.text)></div>
+                                                    <div class="slack-message-text" inner_html=render_message_markdown(&msg.text)></div>
                                                 </article>
                                             }
                                         }
