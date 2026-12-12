@@ -636,7 +636,7 @@ fn run_room_for_task(snap: &Snapshot, task_id: Option<&str>) -> Option<String> {
 /// Done + run Completed with a Pending (or Approved-but-unresumed)
 /// approval + task Review → INPUT_REQUIRED (status message =
 /// approval title + reason); a Rejected approval → FAILED.
-/// A Done item with no run yet is COMPLETED with a "Selesai" text
+/// A Done item with no run yet is COMPLETED with a "Done" text
 /// part (should not happen; the run is created at claim time).
 /// A Paused item reads WORKING, or INPUT_REQUIRED when an approval
 /// is pending on it.
@@ -762,7 +762,7 @@ pub fn derive_status(row: &A2aTask, snap: &Snapshot) -> DerivedStatus {
                         artifact_id: "art-1".to_string(),
                         name: Some("Hasil".to_string()),
                         description: None,
-                        parts: vec![Part::text("Selesai")],
+                        parts: vec![Part::text("Done")],
                         metadata: None,
                     }),
                 };
@@ -832,7 +832,7 @@ pub fn derive_status(row: &A2aTask, snap: &Snapshot) -> DerivedStatus {
                         }
                     }
                     if text.trim().is_empty() {
-                        text = "Selesai".to_string();
+                        text = "Done".to_string();
                     }
                     DerivedStatus {
                         state: TaskState::Completed,

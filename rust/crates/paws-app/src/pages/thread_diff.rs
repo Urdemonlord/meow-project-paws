@@ -15,7 +15,7 @@ struct ThreadResponse {
 }
 
 /// Thread Diff (`/threads/:id/diff`, DESIGN.md v21-v24): tab
-/// "Turn ini" (default) + "Semua yang belum commit" (git status
+/// "This turn" (default) + "Everything uncommitted" (git status
 /// worktree); blok diff per file; pemilih turn; Setujui/Tolak
 /// (satu antrean Persetujuan yang sama, `ap-thread-<id>-<n>`);
 /// langkah sesudah Setujui non-aktif sampai Setujui, sesudah
@@ -172,7 +172,7 @@ pub fn ThreadDiffPage() -> impl IntoView {
         }
         let text = prompt.get();
         if text.trim().is_empty() {
-            turn_error.set(Some("Tulis prompt dulu.".to_string()));
+            turn_error.set(Some("Write a prompt first.".to_string()));
             return;
         }
         running.set(true);
@@ -218,9 +218,9 @@ pub fn ThreadDiffPage() -> impl IntoView {
                     view! {
                         <div class="slack-diff-grid">
                             <aside class="slack-diff-left">
-                                <PageHeader title=format!("Review diff · {}", title) subtitle="Apa yang berubah di turn ini saja, bukan semua yang belum commit."/>
+                                <PageHeader title=format!("Review diff · {}", title) subtitle="What changed in this turn only, not everything uncommitted."/>
                                 <p><span class="slack-branch">{branch}</span></p>
-                                <p class="muted">{format!("Turn {turn_count} dari {max_turns}")}</p>
+                                <p class="muted">{format!("Turn {turn_count} of {max_turns}")}</p>
                                 {worktree.map(|path| view! { <p class="muted">{format!("Worktree: {path}")}</p> })}
                                 <p class="slack-section-label">"TURN"</p>
                                 <For each=move || turns.get() key=|turn| turn.n
@@ -238,19 +238,19 @@ pub fn ThreadDiffPage() -> impl IntoView {
                                     }
                                 />
                                 <Show when=move || turns.get().is_empty() fallback=|| ()>
-                                    <p class="muted">"Belum ada turn di thread ini."</p>
+                                    <p class="muted">"No turns in this thread yet."</p>
                                 </Show>
                                 <div class="slack-owner">
                                     <img src="/assets/hero.png" alt="Avatar Mochi Arya" width=28 height=28 style="width: 28px; height: 28px; object-fit: contain;"/>
-                                    <span><strong>"Arya"</strong><span class="slack-owner-sub">"Pemilik · peninjau"</span></span>
+                                    <span><strong>"Arya"</strong><span class="slack-owner-sub">"Owner, reviewer"</span></span>
                                 </div>
                             </aside>
                             <section class="slack-diff-center">
                                 <div class="slack-tabs" role="tablist">
                                     <button class="slack-tab" class:active=move || tab.get() == "turn"
-                                        on:click=move |_| tab.set("turn".to_string())>"Turn ini"</button>
+                                        on:click=move |_| tab.set("turn".to_string())>"This turn"</button>
                                     <button class="slack-tab" class:active=move || tab.get() == "all"
-                                        on:click=move |_| tab.set("all".to_string())>"Semua yang belum commit"</button>
+                                        on:click=move |_| tab.set("all".to_string())>"Everything uncommitted"</button>
                                 </div>
                                 {move || match repo_linked.get() {
                                     Some(false) => view! {
@@ -276,7 +276,7 @@ pub fn ThreadDiffPage() -> impl IntoView {
                                     }
                                 })}
                                 <div class="slack-turn-run">
-                                    <p class="slack-section-label">"TURN BARU"</p>
+                                    <p class="slack-section-label">"NEW TURN"</p>
                                     {move || match repo_linked.get() {
                                         Some(false) => view! {
                                             <p class="slack-note">"No repo linked, so the agent cannot run here."</p>
@@ -284,14 +284,14 @@ pub fn ThreadDiffPage() -> impl IntoView {
                                         _ => view! {
                                             <div>
                                                 <textarea class="slack-turn-prompt" rows=3
-                                                    placeholder="Perintah untuk agent, mis. perbaiki landing..."
+                                                    placeholder="Command for the agent, e.g. fix the landing..."
                                                     prop:value=move || prompt.get()
                                                     on:input=move |ev| prompt.set(event_target_value(&ev))/>
                                                 <div style="display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap;">
                                                     <button class="btn btn-primary"
                                                         disabled=move || is_running() || at_max_turns()
                                                         on:click=run_turn>
-                                                        {move || if is_running() { "Agent sedang bekerja..." } else { "Jalankan turn" }}
+                                                        {move || if is_running() { "Agent working..." } else { "Jalankan turn" }}
                                                     </button>
                                                 </div>
                                                 {move || {
@@ -304,7 +304,7 @@ pub fn ThreadDiffPage() -> impl IntoView {
                                                     <p class="slack-note">{format!("Turn {n} is running. Progress streams live.")}</p>
                                                 })}
                                                 {move || at_max_turns().then(|| view! {
-                                                    <p class="slack-note">"Thread ini sudah mencapai jumlah turn maksimum."</p>
+                                                    <p class="slack-note">"This thread reached the maximum number of turns."</p>
                                                 })}
                                                 {move || turn_error.get().map(|err| view! { <p class="slack-test-fail">{err}</p> })}
                                             </div>
@@ -323,22 +323,22 @@ pub fn ThreadDiffPage() -> impl IntoView {
                                     view! {
                                         <div style="display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap;">
                                             <button class="btn btn-primary" disabled=move || !pending on:click=decide_approve>"Setujui"</button>
-                                            <button class="btn" disabled=move || !pending on:click=decide_reject>"Tolak"</button>
+                                            <button class="btn" disabled=move || !pending on:click=decide_reject>"Reject"</button>
                                         </div>
                                     }
                                 })}
                                 {move || decide_error.get().map(|err| view! { <p class="slack-test-fail">{err}</p> })}
-                                <p class="slack-section-label">"SESUDAH SETUJU (NON-AKTIF)"</p>
+                                <p class="slack-section-label">"AFTER APPROVAL (INACTIVE)"</p>
                                 {move || {
                                     let mode_now = mode.get();
                                     if mode_now == ApprovalMode::Bypass {
                                         view! {
                                             <div>
-                                                <p class="slack-bypass-warning">"Bypass: agent commit, push, dan buka PR tanpa bertanya."</p>
+                                                <p class="slack-bypass-warning">"Bypass: the agent commits, pushes, and opens a PR without asking."</p>
                                                 <button class="btn btn-primary" on:click=ship>
-                                                    {move || if shipping.get() { "Menyiapkan PR..." } else { "Bypass aktif · tanpa tanya" }}
+                                                    {move || if shipping.get() { "Menyiapkan PR..." } else { "Bypass active, no questions" }}
                                                 </button>
-                                                <p class="muted">"Opt-in per thread · bisa dimatikan."</p>
+                                                <p class="muted">"Opt-in per thread, can be turned off."</p>
                                             </div>
                                         }.into_any()
                                     } else if can_ship() {
@@ -347,7 +347,7 @@ pub fn ThreadDiffPage() -> impl IntoView {
                                                 <button class="btn btn-primary" on:click=ship>
                                                     {move || if shipping.get() { "Menyiapkan PR..." } else { "Setujui & siapkan PR" }}
                                                 </button>
-                                                <p class="muted">"Default · tiap aksi butuh Setujui."</p>
+                                                <p class="muted">"Default, every action needs approval."</p>
                                             </div>
                                         }.into_any()
                                     } else {
@@ -355,31 +355,31 @@ pub fn ThreadDiffPage() -> impl IntoView {
                                             <div class="slack-steps-disabled">
                                                 <p>"1. Commit ke branch thread"</p>
                                                 <p>"2. Push ke origin"</p>
-                                                <p>"3. Buka PR ke main"</p>
+                                                <p>"3. Open a PR to main"</p>
                                             </div>
                                         }.into_any()
                                     }
                                 }}
                                 {move || ship_result.get().map(|result| match result {
                                     Ok(url) => view! {
-                                        <p class="slack-test-ok">"PR dibuat: " <A href=url.clone()>{url}</A></p>
+                                        <p class="slack-test-ok">"PR created: " <A href=url.clone()>{url}</A></p>
                                     }.into_any(),
                                     Err(err) => view! { <p class="slack-test-fail">{err}</p> }.into_any(),
                                 })}
                                 <ModePicker thread_id=thread_id() mode=mode
                                     on_saved=Callback::new(move |_| refresh.update(|v| *v += 1))/>
-                                <p class="slack-section-label">"ANTREAN"</p>
+                                <p class="slack-section-label">"QUEUE"</p>
                                 <p class="muted">{format!("Recorded as {approval_id} in Approvals.")}</p>
-                                <A href="/approvals" attr:class="btn">"Lihat Persetujuan"</A>
+                                <A href="/approvals" attr:class="btn">"View Approvals"</A>
                             </aside>
                         </div>
                     }.into_any()
                 }
                 None => view! {
                     <div>
-                        <PageHeader title="Thread tidak ditemukan" subtitle="Thread itu tidak ada di workspace ini."/>
+                        <PageHeader title="Thread not found" subtitle="That thread is not in this workspace."/>
                         {move || load_error.get().map(|err| view! { <p class="slack-test-fail">{err}</p> })}
-                        <p class="muted">"Kembali ke " <A href="/">"Slack"</A> "."</p>
+                        <p class="muted">"Back to " <A href="/">"Slack"</A> "."</p>
                     </div>
                 }.into_any()
             }}

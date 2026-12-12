@@ -1,7 +1,6 @@
 use leptos::prelude::*;
 use paws_core::{MemoryStore, PermissionKey, SeedCleanup, WorkspaceStore};
 
-use crate::app::{apply_theme, saved_theme};
 use crate::components::{
     Avatar, ConfirmModal, PageHeader, PawsBadge, PawsButton, PawsCard, PawsCardContent,
     PawsCardHeader, PawsCardTitle, PawsInput, PawsSelect, PawsSwitch,
@@ -24,7 +23,7 @@ pub fn SettingsPage() -> impl IntoView {
     // Phase 18 (D4/D5): a failed status fetch is not hidden. Each
     // integration has its own error signal, like Runner/A2A
     // already had; the card shows the error instead of hanging on
-    // "Memeriksa..." forever.
+    // "Checking..." forever.
     let iris_error = RwSignal::new(None::<String>);
     let sebarin_error = RwSignal::new(None::<String>);
     let zapsend_error = RwSignal::new(None::<String>);
@@ -58,7 +57,6 @@ pub fn SettingsPage() -> impl IntoView {
     let ext_token = RwSignal::new(String::new());
     let ext_revoke_show = RwSignal::new(false);
     let ext_revoke_target = RwSignal::new(None::<(String, String)>);
-    let theme = RwSignal::new(saved_theme());
     let cleanup_show = RwSignal::new(false);
     let cleanup_result: RwSignal<Option<SeedCleanup>> = RwSignal::new(None);
 
@@ -250,10 +248,6 @@ pub fn SettingsPage() -> impl IntoView {
             s.set_workspace_settings(settings);
         });
     };
-    let set_theme = move |name: &'static str| {
-        theme.set(name.to_string());
-        apply_theme(name);
-    };
     let setting = move |key: &'static str| {
         store.with(|s| {
             let st = s.workspace_settings();
@@ -398,12 +392,12 @@ pub fn SettingsPage() -> impl IntoView {
 
     view! {
         <div class="page">
-            <PageHeader title="Settings" subtitle="Anggota, izin, tampilan, dan integrasi workspace."/>
+            <PageHeader title="Settings" subtitle="Members, permissions, appearance, and workspace integrations."/>
 
             <div class="grid-2">
                 <PawsCard>
                     <PawsCardHeader>
-                        <PawsCardTitle>"Anggota dan peran"</PawsCardTitle>
+                        <PawsCardTitle>"Members and roles"</PawsCardTitle>
                     </PawsCardHeader>
                     <PawsCardContent>
                         <For
@@ -425,58 +419,53 @@ pub fn SettingsPage() -> impl IntoView {
 
                 <PawsCard>
                     <PawsCardHeader>
-                        <PawsCardTitle>"Izin"</PawsCardTitle>
+                        <PawsCardTitle>"Permissions"</PawsCardTitle>
                     </PawsCardHeader>
                     <PawsCardContent>
                         <p class="muted">"Founder only. Saved on the server, applies to all agents."</p>
-                        <label class="toggle-row"><PawsSwitch checked=sw_agent_move_todo/><span>"Agent boleh memindahkan todo sendiri"</span></label>
-                        <label class="toggle-row"><PawsSwitch checked=sw_agent_send/><span>"Agent boleh mengirim pesan tanpa persetujuan"</span></label>
-                        <label class="toggle-row"><PawsSwitch checked=sw_guest_read/><span>"Tamu bisa membaca dokumen publik"</span></label>
-                        <label class="toggle-row"><PawsSwitch checked=sw_new_member/><span>"Anggota baru butuh persetujuan founder"</span></label>
-                        <label class="toggle-row"><PawsSwitch checked=sw_routine_watcher/><span>"Routine watcher jalan (matikan untuk menjeda semua routine)"</span></label>
+                        <label class="toggle-row"><PawsSwitch checked=sw_agent_move_todo/><span>"Agents may move their own todos"</span></label>
+                        <label class="toggle-row"><PawsSwitch checked=sw_agent_send/><span>"Agents may send messages without approval"</span></label>
+                        <label class="toggle-row"><PawsSwitch checked=sw_guest_read/><span>"Guests may read public documents"</span></label>
+                        <label class="toggle-row"><PawsSwitch checked=sw_new_member/><span>"New members need founder approval"</span></label>
+                        <label class="toggle-row"><PawsSwitch checked=sw_routine_watcher/><span>"Routine watcher on (turn off to pause all routines)"</span></label>
                         <p class="muted">"When off, no routine runs. Saved on the server, survives restart."</p>
                     </PawsCardContent>
                 </PawsCard>
 
                 <PawsCard>
                     <PawsCardHeader>
-                        <PawsCardTitle>"Tampilan"</PawsCardTitle>
+                        <PawsCardTitle>"Appearance"</PawsCardTitle>
                     </PawsCardHeader>
                     <PawsCardContent>
-                        <p><strong>"Tema: "</strong></p>
-                        <div class="quick-actions">
-                            <button class="pill" class:pill-primary=move || theme.get() == "light" on:click=move |_| set_theme("light")>"Terang"</button>
-                            <button class="pill" class:pill-primary=move || theme.get() == "dark" on:click=move |_| set_theme("dark")>"Gelap"</button>
-                            <button class="pill" class:pill-primary=move || theme.get() == "system" on:click=move |_| set_theme("system")>"Sistem"</button>
-                        </div>
-                        <p class="muted">"Saved in this browser."</p>
+                        <p><strong>"Theme: Light"</strong></p>
+                        <p class="muted">"Paws uses the light design system on every device. Dark mode is deferred, so a dark phone setting does not change Paws."</p>
                     </PawsCardContent>
                 </PawsCard>
 
                 <PawsCard>
                     <PawsCardHeader>
-                        <PawsCardTitle>"Integrasi"</PawsCardTitle>
+                        <PawsCardTitle>"Integrations"</PawsCardTitle>
                     </PawsCardHeader>
                     <PawsCardContent>
                     <div class="list-row">
                         <span class="list-row-title">"IRIS (email)"</span>
                         <Show
                             when=move || iris_status.get().is_some() || iris_error.get().is_some()
-                            fallback=move || view! { <PawsBadge text="Memeriksa..." tone="info"/> }
+                            fallback=move || view! { <PawsBadge text="Checking..." tone="info"/> }
                         >
                             {move || {
                                 if iris_error.get().is_some() {
-                                    view! { <PawsBadge text="Gagal memeriksa" tone="danger"/> }
+                                    view! { <PawsBadge text="Check failed" tone="danger"/> }
                                 } else {
                                     let st = iris_status.get().unwrap_or_default();
                                     let configured = st.get("configured").and_then(|v| v.as_bool()).unwrap_or(false);
                                     let reachable = st.get("reachable").and_then(|v| v.as_bool()).unwrap_or(false);
                                     if configured && reachable {
-                                        view! { <PawsBadge text="Terhubung" tone="success"/> }
+                                        view! { <PawsBadge text="Connected" tone="success"/> }
                                     } else if configured {
-                                        view! { <PawsBadge text="Tidak terjangkau" tone="warning"/> }
+                                        view! { <PawsBadge text="Unreachable" tone="warning"/> }
                                     } else {
-                                        view! { <PawsBadge text="Belum dikonfigurasi" tone="warning"/> }
+                                        view! { <PawsBadge text="Not configured" tone="warning"/> }
                                     }
                                 }
                             }}
@@ -500,21 +489,21 @@ pub fn SettingsPage() -> impl IntoView {
                         <span class="list-row-title">"Sebarin"</span>
                         <Show
                             when=move || sebarin_status.get().is_some() || sebarin_error.get().is_some()
-                            fallback=move || view! { <PawsBadge text="Memeriksa..." tone="info"/> }
+                            fallback=move || view! { <PawsBadge text="Checking..." tone="info"/> }
                         >
                             {move || {
                                 if sebarin_error.get().is_some() {
-                                    view! { <PawsBadge text="Gagal memeriksa" tone="danger"/> }
+                                    view! { <PawsBadge text="Check failed" tone="danger"/> }
                                 } else {
                                     let st = sebarin_status.get().unwrap_or_default();
                                     let configured = st.get("configured").and_then(|v| v.as_bool()).unwrap_or(false);
                                     let reachable = st.get("reachable").and_then(|v| v.as_bool()).unwrap_or(false);
                                     if configured && reachable {
-                                        view! { <PawsBadge text="Terhubung" tone="success"/> }
+                                        view! { <PawsBadge text="Connected" tone="success"/> }
                                     } else if configured {
-                                        view! { <PawsBadge text="Tidak terjangkau" tone="warning"/> }
+                                        view! { <PawsBadge text="Unreachable" tone="warning"/> }
                                     } else {
-                                        view! { <PawsBadge text="Belum dikonfigurasi" tone="warning"/> }
+                                        view! { <PawsBadge text="Not configured" tone="warning"/> }
                                     }
                                 }
                             }}
@@ -538,21 +527,21 @@ pub fn SettingsPage() -> impl IntoView {
                         <span class="list-row-title">"Zapsend"</span>
                         <Show
                             when=move || zapsend_status.get().is_some() || zapsend_error.get().is_some()
-                            fallback=move || view! { <PawsBadge text="Memeriksa..." tone="info"/> }
+                            fallback=move || view! { <PawsBadge text="Checking..." tone="info"/> }
                         >
                             {move || {
                                 if zapsend_error.get().is_some() {
-                                    view! { <PawsBadge text="Gagal memeriksa" tone="danger"/> }
+                                    view! { <PawsBadge text="Check failed" tone="danger"/> }
                                 } else {
                                     let st = zapsend_status.get().unwrap_or_default();
                                     let configured = st.get("configured").and_then(|v| v.as_bool()).unwrap_or(false);
                                     let receiver = st.get("receiver").and_then(|v| v.as_bool()).unwrap_or(false);
                                     if configured && receiver {
-                                        view! { <PawsBadge text="Terhubung" tone="success"/> }
+                                        view! { <PawsBadge text="Connected" tone="success"/> }
                                     } else if configured {
-                                        view! { <PawsBadge text="Receiver belum jalan" tone="warning"/> }
+                                        view! { <PawsBadge text="Receiver not running" tone="warning"/> }
                                     } else {
-                                        view! { <PawsBadge text="Belum dikonfigurasi" tone="warning"/> }
+                                        view! { <PawsBadge text="Not configured" tone="warning"/> }
                                     }
                                 }
                             }}
@@ -570,7 +559,7 @@ pub fn SettingsPage() -> impl IntoView {
                         <span class="list-row-title">"Telegram (@aleistermbot)"</span>
                         <Show
                             when=move || telegram_status.get().is_some() || telegram_error.get().is_some()
-                            fallback=move || view! { <PawsBadge text="Memeriksa..." tone="info"/> }
+                            fallback=move || view! { <PawsBadge text="Checking..." tone="info"/> }
                         >
                             {move || {
                                 if telegram_error.get().is_some() {
@@ -579,17 +568,17 @@ pub fn SettingsPage() -> impl IntoView {
                                     // failed fetch means the adapter is
                                     // not available in this build. The
                                     // raw error is shown below the row.
-                                    view! { <PawsBadge text="Tidak tersedia di build ini" tone="warning"/> }
+                                    view! { <PawsBadge text="Not available in this build" tone="warning"/> }
                                 } else {
                                     let st = telegram_status.get().unwrap_or_default();
                                     let configured = st.get("configured").and_then(|v| v.as_bool()).unwrap_or(false);
                                     let reachable = st.get("reachable").and_then(|v| v.as_bool()).unwrap_or(false);
                                     if configured && reachable {
-                                        view! { <PawsBadge text="Terhubung" tone="success"/> }
+                                        view! { <PawsBadge text="Connected" tone="success"/> }
                                     } else if configured {
-                                        view! { <PawsBadge text="Tidak terjangkau" tone="warning"/> }
+                                        view! { <PawsBadge text="Unreachable" tone="warning"/> }
                                     } else {
-                                        view! { <PawsBadge text="Belum dikonfigurasi" tone="warning"/> }
+                                        view! { <PawsBadge text="Not configured" tone="warning"/> }
                                     }
                                 }
                             }}
@@ -645,13 +634,13 @@ pub fn SettingsPage() -> impl IntoView {
                         when=move || runner_status.get().is_none() && runner_error.get().is_none()
                         fallback=move || view! { <></> }
                     >
-                        <p class="muted">"Memeriksa status runner..."</p>
+                        <p class="muted">"Checking runner status..."</p>
                     </Show>
                     {move || {
                         // The rows render even before the status
                         // loads (or when the fetch fails): an empty
-                        // status means "Belum pernah terlihat" and
-                        // "Belum dikonfigurasi", never a blank card.
+                        // status means "Never seen" and
+                        // "Not configured", never a blank card.
                         let st = runner_status.get().unwrap_or_default();
                             let runner_of = |label: &str| {
                                 st.get("runners")
@@ -666,15 +655,15 @@ pub fn SettingsPage() -> impl IntoView {
                                     .unwrap_or_default()
                             };
                             let display_text = |d: &str| match d {
-                                "active" => "Aktif",
+                                "active" => "Active",
                                 "idle" => "Idle",
-                                "offline" => "Tidak terlihat",
-                                _ => "Belum pernah terlihat",
+                                "offline" => "Not seen",
+                                _ => "Never seen",
                             };
                             let seen_text = |secs: Option<u64>| match secs {
-                                None => "belum pernah".to_string(),
-                                Some(s) if s < 60 => format!("{s} detik lalu"),
-                                Some(s) => format!("{} menit lalu", s / 60),
+                                None => "never".to_string(),
+                                Some(s) if s < 60 => format!("{s} seconds ago"),
+                                Some(s) => format!("{} minutes ago", s / 60),
                             };
                             let mus = runner_of("mus");
                             let hermes_runner = runner_of("hermes");
@@ -697,9 +686,9 @@ pub fn SettingsPage() -> impl IntoView {
                                         <span class="list-row-title">{name.to_string()}</span>
                                         <PawsBadge text=display_text(&display) tone=tone/>
                                     </div>
-                                    <p class="muted">{format!("Terakhir terlihat: {}.", seen_text(secs))}</p>
-                                    {last_task.map(|t| view! { <p class="muted">{format!("Task terakhir: {t}")}</p> })}
-                                    {last_error.map(|e| view! { <p class="muted">{format!("Error terakhir: {e}")}</p> })}
+                                    <p class="muted">{format!("Last seen: {}.", seen_text(secs))}</p>
+                                    {last_task.map(|t| view! { <p class="muted">{format!("Last task: {t}")}</p> })}
+                                    {last_error.map(|e| view! { <p class="muted">{format!("Last error: {e}")}</p> })}
                                 }
                             };
                             view! {
@@ -708,7 +697,7 @@ pub fn SettingsPage() -> impl IntoView {
                                 <div class="list-row">
                                     <span class="list-row-title">"Eksekutor Hermes"</span>
                                     {if !hermes_configured {
-                                        view! { <PawsBadge text="Belum dikonfigurasi" tone="warning"/> }
+                                        view! { <PawsBadge text="Not configured" tone="warning"/> }
                                     } else if hermes_enabled {
                                         view! { <PawsBadge text="Jalan" tone="success"/> }
                                     } else {
@@ -716,7 +705,7 @@ pub fn SettingsPage() -> impl IntoView {
                                     }}
                                     <PawsSwitch checked=hermes_switch disabled=!hermes_configured/>
                                 </div>
-                                {flight.map(|q| view! { <p class="muted">{format!("Sedang mengerjakan antrean {q}")}</p> })}
+                                {flight.map(|q| view! { <p class="muted">{format!("Working on queue {q}")}</p> })}
                                 <p class="muted">"mus polls the runner queue every 30 minutes and reports results there."</p>
                                 <p class="muted">"Hermes only calls its chat API and reports text. Sensitive actions stop in Approvals. The switch controls the server watcher."</p>
                             }
@@ -743,7 +732,7 @@ pub fn SettingsPage() -> impl IntoView {
                         when=move || a2a_status.get().is_none() && a2a_error.get().is_none()
                         fallback=move || view! { <></> }
                     >
-                        <p class="muted">"Memeriksa status A2A..."</p>
+                        <p class="muted">"Checking A2A status..."</p>
                     </Show>
                     {move || {
                         // The status lines render even before the
@@ -770,11 +759,11 @@ pub fn SettingsPage() -> impl IntoView {
                                 {if token_configured {
                                     view! { <PawsBadge text="Terkonfigurasi" tone="success"/> }
                                 } else {
-                                    view! { <PawsBadge text="Belum dikonfigurasi" tone="warning"/> }
+                                    view! { <PawsBadge text="Not configured" tone="warning"/> }
                                 }}
                             </div>
                             <p class="muted">{format!("Agent luar terdaftar: {remote_count}")}</p>
-                            {last_error.map(|e| view! { <p class="muted">{format!("Error terakhir: {e}")}</p> })}
+                            {last_error.map(|e| view! { <p class="muted">{format!("Last error: {e}")}</p> })}
                             <p class="muted">"External messages need an Allow rule in Policy, else rejected."</p>
                         }
                     }}
@@ -788,7 +777,7 @@ pub fn SettingsPage() -> impl IntoView {
                     <Show
                         when=move || !a2a_remotes.get().is_empty()
                         fallback=move || view! {
-                            <p class="muted">"Belum ada agent luar, tambah di bawah."</p>
+                            <p class="muted">"No external agents yet, add one below."</p>
                         }
                     >
                         <For
@@ -825,21 +814,21 @@ pub fn SettingsPage() -> impl IntoView {
                                                 <><br/><span class="muted">{format!("Skill: {skills}")}</span></>
                                             })}
                                             <br/>
-                                            <span class="muted">{format!("Token: {}", if has_token { "ya" } else { "tidak" })}</span>
+                                            <span class="muted">{format!("Token: {}", if has_token { "yes" } else { "no" })}</span>
                                         </div>
                                         <PawsButton variant="secondary" on_click=Callback::new(move |_| {
                                             a2a_delete_target.set(Some((id_for_delete.clone(), name_for_delete.clone())));
                                             a2a_delete_show.set(true);
-                                        })>"Hapus"</PawsButton>
+                                        })>"Delete"</PawsButton>
                                     </div>
                                 }
                             }
                         />
                     </Show>
-                    <h2 class="panel-title panel-title-spaced">"Tambah agent luar"</h2>
+                    <h2 class="panel-title panel-title-spaced">"Add external agent"</h2>
                     <div style="display: flex; flex-direction: column; gap: 8px;">
                         <PawsInput value=a2a_card_url placeholder="URL Agent Card"/>
-                        <PawsInput value=a2a_token placeholder="Token Bearer (opsional)"/>
+                        <PawsInput value=a2a_token placeholder="Bearer token (optional)"/>
                         <div>
                             <PawsButton on_click=Callback::new(move |_| {
                                 let card_url = a2a_card_url.get().trim().to_string();
@@ -859,7 +848,7 @@ pub fn SettingsPage() -> impl IntoView {
                                         Err(e) => a2a_form_error.set(Some(e)),
                                     }
                                 });
-                            })>"Tambah agent"</PawsButton>
+                            })>"Add agent"</PawsButton>
                         </div>
                     </div>
                     <Show
@@ -890,7 +879,7 @@ pub fn SettingsPage() -> impl IntoView {
                     <Show
                         when=move || !ext_agents.get().is_empty()
                         fallback=move || view! {
-                            <p class="muted">"Belum ada agent luar, undang di bawah."</p>
+                            <p class="muted">"No external agents yet, invite one below."</p>
                         }
                     >
                         <For
@@ -901,7 +890,7 @@ pub fn SettingsPage() -> impl IntoView {
                                 let name = agent.get("name").and_then(|v| v.as_str()).unwrap_or_default().to_string();
                                 let status = agent.get("status").and_then(|v| v.as_str()).unwrap_or_default().to_string();
                                 let tone = match status.as_str() {
-                                    "Aktif" => "success",
+                                    "Active" => "success",
                                     "Dicabut" => "danger",
                                     _ => "warning",
                                 };
@@ -948,7 +937,7 @@ pub fn SettingsPage() -> impl IntoView {
                                             <br/>
                                             <span class="muted">{format!("Tenant: {tenants}")}</span>
                                             <br/>
-                                            <span class="muted">{if require_approval { "Hasil lewat Persetujuan dulu".to_string() } else { "Hasil langsung Done".to_string() }}</span>
+                                            <span class="muted">{if require_approval { "Result goes through Approvals first".to_string() } else { "Result goes straight to Done".to_string() }}</span>
                                         </div>
                                         <PawsButton variant="secondary" on_click=Callback::new(move |_| {
                                             ext_revoke_target.set(Some((id_for_revoke.clone(), name_for_revoke.clone())));
@@ -971,9 +960,9 @@ pub fn SettingsPage() -> impl IntoView {
                             style="width: 100%; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); font-size: 13px; font-family: monospace;"
                         />
                     </Show>
-                    <h2 class="panel-title panel-title-spaced">"Undang agent luar"</h2>
+                    <h2 class="panel-title panel-title-spaced">"Invite external agent"</h2>
                     <div style="display: flex; flex-direction: column; gap: 8px;">
-                        <PawsInput value=ext_name placeholder="Nama agent (mis. Muse Budi)"/>
+                        <PawsInput value=ext_name placeholder="Agent name (e.g. Muse Budi)"/>
                         <PawsSelect
                             value=ext_room
                             options=Signal::derive(move || {
@@ -989,14 +978,14 @@ pub fn SettingsPage() -> impl IntoView {
                         />
                         <PawsInput value=ext_tenants placeholder="Tenant, pisah koma (default: task-agent)"/>
                         <div class="list-row">
-                            <span class="list-row-title">"Hasil lewat Persetujuan dulu"</span>
+                            <span class="list-row-title">"Result goes through Approvals first"</span>
                             <PawsSwitch checked=ext_require_approval/>
                         </div>
                         <div>
                             <PawsButton on_click=Callback::new(move |_| {
                                 let name = ext_name.get().trim().to_string();
                                 if name.is_empty() {
-                                    ext_form_error.set(Some("Nama agent wajib diisi.".to_string()));
+                                    ext_form_error.set(Some("Agent name is required.".to_string()));
                                     return;
                                 }
                                 let room = ext_room.get();
@@ -1025,7 +1014,7 @@ pub fn SettingsPage() -> impl IntoView {
                                         Err(e) => ext_form_error.set(Some(e)),
                                     }
                                 });
-                            })>"Undang agent"</PawsButton>
+                            })>"Invite agent"</PawsButton>
                         </div>
                     </div>
                     <Show
@@ -1040,11 +1029,11 @@ pub fn SettingsPage() -> impl IntoView {
 
                 <PawsCard>
                     <PawsCardHeader>
-                        <PawsCardTitle>"Bersihkan data contoh"</PawsCardTitle>
+                        <PawsCardTitle>"Clear sample data"</PawsCardTitle>
                     </PawsCardHeader>
                     <PawsCardContent>
                     <p class="muted">"Deletes exact sample rows only. Your data is untouched."</p>
-                    <PawsButton variant="secondary" on_click=Callback::new(move |_| cleanup_show.set(true))>"Bersihkan data contoh"</PawsButton>
+                    <PawsButton variant="secondary" on_click=Callback::new(move |_| cleanup_show.set(true))>"Clear sample data"</PawsButton>
                     {move || cleanup_result.get().map(|c| {
                         let total = c.projects + c.rooms + c.tasks + c.messages + c.documents + c.notifications + c.approvals + c.routines + c.skills + c.memories;
                         view! {
@@ -1057,7 +1046,7 @@ pub fn SettingsPage() -> impl IntoView {
 
             <ConfirmModal
                 show=cleanup_show
-                title="Bersihkan data contoh?"
+                title="Clear sample data?"
                 body="Only exact sample rows are deleted. Your data is untouched. This cannot be undone."
                 confirm_label="Bersihkan"
                 on_confirm=Callback::new(move |_| {
@@ -1077,9 +1066,9 @@ pub fn SettingsPage() -> impl IntoView {
                 view! {
                     <ConfirmModal
                         show=a2a_delete_show
-                        title=format!("Hapus agent luar {name}?")
+                        title=format!("Delete external agent {name}?")
                         body=format!("Agent {name} removed. Delegated tasks stay. This cannot be undone.")
-                        confirm_label="Hapus"
+                        confirm_label="Delete"
                         on_confirm=Callback::new(move |_| {
                             let id = id_for_confirm.clone();
                             leptos::task::spawn_local(async move {

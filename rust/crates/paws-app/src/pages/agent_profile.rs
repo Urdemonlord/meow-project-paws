@@ -25,26 +25,26 @@ fn permission_rows(
     };
     vec![
         (
-            "Boleh memindahkan todo sendiri",
+            "May move its own todos",
             "pindahkan kartu begitu kerjaan berubah",
             PermissionKey::MoveTodo,
             move_todo,
         ),
         (
-            "Boleh memberi prioritas",
-            "tandai task Tinggi / Sedang / Rendah",
+            "May set priority",
+            "mark tasks High / Medium / Low",
             PermissionKey::Prioritize,
             prioritize,
         ),
         (
-            "Boleh mengirim pesan tanpa persetujuan",
-            "pesan agent langsung tampil di room",
+            "May send messages without approval",
+            "agent messages appear in the room right away",
             PermissionKey::SendWithoutApproval,
             send,
         ),
         (
             "Boleh menghapus task",
-            "hapus kartu dari Board",
+            "remove the card from Board",
             PermissionKey::DeleteTask,
             delete,
         ),
@@ -88,7 +88,7 @@ pub fn AgentProfilePage() -> impl IntoView {
                 let Some(agent) = agent() else {
                     return view! {
                         <div class="page">
-                            <PageHeader title="Agent tidak ditemukan" subtitle="Periksa kembali tautan dari Agent Directory."/>
+                            <PageHeader title="Agent not found" subtitle="Check the link from Agent Directory again."/>
                             <p class="muted">"No agent with that id. Back to " <A href="/agents">"Agent Directory"</A> "."</p>
                         </div>
                     }
@@ -117,7 +117,7 @@ pub fn AgentProfilePage() -> impl IntoView {
                 let assigned_count = assigned_tasks().len();
                 view! {
                     <div class="page">
-                        <PageHeader title=format!("Agent Profile, {}", agent.name) subtitle=format!("Agent Directory / {} · panggil dengan @{} di Room", agent.name, agent.name)/>
+                        <PageHeader title=format!("Agent Profile, {}", agent.name) subtitle=format!("Agent Directory / {} · mention @{} in a Room", agent.name, agent.name)/>
                         <section class="card">
                             <div class="agent-head">
                                 <img src=format!("/assets/{}.png", agent_pose(agent.id)) alt=format!("Blob {}", agent.name) width=64 height=64 style="width: 64px; height: 64px; object-fit: contain; flex-shrink: 0;"/>
@@ -132,12 +132,12 @@ pub fn AgentProfilePage() -> impl IntoView {
                                         let assigned = store.with(|s| s.tasks_for_agent(&name).len());
                                         let done = store.with(|s| s.tasks_for_agent(&name).into_iter().filter(|t| t.status == paws_core::TaskStatus::Done).count());
                                         let log = store.with(|s| s.delegations().into_iter().filter(|d| d.agent == name).count());
-                                        format!("{} tugas ditugaskan · {} selesai · {} delegasi", assigned, done, log)
+                                        format!("{} tasks assigned, {} done, {} delegations", assigned, done, log)
                                     }}</p>
                                 </div>
                                 <div style="display: flex; gap: 8px;">
-                                    <A href=delegate_href attr:class="btn btn-primary">"Beri tugas"</A>
-                                    <A href=format!("/channel/{}", agent.id) attr:class="btn">"Buka channel 1:1"</A>
+                                    <A href=delegate_href attr:class="btn btn-primary">"Assign a task"</A>
+                                    <A href=format!("/channel/{}", agent.id) attr:class="btn">"Open 1:1 channel"</A>
                                 </div>
                             </div>
                         </section>
@@ -156,15 +156,15 @@ pub fn AgentProfilePage() -> impl IntoView {
                                 <A href="/skills" attr:class="chip">"Memory"</A>
                                 <A href="/skills" attr:class="chip">"Skills"</A>
                                 <A href="/agents" attr:class="chip">"Apps"</A>
-                                <a href="#ruang-kerja" class="chip">"Computer"</a>
+                                <a href="#workspace" class="chip">"Computer"</a>
                                 <A href="/approvals" attr:class="chip">"Approvals"</A>
-                                <a href="#aktivitas" class="chip">"Activity"</a>
+                                <a href="#activity" class="chip">"Activity"</a>
                             </div>
                             {move || {
                                 let inbox = store.with(|s| s.inbox_count(&agent_id_value.get_value()));
                                 view! {
                                     <p class="muted" style="margin-top: 8px;">
-                                        {format!("Inbox: {} belum dibaca.", inbox)}
+                                        {format!("Inbox: {} unread.", inbox)}
                                     </p>
                                 }
                             }}
@@ -207,8 +207,8 @@ pub fn AgentProfilePage() -> impl IntoView {
                                                         let instructions = edit_instructions.get();
                                                         store.update(|st| { st.update_agent_profile(&id, caps, tools, &instructions); });
                                                         profile_editing.set(false);
-                                                    }>"Simpan profil"</button>
-                                                    <button class="btn" on:click=move |_| profile_editing.set(false)>"Batal"</button>
+                                                    }>"Save profile"</button>
+                                                    <button class="btn" on:click=move |_| profile_editing.set(false)>"Cancel"</button>
                                                 </div>
                                             </div>
                                         }
@@ -230,7 +230,7 @@ pub fn AgentProfilePage() -> impl IntoView {
                                                 edit_tools.set(def.tools.join(", "));
                                                 edit_instructions.set(def.instructions.clone());
                                                 profile_editing.set(true);
-                                            }>"Ubah profil"</button>
+                                            }>"Edit profile"</button>
                                         </div>
                                     </Show>
                                 </section>
@@ -287,7 +287,7 @@ pub fn AgentProfilePage() -> impl IntoView {
                                     />
                                 </section>
                                 <section class="card">
-                                    <h2 class="panel-title">"Riwayat pekerjaan"</h2>
+                                    <h2 class="panel-title">"Work history"</h2>
                                     <p class="muted">"Latest delegations to this agent."</p>
                                     <For
                                         each=move || {
@@ -315,13 +315,13 @@ pub fn AgentProfilePage() -> impl IntoView {
                             </div>
                         </div>
 
-                        <section class="card" id="ruang-kerja">
-                            <h2 class="panel-title">"Ruang kerja (Computer)"</h2>
+                        <section class="card" id="workspace">
+                            <h2 class="panel-title">"Workspace (Computer)"</h2>
                             <p><strong>{move || {
                                 let tasks = store.with(|st| st.tasks().len());
                                 let docs = store.with(|st| st.documents().len());
                                 let rooms = store.with(|st| st.rooms().len());
-                                format!("Folder kerja: {} task, {} dokumen, {} room", tasks, docs, rooms)
+                                format!("Work folder: {} tasks, {} documents, {} rooms", tasks, docs, rooms)
                             }}</strong></p>
                             <p>"Computer: shared Meow Labs VPS for all agents."</p>
                             {move || {
@@ -330,7 +330,7 @@ pub fn AgentProfilePage() -> impl IntoView {
                                     <div>
                                         <h3 class="panel-subtitle">"DEFINISI 3 LAPIS"</h3>
                                         <p class="muted">{format!("Runtime: {}", def.runtime)}</p>
-                                        <p class="muted">{format!("Jalur workspace: {}", def.workspace_path)}</p>
+                                        <p class="muted">{format!("Workspace path: {}", def.workspace_path)}</p>
                                         <p class="muted">{format!("Identitas: pose {}, warna {}", def.pose, def.colour)}</p>
                                         <p class="muted">{format!("Instruksi: {}", def.instructions)}</p>
                                         <p class="muted">{format!("Instruksi repo (AGENTS.md): {}", def.repo_instructions)}</p>
@@ -342,19 +342,19 @@ pub fn AgentProfilePage() -> impl IntoView {
 
                         <Show when=move || agent_id_value.get_value() == "research-agent" fallback=|| ()>
                             <section class="card">
-                                <h2 class="panel-title">"Periksa draf riset (layar verifikasi)"</h2>
+                                <h2 class="panel-title">"Check research draft (verification screen)"</h2>
                                 <p class="muted">"Quick screen for untrusted text. Flags hidden instructions and unsourced claims, masks leaked credentials. Heuristic only, nothing is stored."</p>
                                 <div style="display: flex; flex-direction: column; gap: 8px;">
                                     <textarea
                                         rows=6
-                                        placeholder="Tempel draf jawaban riset di sini..."
+                                        placeholder="Paste the research answer draft here..."
                                         style="width: 100%; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); font-size: 13px;"
                                         prop:value=move || verifier_draft.get()
                                         on:input=move |ev| verifier_draft.set(event_target_value(&ev))
                                     />
                                     <input
                                         type="text"
-                                        placeholder="Sumber, dipisah koma (mis. laporan riset, dokumen arsitektur)"
+                                        placeholder="Sources, comma separated (e.g. research report, architecture doc)"
                                         style="width: 100%; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); font-size: 13px;"
                                         prop:value=move || verifier_sources.get()
                                         on:input=move |ev| verifier_sources.set(event_target_value(&ev))
@@ -364,7 +364,7 @@ pub fn AgentProfilePage() -> impl IntoView {
                                             let draft = verifier_draft.get();
                                             let sources: Vec<String> = verifier_sources.get().split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
                                             verifier_report.set(Some(screen_research_draft(&draft, &sources)));
-                                        }>"Periksa draf"</button>
+                                        }>"Check draft"</button>
                                     </div>
                                 </div>
                                 <Show when=move || verifier_report.get().is_some() fallback=|| ()>
@@ -401,7 +401,7 @@ pub fn AgentProfilePage() -> impl IntoView {
                             </section>
                         </Show>
 
-                        <section class="card" id="aktivitas">
+                        <section class="card" id="activity">
                             <h2 class="panel-title">"Activity"</h2>
                             <p class="muted">"Delivery, queueing, pickup, run status, settlement, handoff."</p>
                             {move || {
@@ -434,7 +434,7 @@ pub fn AgentProfilePage() -> impl IntoView {
                         </section>
 
                         <section class="card">
-                            <h2 class="panel-title">{format!("Tugas yang ditugaskan ({})", assigned_count)}</h2>
+                            <h2 class="panel-title">{format!("Assigned tasks ({})", assigned_count)}</h2>
                             <Show when=move || !assigned_tasks().is_empty() fallback=|| view! { <p class="muted">"No tasks assigned this session."</p> }>
                                 <For
                                     each=assigned_tasks
@@ -446,12 +446,12 @@ pub fn AgentProfilePage() -> impl IntoView {
                                         view! {
                                             <div class="list-row">
                                                 <span class="list-row-title"><strong>{task.title}</strong> <span class="muted">{format!("· {}", task_status)}</span></span>
-                                                <A href=board_href attr:class="btn">"Lihat di Board"</A>
+                                                <A href=board_href attr:class="btn">"View on Board"</A>
                                                 <button class="btn" on:click=move |_| {
                                                     store.update(|s| {
                                                         s.update_task(&cancel_id, TaskUpdate { assignee: Some(String::new()), ..Default::default() });
                                                     });
-                                                }>"Batalkan delegasi"</button>
+                                                }>"Cancel delegation"</button>
                                             </div>
                                         }
                                     }

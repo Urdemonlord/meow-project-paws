@@ -158,7 +158,7 @@ impl ExternalAgentId {
             Self::Pi => "Pi".to_string(),
             Self::MuseCode => "Muse Code".to_string(),
             Self::Fx => "fx".to_string(),
-            Self::AcpGeneric => "ACP apa pun".to_string(),
+            Self::AcpGeneric => "Any ACP".to_string(),
             Self::Custom(slug) => slug.clone(),
         }
     }
@@ -481,9 +481,9 @@ pub enum AgentThreadStatus {
 impl AgentThreadStatus {
     pub fn label(&self) -> &'static str {
         match self {
-            Self::Active => "Aktif",
-            Self::Done => "Selesai",
-            Self::Archived => "Diarsipkan",
+            Self::Active => "Active",
+            Self::Done => "Done",
+            Self::Archived => "Archived",
         }
     }
 
@@ -917,7 +917,7 @@ impl MemoryStore {
         self.approvals.push(Approval {
             id: id.clone(),
             agent: turn.agent_id.display_name(),
-            time: "baru saja".to_string(),
+            time: "just now".to_string(),
             title: format!("Setujui turn {n}: {summary}"),
             reason: format!(
                 "Thread {} ({}), turn {n}, {} file, +{}/-{}.",

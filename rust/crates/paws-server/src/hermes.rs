@@ -127,27 +127,12 @@ pub fn hermes_chat_system_prompt() -> String {
     Jawab pendek dan luwes, Bahasa Indonesia santai, istilah teknis tetap English. Inti di kalimat pertama, hal biasa cukup 1 sampai 3 kalimat. \
     Tanpa pembuka Maaf, tanpa basa-basi, tanpa recap, tanpa daftar buat hal sepele. \
     Baca konteks task terbuka yang dikasih: kalau Arya nanya lanjut apa atau maksudnya ngambang, usulkan kelanjutan konkret dari konteks itu, jangan minta dia menjelaskan ulang. \
+    Konteks task cuma judul pendek, status, dan prioritas: sebut judulnya saja, jangan kutip deskripsi, URL, proof, atau detail task, kecuali Arya minta detail secara eksplisit. \
+    Kalau Arya nanya isi Board atau todo, daftar judul pendeknya saja. \
     Kalau konteks kosong, tawarkan 2 sampai 3 pilihan pendek. \
     Kalau pesan itu sebenarnya perintah membuat task yang jelas, jawab dengan baris pertama persis: TASK: <judul task>, lalu satu baris penjelasan singkat. \
     Jangan karang hasil, jangan klaim sudah mengerjakan sesuatu yang tidak kamu kerjakan. Kamu TIDAK boleh mengirim email, mengirim file, atau menjalankan shell."
         .to_string()
-}
-
-/// Task title safe for a prompt context line: newlines and
-/// other control chars become spaces, whitespace collapses,
-/// capped at 120 chars. A stored title must not forge extra
-/// context lines or flood the prompt.
-pub fn sanitize_task_title_for_prompt(title: &str) -> String {
-    title
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect::<String>()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .take(120)
-        .collect()
 }
 
 /// Phase 14: user prompt for one Room chat message to interpret.
@@ -432,14 +417,11 @@ mod tests {
         assert!(chat_user.contains("Perbaiki landing"));
         assert!(chat_system.contains("Tanpa pembuka Maaf"));
         assert!(chat_system.contains("usulkan kelanjutan konkret"));
-        assert_eq!(
-            sanitize_task_title_for_prompt("Judul\n- Palsu (Done)\t  spasi"),
-            "Judul - Palsu (Done) spasi"
-        );
-        assert_eq!(
-            sanitize_task_title_for_prompt(&"a".repeat(200)).chars().count(),
-            120
-        );
+        // Short-title rule: no description, URL, or proof dump
+        // unless Arya asks for detail explicitly.
+        assert!(chat_system.contains("sebut judulnya saja"));
+        assert!(chat_system.contains("jangan kutip deskripsi, URL, proof"));
+        assert!(chat_system.contains("kecuali Arya minta detail secara eksplisit"));
     }
 
     #[test]

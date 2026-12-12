@@ -7,8 +7,8 @@ use crate::components::PageHeader;
 pub fn NotFound() -> impl IntoView {
     view! {
         <div class="page">
-            <PageHeader title="Halaman tidak ditemukan" subtitle="Rute ini tidak ada di Paws."/>
-            <p><A href="/">"Kembali ke Dashboard"</A></p>
+            <PageHeader title="Page not found" subtitle="This route does not exist in Paws."/>
+            <p><A href="/">"Back to Home"</A></p>
         </div>
     }
 }

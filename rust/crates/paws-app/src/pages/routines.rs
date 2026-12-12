@@ -51,7 +51,7 @@ pub fn RoutinesPage() -> impl IntoView {
 
     view! {
         <div class="page">
-            <PageHeader title="Routines" subtitle="Otomasi terjadwal · skill agent yang jalan sendiri"/>
+            <PageHeader title="Routines" subtitle="Scheduled automation, agent skills that run on their own"/>
             <p class="muted">"Routines never send, delete, or pay without approval."</p>
 
             <section class="card">
@@ -61,29 +61,29 @@ pub fn RoutinesPage() -> impl IntoView {
                 <p class="muted">"Schedules jitter by up to 10 percent so routines do not collide."</p>
                 <p class="muted">{move || {
                     let enabled = store.with(|s| s.routines().iter().filter(|r| r.enabled).count());
-                    format!("Routine aktif: {} / 20", enabled)
+                    format!("Active routines: {} / 20", enabled)
                 }}</p>
-                <h3 class="panel-subtitle">"TAMBAH ROUTINE"</h3>
+                <h3 class="panel-subtitle">"ADD ROUTINE"</h3>
                 <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                    <input type="text" placeholder="Nama routine" prop:value=move || new_name.get() on:input=move |ev| new_name.set(event_target_value(&ev))/>
+                    <input type="text" placeholder="Routine name" prop:value=move || new_name.get() on:input=move |ev| new_name.set(event_target_value(&ev))/>
                     <select prop:value=move || new_agent.get() on:change=move |ev| new_agent.set(event_target_value(&ev))>
                         <For each=move || store.with(|s| s.agents()) key=|a| a.id.to_string() children=move |a| {
                             view! { <option value=a.name.to_string()>{a.name}</option> }
                         }/>
                     </select>
-                    <input type="number" min="1" placeholder="Menit" prop:value=move || new_minutes.get() on:input=move |ev| new_minutes.set(event_target_value(&ev)) style="width: 90px;"/>
+                    <input type="number" min="1" placeholder="Minutes" prop:value=move || new_minutes.get() on:input=move |ev| new_minutes.set(event_target_value(&ev)) style="width: 90px;"/>
                     <button class="btn btn-primary" on:click=move |_| {
                         let name = new_name.get().trim().to_string();
                         let agent = new_agent.get();
                         let minutes: u32 = new_minutes.get().trim().parse().unwrap_or(0);
-                        if name.is_empty() { form_error.set(Some("Nama routine wajib diisi.".to_string())); return; }
-                        let mut result: Result<String, String> = Err("belum dijalankan".to_string());
+                        if name.is_empty() { form_error.set(Some("Routine name is required.".to_string())); return; }
+                        let mut result: Result<String, String> = Err("not run yet".to_string());
                         store.update(|s| { result = s.add_routine(&name, &agent, minutes); });
                         match result {
                             Ok(_) => { form_error.set(None); new_name.set(String::new()); }
                             Err(e) => form_error.set(Some(e)),
                         }
-                    }>"Tambah routine"</button>
+                    }>"Add routine"</button>
                 </div>
                 {move || form_error.get().map(|e| view! { <p style="color: var(--danger-text);">{e}</p> })}
             </section>
@@ -91,26 +91,26 @@ pub fn RoutinesPage() -> impl IntoView {
             <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
                 <input
                     type="search"
-                    placeholder="Cari routine..."
+                    placeholder="Search routines..."
                     prop:value=move || query.get()
                     on:input=move |ev| query.set(event_target_value(&ev))
                     style="flex: 1; min-width: 200px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); font-size: 13px;"
                 />
-                <button class="pill" class:pill-primary=move || filter.get() == RoutineFilter::All on:click=move |_| filter.set(RoutineFilter::All)>"Semua"</button>
-                <button class="pill" class:pill-primary=move || filter.get() == RoutineFilter::Active on:click=move |_| filter.set(RoutineFilter::Active)>"Aktif"</button>
-                <button class="pill" class:pill-primary=move || filter.get() == RoutineFilter::Inactive on:click=move |_| filter.set(RoutineFilter::Inactive)>"Nonaktif"</button>
+                <button class="pill" class:pill-primary=move || filter.get() == RoutineFilter::All on:click=move |_| filter.set(RoutineFilter::All)>"All"</button>
+                <button class="pill" class:pill-primary=move || filter.get() == RoutineFilter::Active on:click=move |_| filter.set(RoutineFilter::Active)>"Active"</button>
+                <button class="pill" class:pill-primary=move || filter.get() == RoutineFilter::Inactive on:click=move |_| filter.set(RoutineFilter::Inactive)>"Inactive"</button>
             </div>
 
             <p class="muted">
                 {move || {
                     let routines = store.with(|s| s.routines());
                     let active = routines.iter().filter(|r| r.enabled).count();
-                    format!("{} routine · {} aktif", routines.len(), active)
+                    format!("{} routines, {} active", routines.len(), active)
                 }}
             </p>
 
             <section class="card">
-                <h2 class="panel-title">"Routine aktif"</h2>
+                <h2 class="panel-title">"Routine active"</h2>
                 <div class="stagger">
                     <For
                         each=visible
@@ -153,9 +153,9 @@ pub fn RoutinesPage() -> impl IntoView {
                                         <Avatar name=routine.initials color=agent_color.to_string() size=28/>
                                         <span>{routine.agent}</span>
                                     </span>
-                                    <span class="list-row-meta">{format!("Jadwal: {} ({} menit)", routine.schedule, routine.schedule_minutes)}</span>
-                                    <span class="list-row-meta">{format!("Jadwal efektif: setiap ~{} menit (jitter {:+} menit)", routine_jittered_interval_minutes(&routine.id, routine.schedule_minutes), routine_jitter_minutes(&routine.id, routine.schedule_minutes))}</span>
-                                    <span class="list-row-meta">{format!("Terakhir: {}", routine.last_run)}</span>
+                                    <span class="list-row-meta">{format!("Schedule: {} ({} minutes)", routine.schedule, routine.schedule_minutes)}</span>
+                                    <span class="list-row-meta">{format!("Effective schedule: every ~{} minutes (jitter {:+} minutes)", routine_jittered_interval_minutes(&routine.id, routine.schedule_minutes), routine_jitter_minutes(&routine.id, routine.schedule_minutes))}</span>
+                                    <span class="list-row-meta">{format!("Last: {}", routine.last_run)}</span>
                                     <span class="list-row-meta">{format!("Berikut: {}", routine.next_run)}</span>
                                     <span class="list-row-meta">{move || {
                                         let id = rid_count.clone();
@@ -177,7 +177,7 @@ pub fn RoutinesPage() -> impl IntoView {
                                         <div style="flex-basis: 100%; min-width: 0;">
                                             <p class="muted" style="margin: 0;">{move || {
                                                 let id = routine_id_value.get_value();
-                                                format!("Kegagalan terakhir: {}", store.with(|st| st.routines().into_iter().find(|r| r.id == id).and_then(|r| r.last_failure.clone()).unwrap_or_default()))
+                                                format!("Last failure: {}", store.with(|st| st.routines().into_iter().find(|r| r.id == id).and_then(|r| r.last_failure.clone()).unwrap_or_default()))
                                             }}</p>
                                             <p class="muted" style="margin: 4px 0 0; overflow-wrap: anywhere;">{move || {
                                                 let id = routine_id_value.get_value();
@@ -190,19 +190,19 @@ pub fn RoutinesPage() -> impl IntoView {
                                             let id = routine_id_value.get_value();
                                             delete_target.set(Some(id));
                                             delete_show.set(true);
-                                        }>"Hapus"</button>
+                                        }>"Delete"</button>
                                     </span>
                                     <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
                                         <input
                                             type="checkbox"
                                             checked=move || is_enabled()
-                                            aria-label=format!("Aktifkan routine {}", routine_name)
+                                            aria-label=format!("Enable routine {}", routine_name)
                                             on:change=move |ev| {
                                                 let checked = event_target_checked(&ev);
                                                 store.update(|s| { s.set_routine_enabled(&toggle_id, checked); });
                                             }
                                         />
-                                        <span>{move || if is_enabled() { "Aktif" } else { "Nonaktif" }}</span>
+                                        <span>{move || if is_enabled() { "Active" } else { "Inactive" }}</span>
                                     </label>
                                 </div>
                             }
@@ -214,13 +214,13 @@ pub fn RoutinesPage() -> impl IntoView {
                         {move || {
                             let q = query.get();
                             if q.trim().is_empty() {
-                                "Tidak ada routine pada filter ini.".to_string()
+                                "No routines match this filter.".to_string()
                             } else {
-                                format!("Tidak ada routine untuk '{}'.", q.trim())
+                                format!("No routines for '{}'.", q.trim())
                             }
                         }}
                     </p>
-                    <button class="btn" on:click=move |_| { query.set(String::new()); filter.set(RoutineFilter::All); }>"Hapus filter"</button>
+                    <button class="btn" on:click=move |_| { query.set(String::new()); filter.set(RoutineFilter::All); }>"Clear filter"</button>
                 </Show>
             </section>
 
@@ -228,9 +228,9 @@ pub fn RoutinesPage() -> impl IntoView {
 
             <ConfirmModal
                 show=delete_show
-                title="Hapus routine ini?"
-                body="Routine dihapus permanen dan tidak jalan lagi sesuai jadwal."
-                confirm_label="Hapus"
+                title="Delete this routine?"
+                body="The routine is deleted permanently and will not run again."
+                confirm_label="Delete"
                 on_confirm=Callback::new(move |_| {
                     if let Some(id) = delete_target.get() {
                         store.update(|s| { s.delete_routine(&id); });

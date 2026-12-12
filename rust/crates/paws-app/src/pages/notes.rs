@@ -45,7 +45,7 @@ pub fn NotesPage() -> impl IntoView {
     // Document meta editing (title / status / tag) + delete.
     let meta_editing = RwSignal::new(false);
     let meta_title = RwSignal::new(String::new());
-    let meta_status = RwSignal::new("Draf".to_string());
+    let meta_status = RwSignal::new("Draft".to_string());
     let meta_tag = RwSignal::new(String::new());
     let delete_show = RwSignal::new(false);
     let delete_target: RwSignal<Option<String>> = RwSignal::new(None);
@@ -94,28 +94,28 @@ pub fn NotesPage() -> impl IntoView {
 
             <Show when=move || !has_project() fallback=|| ()>
                 <section class="card">
-                    <h2 class="panel-title">"Belum ada proyek"</h2>
+                    <h2 class="panel-title">"No project yet"</h2>
                     <p class="muted">"Creates the first document in a new project."</p>
-                    <button class="btn btn-primary" on:click=move |_| show_new.set(true)>"Dokumen baru"</button>
+                    <button class="btn btn-primary" on:click=move |_| show_new.set(true)>"New document"</button>
                 </section>
             </Show>
 
             <div style="display: flex; gap: 8px;">
                 <input
                     type="search"
-                    placeholder="Cari dokumen..."
+                    placeholder="Search documents..."
                     prop:value=move || query.get()
                     on:input=move |ev| query.set(event_target_value(&ev))
                     style="flex: 1; min-width: 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--ink);"
                 />
-                <button class="btn btn-primary" on:click=move |_| show_new.set(true)>"Dokumen baru"</button>
+                <button class="btn btn-primary" on:click=move |_| show_new.set(true)>"New document"</button>
             </div>
 
             <Show when=move || show_new.get()>
                 <div class="card" style="display: flex; gap: 8px; align-items: center;">
                     <input
                         type="text"
-                        placeholder="Judul dokumen baru..."
+                        placeholder="New document title..."
                         prop:value=move || new_title.get()
                         on:input=move |ev| new_title.set(event_target_value(&ev))
                         style="flex: 1; min-width: 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--ink);"
@@ -125,9 +125,9 @@ pub fn NotesPage() -> impl IntoView {
                         disabled=move || new_title.get().trim().is_empty()
                         on:click=create_doc
                     >
-                        "Buat dokumen"
+                        "Create document"
                     </button>
-                    <button class="btn" on:click=move |_| { new_title.set(String::new()); show_new.set(false); }>"Batal"</button>
+                    <button class="btn" on:click=move |_| { new_title.set(String::new()); show_new.set(false); }>"Cancel"</button>
                 </div>
             </Show>
 
@@ -135,7 +135,7 @@ pub fn NotesPage() -> impl IntoView {
                 <section class="card">
                     <table class="table">
                         <thead>
-                            <tr><th>"Dokumen"</th><th>"Pemilik"</th><th>"Diubah"</th><th>"Status"</th><th>"Tag"</th></tr>
+                            <tr><th>"Documents"</th><th>"Owner"</th><th>"Diubah"</th><th>"Status"</th><th>"Tag"</th></tr>
                         </thead>
                         <tbody>
                             <For
@@ -144,9 +144,9 @@ pub fn NotesPage() -> impl IntoView {
                                 children=move |doc| {
                                     let id = doc.id.clone();
                                     let title = doc.title.clone();
-                                    let tone = if doc.status == "Selesai" {
+                                    let tone = if doc.status == "Done" {
                                         "success"
-                                    } else if doc.status == "Draf" {
+                                    } else if doc.status == "Draft" {
                                         "warning"
                                     } else {
                                         ""
@@ -172,7 +172,7 @@ pub fn NotesPage() -> impl IntoView {
                         </tbody>
                     </table>
                     <Show when=move || docs().is_empty()>
-                        <p class="muted">{move || if query.get().trim().is_empty() { "Belum ada dokumen di proyek ini." } else { "No documents match." }}</p>
+                        <p class="muted">{move || if query.get().trim().is_empty() { "No documents in this project yet." } else { "No documents match." }}</p>
                     </Show>
                 </section>
             </Show>
@@ -186,9 +186,9 @@ pub fn NotesPage() -> impl IntoView {
                             let doc_updated = doc.updated.clone();
                             let doc_tag = doc.tag.clone();
                             let doc_status = doc.status.clone();
-                            let status_tone = if doc_status == "Selesai" {
+                            let status_tone = if doc_status == "Done" {
                                 "success"
-                            } else if doc_status == "Draf" {
+                            } else if doc_status == "Draft" {
                                 "warning"
                             } else {
                                 ""
@@ -206,13 +206,13 @@ pub fn NotesPage() -> impl IntoView {
                             let breadcrumb = format!("{} / Documents / {}", project().map(|p| p.name).unwrap_or_default(), doc_title);
                             view! {
                                 <div>
-                                    <button class="btn" on:click=move |_| { editing.set(false); selected.set(None); }>"Kembali ke daftar"</button>
+                                    <button class="btn" on:click=move |_| { editing.set(false); selected.set(None); }>"Back to list"</button>
                                     <div class="room-layout" style="margin-top: 16px;">
                                         <section class="card doc-preview">
                                             <p class="doc-breadcrumb">{breadcrumb}</p>
                                             <h2 class="doc-title">{doc_title}</h2>
                                             <p class="doc-props">
-                                                {"Status: "}<Badge text=doc_status tone=status_tone/>{" | Pemilik: "}{doc_owner}{" | Tag: "}{doc_tag}{" | Diubah: "}{doc_updated}
+                                                {"Status: "}<Badge text=doc_status tone=status_tone/>{" | Owner: "}{doc_owner}{" | Tag: "}{doc_tag}{" | Diubah: "}{doc_updated}
                                             </p>
                                             <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;">
                                                 <button
@@ -225,7 +225,7 @@ pub fn NotesPage() -> impl IntoView {
                                                             meta_editing.set(true);
                                                         }
                                                     }
-                                                >"Ubah judul / status / tag"</button>
+                                                >"Edit title / status / tag"</button>
                                                 <button
                                                     class="btn"
                                                     on:click=move |_| {
@@ -234,13 +234,13 @@ pub fn NotesPage() -> impl IntoView {
                                                             delete_show.set(true);
                                                         }
                                                     }
-                                                >"Hapus dokumen"</button>
+                                                >"Delete document"</button>
                                             </div>
                                             <Show when=move || meta_editing.get() fallback=|| ()>
                                                 <div class="card" style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px;">
                                                     <input
                                                         type="text"
-                                                        placeholder="Judul dokumen"
+                                                        placeholder="Document title"
                                                         prop:value=move || meta_title.get()
                                                         on:input=move |ev| meta_title.set(event_target_value(&ev))
                                                         style="padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--ink);"
@@ -251,9 +251,9 @@ pub fn NotesPage() -> impl IntoView {
                                                             on:change=move |ev| meta_status.set(event_target_value(&ev))
                                                             style="padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--ink);"
                                                         >
-                                                            <option value="Draf">"Draf"</option>
+                                                            <option value="Draft">"Draft"</option>
                                                             <option value="Ditinjau">"Ditinjau"</option>
-                                                            <option value="Selesai">"Selesai"</option>
+                                                            <option value="Done">"Done"</option>
                                                         </select>
                                                         <input
                                                             type="text"
@@ -283,8 +283,8 @@ pub fn NotesPage() -> impl IntoView {
                                                                 }
                                                                 meta_editing.set(false);
                                                             }
-                                                        >"Simpan detail"</button>
-                                                        <button class="btn" on:click=move |_| meta_editing.set(false)>"Batal"</button>
+                                                        >"Save details"</button>
+                                                        <button class="btn" on:click=move |_| meta_editing.set(false)>"Cancel"</button>
                                                     </div>
                                                 </div>
                                             </Show>
@@ -342,7 +342,7 @@ pub fn NotesPage() -> impl IntoView {
                                                         edit_body.set(v);
                                                     }
                                                     style="width: 100%; min-height: 320px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--ink); font-family: var(--font-code); font-size: 13px; line-height: 1.5;"
-                                                    aria-label="Isi dokumen (Markdown)"
+                                                    aria-label="Document body (Markdown)"
                                                 />
                                                 <div style="display: flex; gap: 8px; margin-top: 8px;">
                                                     <button
@@ -355,15 +355,15 @@ pub fn NotesPage() -> impl IntoView {
                                                             editing.set(false);
                                                         }
                                                     >
-                                                        "Simpan"
+                                                        "Save"
                                                     </button>
-                                                    <button class="btn" on:click=move |_| editing.set(false)>"Batal"</button>
+                                                    <button class="btn" on:click=move |_| editing.set(false)>"Cancel"</button>
                                                 </div>
                                             </Show>
                                         </section>
                                         <aside class="card">
                                             <Show when=move || has_headings>
-                                                <h2 class="panel-title">"Daftar isi"</h2>
+                                                <h2 class="panel-title">"Contents"</h2>
                                                 <For
                                                     each=move || {
                                                         open_doc()
@@ -406,7 +406,7 @@ pub fn NotesPage() -> impl IntoView {
                                                     }
                                                 />
                                             </Show>
-                                            <h2 class="panel-title panel-title-spaced">"Tugas terkait"</h2>
+                                            <h2 class="panel-title panel-title-spaced">"Related tasks"</h2>
                                             <Show
                                                 when=move || has_linked_tasks
                                                 fallback=move || { view! { <p class="muted">"No linked tasks yet."</p> } }
@@ -436,8 +436,8 @@ pub fn NotesPage() -> impl IntoView {
                         }
                         None => view! {
                             <div>
-                                <button class="btn" on:click=move |_| { editing.set(false); selected.set(None); }>"Kembali ke daftar"</button>
-                                <p class="muted" style="margin-top: 16px;">"Dokumen tidak ditemukan."</p>
+                                <button class="btn" on:click=move |_| { editing.set(false); selected.set(None); }>"Back to list"</button>
+                                <p class="muted" style="margin-top: 16px;">"Document not found."</p>
                             </div>
                         }.into_any(),
                     }
@@ -446,9 +446,9 @@ pub fn NotesPage() -> impl IntoView {
 
             <ConfirmModal
                 show=delete_show
-                title="Hapus dokumen ini?"
+                title="Delete this document?"
                 body="Document is deleted permanently. Linked tasks lose the link."
-                confirm_label="Hapus"
+                confirm_label="Delete"
                 on_confirm=Callback::new(move |_| {
                     if let Some(id) = delete_target.get() {
                         store.update(|s| { s.delete_document(&id); });

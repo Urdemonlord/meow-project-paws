@@ -75,7 +75,7 @@ use events::{diff_snapshots, StoreEvent};
 use futures_util::StreamExt;
 use hermes::{
     hermes_chat_prompt, hermes_chat_system_prompt, hermes_system_prompt, hermes_task_prompt,
-    sanitize_task_title_for_prompt, HermesClient,
+    HermesClient,
 };
 use iris::{parse_list_body, IrisClient};
 use paws_core::phase23::{ai_provider_for, AiAccountStatus, AiProvider};
@@ -3094,8 +3094,10 @@ async fn watch_telegram(state: AppState) {
 /// Open-task context lines for the Hermes chat prompt.
 /// Ranking matches core `open_tasks` (phase14): In Progress,
 /// then Review, then Todo, newest first inside each status,
-/// top five. Titles are sanitized so a stored title cannot
-/// forge extra context lines.
+/// top five. Short title, status, priority only: the task
+/// description never enters the Room chat prompt, and a
+/// brief-length stored title is cut by core `short_task_title`
+/// so it cannot forge context lines or flood the prompt.
 fn hermes_open_task_context(tasks: &[paws_core::Task], project_id: &str) -> String {
     let rank = |status: paws_core::TaskStatus| match status {
         paws_core::TaskStatus::InProgress => 0,
@@ -3116,9 +3118,10 @@ fn hermes_open_task_context(tasks: &[paws_core::Task], project_id: &str) -> Stri
         .take(5)
         .map(|(_, t)| {
             format!(
-                "- {} ({})",
-                sanitize_task_title_for_prompt(&t.title),
-                t.status.label()
+                "- {} ({}, prioritas {})",
+                paws_core::short_task_title(&t.title),
+                t.status.label(),
+                t.priority.label()
             )
         })
         .collect();
@@ -5797,6 +5800,41 @@ mod tests {
         assert!(titles[2].contains("Todo baru"), "{ctx}");
         assert!(titles[3].contains("Todo lama"), "{ctx}");
         assert!(!ctx.contains("Sudah beres"), "{ctx}");
+    }
+
+    // Arya, 13 Dec 2026: the Hermes Room prompt context must
+    // carry short title, status, priority only. A brief-length
+    // stored title and a long description stay out, so Hermes
+    // cannot dump them back into the Room.
+    #[test]
+    fn hermes_context_never_carries_description_or_brief() {
+        let mut store = MemoryStore::new();
+        let pid = store.add_project("Kirana");
+        let task_id = store.add_task(
+            &pid,
+            "Kritik Weblab v0.8 dari sudut implementasi, tanpa pujian umum. \
+             Proof: https://urdemonlord.github.io/las-jaya-steel/ dan kekurangan gate.",
+        );
+        store.update_task(
+            &task_id,
+            paws_core::TaskUpdate {
+                description: Some(
+                    "Deskripsi rahasia panjang https://contoh.invalid/deskripsi".to_string(),
+                ),
+                priority: Some(paws_core::Priority::High),
+                ..Default::default()
+            },
+        );
+        let ctx = hermes_open_task_context(&store.tasks(), &pid);
+        assert!(
+            ctx.contains("Kritik Weblab v0.8 dari sudut implementasi, tanpa pujian umum"),
+            "{ctx}"
+        );
+        assert!(ctx.contains("(Todo, prioritas High)"), "{ctx}");
+        assert!(!ctx.contains("https://"), "{ctx}");
+        assert!(!ctx.contains("Proof"), "{ctx}");
+        assert!(!ctx.contains("Deskripsi rahasia"), "{ctx}");
+        assert!(ctx.chars().count() < 160, "{ctx}");
     }
 
     async fn test_pool() -> SqlitePool {

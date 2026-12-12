@@ -142,12 +142,12 @@ fn start_sse(
                         set_window_prop("__paws_turn_progress", &data);
                     }
                     "turn.started" => {
-                        turn_progress.set((id.to_string(), "Agent mulai bekerja...".to_string()));
+                        turn_progress.set((id.to_string(), "Agent started working...".to_string()));
                     }
                     "turn.failed" => {
                         turn_progress.set((
                             id.to_string(),
-                            "Agent gagal atau kehabisan waktu.".to_string(),
+                            "Agent failed or ran out of time.".to_string(),
                         ));
                     }
                     "diff.ready" => {
@@ -238,39 +238,29 @@ fn start_sse(
     on_error.forget();
 }
 
-/// Theme saved in `localStorage` under `paws-theme`:
-/// `light`, `dark`, or `system` (default). `system` follows the
-/// OS `prefers-color-scheme` media query.
+/// Light is the only theme (design system v54; dark mode is
+/// deferred). Arya, 13 Dec 2026: a phone in system dark mode
+/// rendered the old warm brown dark tokens and read as
+/// off-system. Any saved `dark`/`system` value from an older
+/// build is ignored and overwritten with `light`.
 pub fn saved_theme() -> String {
-    web_sys::window()
-        .and_then(|w| w.local_storage().ok().flatten())
-        .and_then(|s| s.get_item("paws-theme").ok().flatten())
-        .unwrap_or_else(|| "system".to_string())
+    "light".to_string()
 }
 
-/// Apply a theme: persist it, then set `data-theme` on the
-/// document element (the dark tokens live under
-/// `[data-theme="dark"]` in style.css). Also pushes the change into
-/// the singlestage `ThemeProvider` (see `theme.rs`); the two stay in
-/// sync because there is still only this one setting.
-pub fn apply_theme(theme: &str) {
+/// Apply the light theme: persist it, set `data-theme="light"`,
+/// and push light into the singlestage `ThemeProvider`
+/// (see `theme.rs`). The argument is kept for call sites that
+/// still pass a name; only light exists.
+pub fn apply_theme(_theme: &str) {
     if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
-        let _ = storage.set_item("paws-theme", theme);
+        let _ = storage.set_item("paws-theme", "light");
     }
-    sync_theme_mode(theme);
-    let dark = match theme {
-        "dark" => true,
-        "light" => false,
-        _ => web_sys::window()
-            .and_then(|w| w.match_media("(prefers-color-scheme: dark)").ok().flatten())
-            .map(|m| m.matches())
-            .unwrap_or(false),
-    };
+    sync_theme_mode("light");
     if let Some(el) = web_sys::window()
         .and_then(|w| w.document())
         .and_then(|d| d.document_element())
     {
-        let _ = el.set_attribute("data-theme", if dark { "dark" } else { "light" });
+        let _ = el.set_attribute("data-theme", "light");
     }
 }
 
@@ -421,7 +411,7 @@ pub fn App() -> impl IntoView {
                             when=move || auth.get() == AuthState::Loading
                             fallback=move || view! { <LoginPage/> }
                         >
-                            <div class="auth-page"><p class="muted">"Memuat Paws..."</p></div>
+                            <div class="auth-page"><p class="muted">"Loading Paws..."</p></div>
                         </Show>
                     }
                 >
@@ -445,7 +435,7 @@ pub fn App() -> impl IntoView {
                         <Show when=move || stale_version.get()>
                             <div class="stale-banner" role="alert">
                                 <span>
-                                    <strong>"Versi Paws di tab ini sudah lama. "</strong>
+                                    <strong>"This tab runs an old Paws version. "</strong>
                                     "Reload to use the latest version."
                                 </span>
                                 <button on:click=move |_| sync::reload_page()>

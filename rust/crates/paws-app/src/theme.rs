@@ -106,7 +106,7 @@ pub const PAWS_THEME: SsTheme = SsTheme {
   --sidebar-accent: #2A2E35;
   --sidebar-accent-foreground: #FFFFFF;
   --sidebar-border: #31363F;
-  --sidebar-ring: #2B7FFF;
+  --sidebar-ring: #155DFC;
   --surface: #FFFFFF;
   --surface-foreground: #121212;
   --code: #FFFFFF;
@@ -120,42 +120,42 @@ pub const PAWS_THEME: SsTheme = SsTheme {
     ),
     dark: Cow::Borrowed(
         r#"
-  --background: #1E1A15;
-  --foreground: #F3EFE7;
-  --card: #2A251F;
-  --card-foreground: #F3EFE7;
-  --popover: #2A251F;
-  --popover-foreground: #F3EFE7;
+  --background: #FAF7F2;
+  --foreground: #121212;
+  --card: #FFFFFF;
+  --card-foreground: #121212;
+  --popover: #FFFFFF;
+  --popover-foreground: #121212;
   --primary: #155DFC;
   --primary-foreground: #FFFFFF;
-  --secondary: #332C24;
-  --secondary-foreground: #F3EFE7;
-  --muted: #A39A87;
-  --muted-foreground: #A39A87;
+  --secondary: #F3EFE7;
+  --secondary-foreground: #121212;
+  --muted: #6A6A6A;
+  --muted-foreground: #6A6A6A;
   --accent: #155DFC;
   --accent-foreground: #FFFFFF;
-  --destructive: #F87171;
-  --destructive-foreground: #221D17;
-  --border: #453B2F;
-  --input: #A39A87;
-  --ring: #93C5FD;
-  --sidebar: #232529;
-  --sidebar-foreground: #F3EFE7;
-  --sidebar-primary: #5865F2;
+  --destructive: #DC2626;
+  --destructive-foreground: #FFFFFF;
+  --border: #EBEBEB;
+  --input: #6A6A6A;
+  --ring: #155DFC;
+  --sidebar: #1F2227;
+  --sidebar-foreground: #D8D5CF;
+  --sidebar-primary: #155DFC;
   --sidebar-primary-foreground: #FFFFFF;
-  --sidebar-accent: #453B2F;
-  --sidebar-accent-foreground: #F3EFE7;
-  --sidebar-border: #453B2F;
-  --sidebar-ring: #93C5FD;
-  --surface: #2A251F;
-  --surface-foreground: #F3EFE7;
-  --code: #2A251F;
-  --code-foreground: #F3EFE7;
-  --code-highlight: #332C24;
-  --code-number: #A39A87;
-  --selection: #F3EFE7;
-  --selection-foreground: #221D17;
-  --warning: #F5B544;
+  --sidebar-accent: #2A2E35;
+  --sidebar-accent-foreground: #FFFFFF;
+  --sidebar-border: #31363F;
+  --sidebar-ring: #155DFC;
+  --surface: #FFFFFF;
+  --surface-foreground: #121212;
+  --code: #FFFFFF;
+  --code-foreground: #121212;
+  --code-highlight: #F3EFE7;
+  --code-number: #6A6A6A;
+  --selection: #155DFC;
+  --selection-foreground: #FFFFFF;
+  --warning: #B45309;
 "#,
     ),
 };
@@ -164,11 +164,9 @@ pub const PAWS_THEME: SsTheme = SsTheme {
 /// `light` / `dark` pass through, `system` becomes singlestage `auto`
 /// (follows the OS `prefers-color-scheme` query, same as Paws).
 pub fn paws_mode_initial() -> &'static str {
-    match saved_theme().as_str() {
-        "dark" => "dark",
-        "light" => "light",
-        _ => "auto",
-    }
+    // Light only; see app::saved_theme.
+    let _ = saved_theme();
+    "light"
 }
 
 thread_local! {
@@ -187,8 +185,8 @@ fn register_theme_mode(mode: RwSignal<Mode>) {
 
 /// Push a Paws theme change (`light` / `dark` / `system`) into the
 /// singlestage provider, if it is mounted. No-op before login.
-pub fn sync_theme_mode(theme: &str) {
-    let mode = Mode::from(theme);
+pub fn sync_theme_mode(_theme: &str) {
+    let mode = Mode::from("light");
     PAWS_THEME_MODE.with(|cell| {
         if let Some(signal) = *cell.borrow() {
             signal.set(mode);
@@ -205,6 +203,6 @@ pub fn ThemeModeSync() -> impl IntoView {
     let ctx = use_context::<ThemeProviderContext>()
         .expect("ThemeModeSync must render inside ThemeProvider");
     register_theme_mode(ctx.mode);
-    ctx.mode.set(Mode::from(saved_theme().as_str()));
+    ctx.mode.set(Mode::from("light"));
     view! { <></> }
 }

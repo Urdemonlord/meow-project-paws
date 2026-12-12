@@ -49,7 +49,7 @@ fn consequence(id: &str) -> String {
             "Email {mail} will be sent via IRIS. This cannot be undone."
         );
     }
-    "Tindakan ini akan dijalankan dan tidak bisa dibatalkan.".to_string()
+    "This action will run and cannot be undone.".to_string()
 }
 
 /// Persetujuan (FigCraft v8): one queue of risky agent actions
@@ -102,14 +102,14 @@ pub fn ApprovalsPage() -> impl IntoView {
     let form_busy = RwSignal::new(false);
     let confirm_delete = RwSignal::new(None::<String>);
     let agent_options = Signal::derive(move || {
-        let mut opts = vec![("".to_string(), "Semua agent".to_string())];
+        let mut opts = vec![("".to_string(), "All agents".to_string())];
         for a in store.with(|s| s.agents()) {
             opts.push((a.name.to_string(), a.name.to_string()));
         }
         opts
     });
     let project_options = Signal::derive(move || {
-        let mut opts = vec![("".to_string(), "Semua proyek".to_string())];
+        let mut opts = vec![("".to_string(), "All projects".to_string())];
         for p in store.with(|s| s.projects()) {
             opts.push((p.id.clone(), p.name.clone()));
         }
@@ -175,7 +175,7 @@ pub fn ApprovalsPage() -> impl IntoView {
 
     view! {
         <div class="page">
-            <PageHeader title="Persetujuan" subtitle="Tindakan agent yang menunggu keputusan Arya."/>
+            <PageHeader title="Approvals" subtitle="Agent actions waiting for Arya's decision."/>
             <p class="muted">"Risky actions always stop here. Nothing runs automatically. Deny wins over allow."</p>
 
             <PawsCard>
@@ -184,17 +184,17 @@ pub fn ApprovalsPage() -> impl IntoView {
                 </PawsCardHeader>
                 <PawsCardContent>
                 <p class="muted">"Fail-closed. Every risky action is judged and audited first. No matching rule means refused."</p>
-                <h3 class="panel-subtitle">"ATURAN"</h3>
+                <h3 class="panel-subtitle">"RULES"</h3>
                 <p class="muted">"Checked before every risky action. Deny wins. Empty or broken rules fail closed. Changes are audited."</p>
                 <div style="display: grid; gap: 8px; margin-bottom: 12px;">
-                    <PawsInput value=form_name placeholder="Nama aturan, mis. Routine boleh kirim email" aria_label="Nama aturan".to_string()/>
-                    <PawsInput value=form_tool placeholder="Tool, mis. send_mail" aria_label="Tool".to_string()/>
+                    <PawsInput value=form_name placeholder="Rule name, e.g. Routines may send email" aria_label="Rule name".to_string()/>
+                    <PawsInput value=form_tool placeholder="Tool, e.g. send_mail" aria_label="Tool".to_string()/>
                     <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                         <div style="flex: 1; min-width: 140px;">
-                            <PawsSelect value=form_effect options=Signal::derive(move || vec![("Allow".to_string(), "Izinkan".to_string()), ("Deny".to_string(), "Tolak".to_string())]) aria_label="Effect".to_string()/>
+                            <PawsSelect value=form_effect options=Signal::derive(move || vec![("Allow".to_string(), "Izinkan".to_string()), ("Deny".to_string(), "Reject".to_string())]) aria_label="Effect".to_string()/>
                         </div>
                         <div style="flex: 1; min-width: 140px;">
-                            <PawsSelect value=form_initiator options=Signal::derive(move || vec![("".to_string(), "Semua pemicu".to_string()), ("Person".to_string(), "person".to_string()), ("Routine".to_string(), "routine".to_string()), ("Agent".to_string(), "agent".to_string())]) aria_label="Pemicu".to_string()/>
+                            <PawsSelect value=form_initiator options=Signal::derive(move || vec![("".to_string(), "All triggers".to_string()), ("Person".to_string(), "person".to_string()), ("Routine".to_string(), "routine".to_string()), ("Agent".to_string(), "agent".to_string())]) aria_label="Trigger".to_string()/>
                         </div>
                     </div>
                     <div style="display: flex; gap: 8px; flex-wrap: wrap;">
@@ -202,15 +202,15 @@ pub fn ApprovalsPage() -> impl IntoView {
                             <PawsSelect value=form_agent options=agent_options aria_label="Agent".to_string()/>
                         </div>
                         <div style="flex: 1; min-width: 140px;">
-                            <PawsSelect value=form_project options=project_options aria_label="Proyek".to_string()/>
+                            <PawsSelect value=form_project options=project_options aria_label="Project".to_string()/>
                         </div>
                     </div>
-                    <PawsInput value=form_intent placeholder="Intent (opsional), mis. kirim-laporan" aria_label="Intent".to_string()/>
-                    <PawsInput value=form_pattern placeholder="Pola perintah (opsional), mis. kirim ke tim" aria_label="Pola perintah".to_string()/>
+                    <PawsInput value=form_intent placeholder="Intent (optional), e.g. send-report" aria_label="Intent".to_string()/>
+                    <PawsInput value=form_pattern placeholder="Command pattern (optional), e.g. send to the team" aria_label="Command pattern".to_string()/>
                     <div style="display: flex; gap: 8px; align-items: center;">
-                        <PawsButton disabled=form_busy on_click=Callback::new(submit_rule)>{move || if form_busy.get() { "Menyimpan…" } else if editing_id.get().is_some() { "Simpan perubahan" } else { "Tambah aturan" }}</PawsButton>
+                        <PawsButton disabled=form_busy on_click=Callback::new(submit_rule)>{move || if form_busy.get() { "Menyimpan…" } else if editing_id.get().is_some() { "Save changes" } else { "Add rule" }}</PawsButton>
                         <Show when=move || editing_id.get().is_some() fallback=|| ()>
-                            <PawsButton variant="secondary" on_click=Callback::new(move |_| clear_form())>"Batal"</PawsButton>
+                            <PawsButton variant="secondary" on_click=Callback::new(move |_| clear_form())>"Cancel"</PawsButton>
                         </Show>
                         <Show when=move || form_error.get().is_some() fallback=|| ()>
                             <span style="color: var(--danger);">{move || form_error.get().unwrap_or_default()}</span>
@@ -222,12 +222,12 @@ pub fn ApprovalsPage() -> impl IntoView {
                     key=|r| r.id.clone()
                     children=move |rule| {
                         let always = if rule.always_allow { " · Always-allow".to_string() } else { String::new() };
-                        let agent_text = rule.agent.clone().unwrap_or_else(|| "semua agent".to_string());
+                        let agent_text = rule.agent.clone().unwrap_or_else(|| "all agents".to_string());
                         let init_text = match rule.initiator {
                             Some(InitiatorKind::Person) => "person",
                             Some(InitiatorKind::Routine) => "routine",
                             Some(InitiatorKind::Agent) => "agent",
-                            None => "semua pemicu",
+                            None => "all triggers",
                         };
                         let edit_rule = rule.clone();
                         let delete_id = rule.id.clone();
@@ -235,7 +235,7 @@ pub fn ApprovalsPage() -> impl IntoView {
                         let delete_id3 = rule.id.clone();
                         view! {
                             <div class="list-row">
-                                <span class="list-row-title">{format!("{} · {}: {:?} {} untuk {} · pemicu {}{}", rule.name, rule.id, rule.effect, rule.tool, agent_text, init_text, always)}</span>
+                                <span class="list-row-title">{format!("{} · {}: {:?} {} for {} · trigger {}{}", rule.name, rule.id, rule.effect, rule.tool, agent_text, init_text, always)}</span>
                                 <span class="list-row-meta">{rule.pattern.clone().unwrap_or_default()}</span>
                                 <span style="display: flex; gap: 4px;">
                                     <PawsButton variant="secondary" size="sm" on_click=Callback::new(move |_| {
@@ -255,20 +255,20 @@ pub fn ApprovalsPage() -> impl IntoView {
                                         editing_id.set(Some(edit_rule.id.clone()));
                                         form_error.set(None);
                                         confirm_delete.set(None);
-                                    })>"Ubah"</PawsButton>
+                                    })>"Edit"</PawsButton>
                                     <PawsButton variant="danger" size="sm" on_click=Callback::new(move |_| {
                                         if confirm_delete.get().as_deref() == Some(delete_id.as_str()) {
                                             confirm_delete.set(None);
                                             let id = delete_id2.clone();
                                             leptos::task::spawn_local(async move {
                                                 if delete_policy_rule(&id).await.is_err() {
-                                                    form_error.set(Some("Gagal menghapus aturan.".to_string()));
+                                                    form_error.set(Some("Failed to delete the rule.".to_string()));
                                                 }
                                             });
                                         } else {
                                             confirm_delete.set(Some(delete_id.clone()));
                                         }
-                                    })>{move || if confirm_delete.get().as_deref() == Some(delete_id3.as_str()) { "Yakin hapus?" } else { "Hapus" }}</PawsButton>
+                                    })>{move || if confirm_delete.get().as_deref() == Some(delete_id3.as_str()) { "Delete for sure?" } else { "Delete" }}</PawsButton>
                                 </span>
                             </div>
                         }
@@ -292,7 +292,7 @@ pub fn ApprovalsPage() -> impl IntoView {
                             <div class="list-row">
                                 <PawsBadge text=entry.decision.label().to_string() tone=tone/>
                                 <span class="list-row-title">{format!("{} · {:?} · {} · {}", entry.tool, entry.initiator, redact_secrets(&entry.command).0, redact_secrets(&entry.reason).0)}</span>
-                                <span class="list-row-meta">{format!("aturan: {} · {}", entry.rule_id.clone().unwrap_or_default(), entry.time)}</span>
+                                <span class="list-row-meta">{format!("rule: {} · {}", entry.rule_id.clone().unwrap_or_default(), entry.time)}</span>
                             </div>
                         }
                     }
@@ -303,7 +303,7 @@ pub fn ApprovalsPage() -> impl IntoView {
             <p class="muted">
                 {move || {
                     let n = store.with(|s| s.pending_approval_count());
-                    format!("{n} menunggu keputusan")
+                    format!("{n} waiting for a decision")
                 }}
             </p>
 
@@ -333,7 +333,7 @@ pub fn ApprovalsPage() -> impl IntoView {
                                 </div>
                                 <h2 class="panel-title" style="margin-top: 8px;">{approval.title}</h2>
                                 <p class="muted">{approval.reason}</p>
-                                <p class="muted">{"Perintah persis: "}<code>{redact_secrets(&approval.command).0}</code></p>
+                                <p class="muted">{"Exact command: "}<code>{redact_secrets(&approval.command).0}</code></p>
                                 <div style="display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap;">
                                     <PawsButton on_click=Callback::new(move |_| {
                                         // Bump the sequence so the
@@ -346,7 +346,7 @@ pub fn ApprovalsPage() -> impl IntoView {
                                         confirming.set(Some((id_approve.clone(), seq)));
                                         confirm_show.set(true);
                                     })>"Setujui"</PawsButton>
-                                    <PawsButton variant="secondary" on_click=Callback::new(move |_| decide(id_reject.clone(), false))>"Tolak"</PawsButton>
+                                    <PawsButton variant="secondary" on_click=Callback::new(move |_| decide(id_reject.clone(), false))>"Reject"</PawsButton>
                                     <PawsButton variant="secondary" on_click=Callback::new(move |_| {
                                         let cmd = approval.command.clone();
                                         let tool = if cmd.starts_with("zapsend") { "send_transfer" } else if cmd.starts_with("sebarin") { "publish_social" } else if cmd.contains("email") { "send_mail" } else { "create_task" };
@@ -354,7 +354,7 @@ pub fn ApprovalsPage() -> impl IntoView {
                                         // live project, not the seed id.
                                         let pid = store.with(|st| st.projects().into_iter().next().map(|p| p.id).unwrap_or_default());
                                         store.update(|s| { s.set_always_allow(tool, &cmd, &pid); });
-                                    })>"Selalu izinkan (person; routine tetap ditolak)"</PawsButton>
+                                    })>"Always allow (person; routines still refused)"</PawsButton>
                                 </div>
                                 </PawsCardContent>
                             </PawsCard>
@@ -392,13 +392,13 @@ pub fn ApprovalsPage() -> impl IntoView {
                                 show=confirm_show
                                 title=title
                                 body=body
-                                confirm_label="Ya, setujui"
+                                confirm_label="Yes, approve"
                                 on_confirm=Callback::new(move |_| decide(confirm_id.clone(), true))
                             />
                         }
                         .into_any()
                     }
-                    None => view! { <p>"Item tidak ditemukan."</p> }.into_any(),
+                    None => view! { <p>"Item not found."</p> }.into_any(),
                 }
             }}
 
@@ -413,7 +413,7 @@ pub fn ApprovalsPage() -> impl IntoView {
                                 store.update(|s| { s.undo_approval(&id); });
                                 last_decision.set(None);
                             }>"Urungkan"</button>
-                            <button class="btn" on:click=move |_| last_decision.set(None)>"Tutup"</button>
+                            <button class="btn" on:click=move |_| last_decision.set(None)>"Close"</button>
                         }
                     }}
                 </div>
@@ -421,7 +421,7 @@ pub fn ApprovalsPage() -> impl IntoView {
 
             <PawsCard>
                 <PawsCardHeader>
-                    <PawsCardTitle>"Riwayat keputusan"</PawsCardTitle>
+                    <PawsCardTitle>"Decision history"</PawsCardTitle>
                 </PawsCardHeader>
                 <PawsCardContent>
                 <For

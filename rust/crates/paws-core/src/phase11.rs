@@ -235,9 +235,9 @@ pub enum VerificationVerdict {
 impl VerificationVerdict {
     pub fn label(&self) -> &'static str {
         match self {
-            VerificationVerdict::Pass => "Lolos",
-            VerificationVerdict::Review => "Perlu tinjauan",
-            VerificationVerdict::Blocked => "Ditolak",
+            VerificationVerdict::Pass => "Pass",
+            VerificationVerdict::Review => "Needs review",
+            VerificationVerdict::Blocked => "Rejected",
         }
     }
 }

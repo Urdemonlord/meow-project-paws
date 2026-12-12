@@ -86,7 +86,7 @@ impl ExternalAgentStatus {
     pub fn label(&self) -> &'static str {
         match self {
             ExternalAgentStatus::Pending => "Pending",
-            ExternalAgentStatus::Active => "Aktif",
+            ExternalAgentStatus::Active => "Active",
             ExternalAgentStatus::Revoked => "Dicabut",
         }
     }
@@ -341,7 +341,7 @@ impl MemoryStore {
         self.next_audit_num = next;
         self.policy_audit.push(PolicyAudit {
             id,
-            time: "baru saja".to_string(),
+            time: "just now".to_string(),
             tool: EXTERNAL_AGENT_SUBMIT_TOOL.to_string(),
             intent: String::new(),
             agent: agent_name.to_string(),
@@ -562,7 +562,7 @@ mod tests {
             sender_color: "#57534A".to_string(),
             is_agent: false,
             text: "Pesan lama".to_string(),
-            time: "baru saja".to_string(),
+            time: "just now".to_string(),
             created_at: 0,
             reply_to: None,
             pinned: false,
@@ -576,7 +576,7 @@ mod tests {
             sender_color: "#57534A".to_string(),
             is_agent: false,
             text: "Bukan agent".to_string(),
-            time: "baru saja".to_string(),
+            time: "just now".to_string(),
             created_at: 0,
             reply_to: None,
             pinned: false,

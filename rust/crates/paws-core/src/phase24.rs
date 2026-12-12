@@ -1,4 +1,4 @@
-//! Phase 24: OAuth for "Akun AI kamu" (contek 9Router).
+//! Phase 24: OAuth for "Your AI account" (contek 9Router).
 //!
 //! Design: `docs/PHASE24-OAUTH-DESIGN.md`. This module is the
 //! provider-constant + pure-function half: no HTTP, no DB, no

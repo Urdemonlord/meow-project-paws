@@ -3993,7 +3993,7 @@ mod tests {
         // persisted too.
         assert!(routine.next_due_epoch.unwrap() > (now + 7200) as i64);
         assert!(routine.next_run.contains("WIB"));
-        assert_eq!(routine.last_run, "baru saja");
+        assert_eq!(routine.last_run, "just now");
         assert_eq!(store.tasks().len(), 1);
         assert_eq!(store.queue_items().len(), 1);
         assert_eq!(

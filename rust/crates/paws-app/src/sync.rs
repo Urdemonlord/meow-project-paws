@@ -55,7 +55,7 @@ pub async fn fetch_state_json() -> Result<String, String> {
         .await
         .map_err(|e| e.to_string())?;
     if resp.status() == 401 {
-        return Err("login dulu".to_string());
+        return Err("log in first".to_string());
     }
     resp.text().await.map_err(|e| e.to_string())
 }
@@ -76,7 +76,7 @@ pub async fn push_state_json(json: &str) -> Result<String, String> {
         .await
         .map_err(|e| e.to_string())?;
     if resp.status() == 401 {
-        return Err("login dulu".to_string());
+        return Err("log in first".to_string());
     }
     if resp.status() == 409 {
         return Err("stale_snapshot".to_string());
@@ -106,7 +106,7 @@ pub async fn post_login(username: &str, password: &str) -> Result<(), String> {
         Err(body
             .get("error")
             .and_then(|v| v.as_str())
-            .unwrap_or("Login gagal")
+            .unwrap_or("Login failed")
             .to_string())
     }
 }
@@ -135,7 +135,7 @@ pub async fn post_setup(username: &str, password: &str) -> Result<(), String> {
         Err(body
             .get("error")
             .and_then(|v| v.as_str())
-            .unwrap_or("Setup gagal")
+            .unwrap_or("Setup failed")
             .to_string())
     }
 }
@@ -158,7 +158,7 @@ pub async fn post_logout() -> Result<(), String> {
 fn mail_error(body: &serde_json::Value) -> String {
     body.get("error")
         .and_then(|v| v.as_str())
-        .unwrap_or("IRIS gagal")
+        .unwrap_or("IRIS failed")
         .to_string()
 }
 
@@ -169,7 +169,7 @@ pub async fn fetch_mail_status() -> Result<serde_json::Value, String> {
         .await
         .map_err(|e| e.to_string())?;
     if resp.status() == 401 {
-        return Err("login dulu".to_string());
+        return Err("log in first".to_string());
     }
     let body: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
     if !resp.ok() {
@@ -184,7 +184,7 @@ pub async fn fetch_mail_list(folder: &str) -> Result<serde_json::Value, String> 
     let url = format!("/api/mail/messages?folder={folder}&limit=25");
     let resp = Request::get(&url).send().await.map_err(|e| e.to_string())?;
     if resp.status() == 401 {
-        return Err("login dulu".to_string());
+        return Err("log in first".to_string());
     }
     let body: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
     if !resp.ok() {
@@ -198,7 +198,7 @@ pub async fn fetch_mail_message(id: &str) -> Result<serde_json::Value, String> {
     let url = format!("/api/mail/messages/{id}");
     let resp = Request::get(&url).send().await.map_err(|e| e.to_string())?;
     if resp.status() == 401 {
-        return Err("login dulu".to_string());
+        return Err("log in first".to_string());
     }
     let body: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
     if !resp.ok() {
@@ -221,7 +221,7 @@ pub async fn post_mail_send(
         .await
         .map_err(|e| e.to_string())?;
     if resp.status() == 401 {
-        return Err("login dulu".to_string());
+        return Err("log in first".to_string());
     }
     let body: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
     if !resp.ok() {
@@ -259,7 +259,7 @@ pub async fn post_mail_seen(id: &str, seen: bool) -> Result<(), String> {
 fn social_error(body: &serde_json::Value) -> String {
     body.get("error")
         .and_then(|v| v.as_str())
-        .unwrap_or("Sebarin gagal")
+        .unwrap_or("Sebarin failed")
         .to_string()
 }
 
@@ -271,7 +271,7 @@ pub async fn fetch_social_status() -> Result<serde_json::Value, String> {
         .await
         .map_err(|e| e.to_string())?;
     if resp.status() == 401 {
-        return Err("login dulu".to_string());
+        return Err("log in first".to_string());
     }
     let body: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
     if !resp.ok() {
@@ -288,7 +288,7 @@ pub async fn fetch_social_accounts() -> Result<serde_json::Value, String> {
         .await
         .map_err(|e| e.to_string())?;
     if resp.status() == 401 {
-        return Err("login dulu".to_string());
+        return Err("log in first".to_string());
     }
     let body: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
     if !resp.ok() {
@@ -329,7 +329,7 @@ pub async fn post_social_cancel(id: &str) -> Result<(), String> {
 fn policy_error(body: &serde_json::Value) -> String {
     body.get("error")
         .and_then(|v| v.as_str())
-        .unwrap_or("gagal mengubah aturan Policy")
+        .unwrap_or("failed to change the Policy rule")
         .to_string()
 }
 
@@ -395,7 +395,7 @@ pub async fn delete_policy_rule(id: &str) -> Result<(), String> {
 fn zapsend_error(body: &serde_json::Value) -> String {
     body.get("error")
         .and_then(|v| v.as_str())
-        .unwrap_or("Zapsend gagal")
+        .unwrap_or("Zapsend failed")
         .to_string()
 }
 
@@ -408,7 +408,7 @@ pub async fn fetch_zapsend_status() -> Result<serde_json::Value, String> {
         .await
         .map_err(|e| e.to_string())?;
     if resp.status() == 401 {
-        return Err("login dulu".to_string());
+        return Err("log in first".to_string());
     }
     let body: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
     if !resp.ok() {
@@ -420,7 +420,7 @@ pub async fn fetch_zapsend_status() -> Result<serde_json::Value, String> {
 fn telegram_error(body: &serde_json::Value) -> String {
     body.get("error")
         .and_then(|v| v.as_str())
-        .unwrap_or("Telegram gagal")
+        .unwrap_or("Telegram failed")
         .to_string()
 }
 
@@ -435,7 +435,7 @@ pub async fn fetch_telegram_status() -> Result<serde_json::Value, String> {
         .await
         .map_err(|e| e.to_string())?;
     if resp.status() == 401 {
-        return Err("login dulu".to_string());
+        return Err("log in first".to_string());
     }
     let body: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
     if !resp.ok() {
@@ -450,14 +450,14 @@ pub async fn fetch_telegram_status() -> Result<serde_json::Value, String> {
 /// reachable, model, last_error, flight_queue_id } }`.
 /// Phase 13. Without `PAWS_RUNNER_TOKEN` the endpoint answers
 /// 503 and the error text says so; the Settings page shows
-/// "Belum dikonfigurasi" from that, never a fake status.
+/// "Not configured" from that, never a fake status.
 pub async fn fetch_runner_status() -> Result<serde_json::Value, String> {
     let resp = Request::get("/api/runner/status")
         .send()
         .await
         .map_err(|e| e.to_string())?;
     if resp.status() == 401 {
-        return Err("login dulu".to_string());
+        return Err("log in first".to_string());
     }
     let body: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
     if !resp.ok() {
@@ -469,7 +469,7 @@ pub async fn fetch_runner_status() -> Result<serde_json::Value, String> {
 fn runner_error(body: &serde_json::Value) -> String {
     body.get("error")
         .and_then(|v| v.as_str())
-        .unwrap_or("Runner gagal")
+        .unwrap_or("Runner failed")
         .to_string()
 }
 
@@ -486,7 +486,7 @@ pub async fn post_runner_hermes_toggle(enabled: bool) -> Result<serde_json::Valu
         .await
         .map_err(|e| e.to_string())?;
     if resp.status() == 401 {
-        return Err("login dulu".to_string());
+        return Err("log in first".to_string());
     }
     let body: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
     if !resp.ok() {
@@ -503,7 +503,7 @@ pub async fn fetch_zapsend_hosts() -> Result<serde_json::Value, String> {
         .await
         .map_err(|e| e.to_string())?;
     if resp.status() == 401 {
-        return Err("login dulu".to_string());
+        return Err("log in first".to_string());
     }
     let body: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
     if !resp.ok() {
@@ -520,7 +520,7 @@ pub async fn fetch_zapsend_outbox() -> Result<serde_json::Value, String> {
         .await
         .map_err(|e| e.to_string())?;
     if resp.status() == 401 {
-        return Err("login dulu".to_string());
+        return Err("log in first".to_string());
     }
     let body: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
     if !resp.ok() {
@@ -537,7 +537,7 @@ pub async fn fetch_zapsend_inbox() -> Result<serde_json::Value, String> {
         .await
         .map_err(|e| e.to_string())?;
     if resp.status() == 401 {
-        return Err("login dulu".to_string());
+        return Err("log in first".to_string());
     }
     let body: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
     if !resp.ok() {
@@ -556,7 +556,7 @@ pub async fn post_zapsend_discover(wait_secs: u64) -> Result<serde_json::Value, 
         .await
         .map_err(|e| e.to_string())?;
     if resp.status() == 401 {
-        return Err("login dulu".to_string());
+        return Err("log in first".to_string());
     }
     let body: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
     if !resp.ok() {
@@ -575,7 +575,7 @@ pub async fn post_zapsend_discover(wait_secs: u64) -> Result<serde_json::Value, 
 fn a2a_error(body: &serde_json::Value) -> String {
     body.get("error")
         .and_then(|v| v.as_str())
-        .unwrap_or("A2A gagal")
+        .unwrap_or("A2A failed")
         .to_string()
 }
 
@@ -587,7 +587,7 @@ pub async fn fetch_a2a_status() -> Result<serde_json::Value, String> {
         .await
         .map_err(|e| e.to_string())?;
     if resp.status() == 401 {
-        return Err("login dulu".to_string());
+        return Err("log in first".to_string());
     }
     let body: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
     if !resp.ok() {
@@ -607,7 +607,7 @@ pub async fn post_a2a_toggle(enabled: bool) -> Result<serde_json::Value, String>
         .await
         .map_err(|e| e.to_string())?;
     if resp.status() == 401 {
-        return Err("login dulu".to_string());
+        return Err("log in first".to_string());
     }
     let body: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
     if !resp.ok() {
@@ -625,7 +625,7 @@ pub async fn fetch_a2a_remotes() -> Result<serde_json::Value, String> {
         .await
         .map_err(|e| e.to_string())?;
     if resp.status() == 401 {
-        return Err("login dulu".to_string());
+        return Err("log in first".to_string());
     }
     let body: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
     if !resp.ok() {
@@ -649,7 +649,7 @@ pub async fn post_a2a_remote(card_url: &str, token: &str) -> Result<serde_json::
         .await
         .map_err(|e| e.to_string())?;
     if resp.status() == 401 {
-        return Err("login dulu".to_string());
+        return Err("log in first".to_string());
     }
     let resp_body: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
     if !resp.ok() {
@@ -666,7 +666,7 @@ pub async fn delete_a2a_remote(id: &str) -> Result<(), String> {
         .await
         .map_err(|e| e.to_string())?;
     if resp.status() == 401 {
-        return Err("login dulu".to_string());
+        return Err("log in first".to_string());
     }
     if resp.ok() {
         Ok(())
@@ -688,7 +688,7 @@ pub async fn fetch_external_agents() -> Result<serde_json::Value, String> {
         .await
         .map_err(|e| e.to_string())?;
     if resp.status() == 401 {
-        return Err("login dulu".to_string());
+        return Err("log in first".to_string());
     }
     let body: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
     if !resp.ok() {
@@ -722,7 +722,7 @@ pub async fn create_external_agent(
         .await
         .map_err(|e| e.to_string())?;
     if resp.status() == 401 {
-        return Err("login dulu".to_string());
+        return Err("log in first".to_string());
     }
     let resp_body: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
     if !resp.ok() {
@@ -743,7 +743,7 @@ pub async fn revoke_external_agent(id: &str) -> Result<serde_json::Value, String
         .await
         .map_err(|e| e.to_string())?;
     if resp.status() == 401 {
-        return Err("login dulu".to_string());
+        return Err("log in first".to_string());
     }
     let body: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
     if !resp.ok() {
@@ -763,7 +763,7 @@ pub async fn revoke_external_agent(id: &str) -> Result<serde_json::Value, String
 fn api21_error(body: &serde_json::Value) -> String {
     body.get("error")
         .and_then(|v| v.as_str())
-        .unwrap_or("gagal menghubungi server")
+        .unwrap_or("failed to reach the server")
         .to_string()
 }
 
@@ -795,7 +795,7 @@ async fn api21(
         _ => Request::get(url).send().await.map_err(|e| e.to_string())?,
     };
     if resp.status() == 401 {
-        return Err("login dulu".to_string());
+        return Err("log in first".to_string());
     }
     let value: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
     if resp.ok() {

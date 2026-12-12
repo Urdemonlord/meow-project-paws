@@ -420,7 +420,7 @@ mod tests {
         // due time advanced by exactly the jittered interval.
         let routine = store.routines().into_iter().find(|r| r.id == id).unwrap();
         assert_eq!(routine.failure_count, 0);
-        assert_eq!(routine.last_run, "baru saja");
+        assert_eq!(routine.last_run, "just now");
         assert_eq!(
             routine.next_due_epoch,
             Some(now as i64 + i64::from(routine_jittered_interval_minutes(&id, 60)) * 60)
@@ -684,7 +684,7 @@ mod tests {
         let merged = Snapshot::merge_server_created(&current, stale);
         let row = merged.routines.iter().find(|r| r.id == id).unwrap();
         assert!(row.next_due_epoch.unwrap() > now as i64, "due kept");
-        assert_eq!(row.last_run, "baru saja");
+        assert_eq!(row.last_run, "just now");
         assert!(row.next_run.contains("WIB"));
         // The server-created task survives through the linked
         // queue item (Phase 16 carve-out).

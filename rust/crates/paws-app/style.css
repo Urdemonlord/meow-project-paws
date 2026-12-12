@@ -1,8 +1,9 @@
-/* Paws design tokens, FigCraft v52 DS-01 (11 December 2026).
-   Warm paper plus one BoardUI blue accent. Sidebar app fill is
-   #1F2227; the legacy sidebar token #221D17 stays as --sidebar-legacy
-   for the DS header and old surfaces, not remapped. Dark tokens are
-   the DS-01 warm dark set under [data-theme="dark"]. */
+/* Paws design tokens, FigCraft v54 (11 December 2026).
+   Warm paper plus one blue accent #155DFC. Sidebar app fill is
+   #1F2227. Light is the only theme: dark mode is deferred by
+   decision, so no dark token set ships. Arya, 13 Dec 2026: his
+   phone in system dark mode rendered the old warm brown dark
+   tokens, which read as off-system. The app now forces light. */
 
 :root {
   --paper: #FAF7F2;
@@ -13,7 +14,7 @@
   --ink: #121212;
   --ink-2: #525252;
   --muted: #6A6A6A;
-  --accent: #2B7FFF;
+  --accent: #155DFC;
   --accent-text: #155DFC;
   --accent-soft: #EFF6FF;
   --blue-50: #EFF6FF;
@@ -80,29 +81,6 @@
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 }
 
-/* Dark tokens from FigCraft v3. Text variants are the lightened ones
-   (Arya #E8A15C, mus #6FC9DC, Meow #F08AA8, success #4ADE80,
-   warning #F5B544, danger #F87171, info #7CB3F5, muted #A39A87),
-   because the light member colors as text on dark fail WCAG AA. */
-[data-theme="dark"] {
-  --paper: #1E1A15;
-  --surface: #2A251F;
-  --surface-warm: #332C24;
-  --border: #453B2F;
-  --ink: #F3EFE7;
-  --ink-2: #D8CFC0;
-  --muted: #A39A87;
-  --accent-text: #6FC9DC;
-  --mus: #6FC9DC;
-  --meow: #F08AA8;
-  --arya: #E8A15C;
-  --success: #4ADE80;
-  --danger: #F87171;
-  --danger-text: #F87171;
-  --warning: #F5B544;
-  --info: #7CB3F5;
-  --sidebar-text: #F3EFE7;
-}
 
 * { box-sizing: border-box; }
 
@@ -324,7 +302,7 @@ kbd {
   background: var(--surface); color: var(--ink);
   border: 1px solid var(--border); border-radius: var(--radius-control);
 }
-.btn-primary { background: var(--accent); border-color: var(--accent); color: var(--ink); font-weight: 600; }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: #FFFFFF; font-weight: 600; }
 /* Phase 14.1: wajib-reload banner. Shown when this tab's build
    is older than the server (409 on push, or a newer snapshot
    version on re-fetch). Full-width, above the page content, so
@@ -341,22 +319,12 @@ kbd {
   background: var(--ink); color: var(--paper);
   border: 1px solid var(--ink); border-radius: var(--radius-control);
 }
-[data-theme="dark"] .stale-banner { background: #4A3A12; }
-[data-theme="dark"] .stale-banner button { background: #F3EFE7; color: #221D17; border-color: #F3EFE7; }
 .pill {
   padding: 6px 12px;
   background: var(--surface); color: var(--ink);
-  border: 1px solid var(--border); border-radius: 16px;
+  border: 1px solid var(--border); border-radius: 8px;
 }
 .pill-primary { background: var(--ink); color: #FFFFFF; border-color: var(--ink); font-weight: 600; }
-/* Dark theme: --ink flips light, so a light fill with white text
-   (pill-primary) and an accent fill with --ink text (btn-primary)
-   both lose all contrast. The danger badges have the same shape:
-   lightened danger as a fill with white text. Dark text on those
-   fills in dark mode only; light mode is untouched. */
-[data-theme="dark"] .pill-primary { color: #221D17; }
-[data-theme="dark"] .btn-primary { color: #221D17; }
-[data-theme="dark"] .nav-badge { color: #221D17; }
 .chip {
   display: inline-block;
   margin: 0 4px 4px 0; padding: 2px 8px;
@@ -381,7 +349,7 @@ kbd {
   display: inline-block;
   font-size: 11px; font-weight: 700; letter-spacing: 0.06em;
   color: var(--accent-text);
-  border: 1px solid var(--border); border-radius: 16px;
+  border: 1px solid var(--border); border-radius: 8px;
   padding: 2px 10px; margin-bottom: 8px;
 }
 .quick-actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -690,7 +658,7 @@ button:active, .btn:active, .pill:active, .icon-button:active { transform: scale
   margin-top: 6px;
   padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--surface);
   color: var(--ink);
 }
@@ -793,7 +761,7 @@ button:active, .btn:active, .pill:active, .icon-button:active { transform: scale
 .slack-brand strong { font-size: 15px; }
 .slack-search {
   display: flex; gap: 6px; align-items: center;
-  background: var(--slack-edge); border-radius: 6px; padding: 6px 8px; margin-bottom: 12px;
+  background: var(--slack-edge); border-radius: 8px; padding: 6px 8px; margin-bottom: 12px;
   color: var(--slack-secondary);
 }
 .slack-search input {
@@ -808,7 +776,7 @@ button:active, .btn:active, .pill:active, .icon-button:active { transform: scale
 .slack-section-label:first-of-type { margin-top: 0; }
 .slack-channel, .slack-thread {
   display: block; width: 100%; text-align: left;
-  background: transparent; border: 0; border-radius: 6px;
+  background: transparent; border: 0; border-radius: 8px;
   color: var(--slack-secondary); padding: 6px 8px; font-size: 13px;
 }
 .slack-channel:hover, .slack-thread:hover { background: var(--slack-chip); color: var(--slack-white); }
@@ -858,7 +826,7 @@ button:active, .btn:active, .pill:active, .icon-button:active { transform: scale
 }
 .slack-select {
   background: var(--slack-chip); color: var(--slack-white);
-  border: 1px solid var(--slack-edge); border-radius: 6px; padding: 6px 8px;
+  border: 1px solid var(--slack-edge); border-radius: 8px; padding: 6px 8px;
   font-size: 13px; font-family: var(--font-ui); max-width: 280px;
 }
 .slack-summary {
@@ -876,7 +844,7 @@ button:active, .btn:active, .pill:active, .icon-button:active { transform: scale
 }
 .slack-handoff {
   background: var(--slack-card); border-left: 3px solid var(--slack-blurple);
-  border-radius: 6px; padding: 8px 12px; margin: 8px 0; font-size: 13px;
+  border-radius: 8px; padding: 8px 12px; margin: 8px 0; font-size: 13px;
 }
 .slack-handoff-sub { display: block; color: var(--slack-secondary); font-size: 12px; margin-top: 2px; }
 .slack-diff-mini {
@@ -885,19 +853,19 @@ button:active, .btn:active, .pill:active, .icon-button:active { transform: scale
 }
 .slack-workingbar {
   background: var(--slack-working); color: var(--slack-working-text);
-  border-radius: 6px; padding: 8px 12px; margin: 8px 0; font-size: 13px;
+  border-radius: 8px; padding: 8px 12px; margin: 8px 0; font-size: 13px;
 }
 .slack-chips { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
 .slack-chip {
   display: inline-flex; gap: 6px; align-items: center;
   background: var(--slack-chip); color: var(--slack-white);
-  border: 1px solid var(--slack-edge); border-radius: 16px; padding: 6px 12px; font-size: 13px;
+  border: 1px solid var(--slack-edge); border-radius: 8px; padding: 6px 12px; font-size: 13px;
 }
 .slack-chip:hover { background: #46474C; }
 .slack-composer { display: flex; gap: 8px; align-items: center; }
 .slack-composer-input {
   flex: 1; min-width: 0; background: var(--slack-card); color: var(--slack-white);
-  border: 1px solid var(--slack-edge); border-radius: 6px; padding: 10px 12px;
+  border: 1px solid var(--slack-edge); border-radius: 8px; padding: 10px 12px;
   font-size: 13px; font-family: var(--font-ui); outline: none;
 }
 .slack-composer-input::placeholder { color: var(--slack-muted); }
@@ -910,24 +878,24 @@ button:active, .btn:active, .pill:active, .icon-button:active { transform: scale
 .slack-member-row { display: flex; gap: 8px; align-items: center; padding: 5px 0; font-size: 13px; }
 .slack-test-ok {
   background: var(--slack-add); color: var(--slack-add-text);
-  border-radius: 6px; padding: 8px 12px; margin: 8px 0; font-size: 13px;
+  border-radius: 8px; padding: 8px 12px; margin: 8px 0; font-size: 13px;
 }
 .slack-test-fail {
   background: var(--slack-del); color: var(--slack-del-text);
-  border-radius: 6px; padding: 8px 12px; margin: 8px 0; font-size: 13px;
+  border-radius: 8px; padding: 8px 12px; margin: 8px 0; font-size: 13px;
 }
 
 /* Phase 22: run a turn from the Diff page. */
 .slack-turn-run { border-top: 1px solid var(--slack-edge); margin-top: 16px; padding-top: 4px; }
 .slack-turn-prompt {
   width: 100%; box-sizing: border-box; background: var(--slack-card); color: var(--slack-white);
-  border: 1px solid var(--slack-edge); border-radius: 6px; padding: 10px 12px;
+  border: 1px solid var(--slack-edge); border-radius: 8px; padding: 10px 12px;
   font-size: 13px; font-family: var(--font-ui); outline: none; resize: vertical;
 }
 .slack-turn-prompt::placeholder { color: var(--slack-muted); }
 .slack-turn-progress {
   background: var(--slack-working); color: var(--slack-working-text);
-  border-radius: 6px; padding: 8px 12px; margin: 8px 0; font-size: 13px;
+  border-radius: 8px; padding: 8px 12px; margin: 8px 0; font-size: 13px;
   white-space: pre-wrap; word-break: break-word;
 }
 
@@ -965,7 +933,7 @@ button:active, .btn:active, .pill:active, .icon-button:active { transform: scale
 .slack-radio-sub { display: block; color: var(--slack-muted); font-size: 12px; font-weight: 400; }
 .slack-bypass-warning {
   background: var(--slack-working); color: var(--slack-working-text);
-  border-radius: 6px; padding: 8px 12px; margin: 8px 0; font-size: 13px;
+  border-radius: 8px; padding: 8px 12px; margin: 8px 0; font-size: 13px;
 }
 
 /* Diff view (v21): one block per file, add/del/context. */
@@ -1023,7 +991,7 @@ button:active, .btn:active, .pill:active, .icon-button:active { transform: scale
   .slack-left.open { transform: translateX(0); }
   .slack-right {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
-    max-height: 70dvh; border-radius: 12px 12px 0 0;
+    max-height: 70dvh; border-radius: 8px 8px 0 0;
     transform: translateY(100%); transition: transform 0.2s ease;
     box-shadow: 0 0 24px rgba(0, 0, 0, 0.5);
   }
@@ -1091,7 +1059,6 @@ button:active, .btn:active, .pill:active, .icon-button:active { transform: scale
   background: var(--gradient-primary); border-color: var(--blue-700);
   color: #FFFFFF; font-weight: 600;
 }
-[data-theme="dark"] .btn-primary { color: #FFFFFF; }
 .pill { border-radius: var(--radius-pill); border-color: var(--border-control); }
 .pill-primary { background: var(--gradient-primary); border-color: var(--blue-700); }
 .badge { border-radius: var(--radius-pill); padding: 2px 8px; }
@@ -1290,38 +1257,6 @@ button:active, .btn:active, .pill:active, .icon-button:active { transform: scale
 kbd { border-radius: var(--radius-kbd); border-color: var(--border-control); }
 .chip, .task-tag, .nav-tag { border-radius: var(--radius-chip); }
 
-/* B5: dark tokens measured, not inherited from light.
-   Badge soft pairs: success #4ADE80/#14532D 5.23, warning
-   #F5B544/#451A03 8.26, info #7CB3F5/#172554 6.73, danger
-   #F87171/#450A0A 5.84. Phase note ink-2 #D8CFC0 on the dark
-   warning soft is 9.70. Border control #A39A87 on dark surface
-   #2A251F is 5.44, above the 3:1 non-text floor. */
-[data-theme="dark"] {
-  --border-control: #A39A87;
-  --success-soft: #14532D;
-  --warning-soft: #451A03;
-  --info-soft: #172554;
-  --danger-soft: #450A0A;
-  --meow-soft: #4A1025;
-  /* White text on the old dark accent #2B7FFF measured 3.76:1,
-     below AA for normal text. #155DFC (blue-600, same as light
-     accent-text and dark primary) measures 5.25:1 with white. */
-  --accent: #155DFC;
-  --accent-soft: #172554;
-  --focus-inner: #1E1A15;
-  --focus-outer: #93C5FD;
-  --presence-online: #4ADE80;
-  --presence-working: #F5B544;
-  --presence-away: #B5BAC1;
-  --sidebar-bg: #232529;
-  --sidebar-muted: #B5BAC1;
-}
-[data-theme="dark"] .pill-primary { color: #FFFFFF; }
-[data-theme="dark"] .nav-badge { color: #FFFFFF; }
-[data-theme="dark"] .nav-badge-tasks { color: #1C1917; }
-[data-theme="dark"] .phase-note { color: var(--ink-2); border-color: var(--border-control); }
-[data-theme="dark"] .badge-warning { color: var(--warning); }
-[data-theme="dark"] .singlestage-badge-primary.paws-tone-warning { color: var(--warning); }
 
 /* B7: two-tone focus ring. The white inner ring reads on the
    blue active pill and the dark sidebar; the blue outer ring
@@ -1435,7 +1370,6 @@ button:disabled, .btn:disabled, .pill:disabled {
   cursor: not-allowed;
 }
 .presence-dot.offline { background: #6A6A6A; }
-[data-theme="dark"] .presence-dot.offline { background: #A39A87; }
 
 /* B2: keyboard-openable board surfaces. */
 .kanban-card { cursor: pointer; }
@@ -1520,15 +1454,6 @@ button:disabled, .btn:disabled, .pill:disabled {
   .bottom-nav-item.active {
     background: #EFF6FF; color: #155DFC;
     border-color: #155DFC; font-weight: 700;
-  }
-  [data-theme="dark"] .mobile-bottom-nav {
-    background: #232529; border-top-color: #31363F;
-  }
-  [data-theme="dark"] .bottom-nav-item { color: #B5BAC1; }
-  [data-theme="dark"] .bottom-nav-item:hover { background: #2B2D31; }
-  [data-theme="dark"] .bottom-nav-item:active { background: #38393E; }
-  [data-theme="dark"] .bottom-nav-item.active {
-    background: #5865F2; color: #FFFFFF; border-color: #5865F2;
   }
   /* N3: labels may wrap at 200 percent zoom and the bar grows;
      content reserves the grown height so nothing hides under
@@ -1657,14 +1582,10 @@ button:disabled, .btn:disabled, .pill:disabled {
 @media (max-width: 768px) {
   .bottom-nav-item:hover { background: transparent; }
   .bottom-nav-item.active:hover { background: #EFF6FF; }
-  [data-theme="dark"] .bottom-nav-item:hover { background: transparent; }
-  [data-theme="dark"] .bottom-nav-item.active:hover { background: #5865F2; }
 }
 @media (max-width: 768px) and (hover: hover) and (pointer: fine) {
   .bottom-nav-item:hover { background: var(--surface-warm); }
   .bottom-nav-item.active:hover { background: #EFF6FF; }
-  [data-theme="dark"] .bottom-nav-item:hover { background: #2B2D31; }
-  [data-theme="dark"] .bottom-nav-item.active:hover { background: #5865F2; }
 }
 
 /* M4: Live is a passive status, not a button. Dot plus text, no
@@ -1819,7 +1740,6 @@ button:disabled, .btn:disabled, .pill:disabled {
   .slack-right { border-radius: var(--radius-card) var(--radius-card) 0 0; }
   .slack-left, .slack-right { background: var(--surface); }
 }
-[data-theme="dark"] [data-shell="slack"] { --slack-blurple: #155DFC; }
 /* Workspace side column actions stack full width, never overflow. */
 .slack-right a.btn {
   display: flex; align-items: center; justify-content: center;
@@ -1893,3 +1813,84 @@ button:disabled, .btn:disabled, .pill:disabled {
 .message-agent .slack-message-text { margin-left: 0; }
 .slack-message-text img { max-width: 100%; height: auto; border-radius: var(--radius-card); }
 .slack-message-text code { border-radius: var(--radius-card); }
+
+/* Light-only shell + mobile layout fixes (Arya, 13 Dec 2026).
+   Screenshots: Project create buttons cut off on the right,
+   Delegate owner rows squeezed under their buttons, Board List
+   table columns crushed into vertical titles, panels narrower
+   than the screen. Root causes: grid tracks with auto minimums
+   (1fr = min-content), flex rows whose action cluster keeps its
+   max-content width, and a real table on a 390px screen. */
+:root { color-scheme: light; }
+html, body { overflow-x: clip; }
+.content { min-width: 0; }
+.grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.grid-3, .agent-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.room-layout { grid-template-columns: minmax(0, 1fr) 288px; }
+.grid-2 > *, .grid-3 > *, .agent-grid > *, .dash-panels > *,
+.stat-grid > *, .tasks-grid > *, .kanban > *, .room-layout > * { min-width: 0; }
+.card, .panel { max-width: 100%; }
+.page { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.page > * { min-width: 0; }
+img, video { max-width: 100%; }
+input, select, textarea { max-width: 100%; }
+.btn, .pill { white-space: normal; text-align: center; }
+
+/* Delegate owner rows: text first, actions below on phones,
+   never overlapping or squeezing the title. */
+.owner-row { flex-wrap: wrap; }
+.owner-main { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.owner-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+
+@media (max-width: 1024px) {
+  .grid-3, .agent-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .room-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 768px) {
+  .content { padding: 16px; }
+  .grid-2, .grid-3, .agent-grid, .dash-panels, .kanban {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .card, .panel { padding: 16px; width: 100%; }
+  .list-row { flex-wrap: wrap; }
+  .list-row-title { flex: 1 1 160px; overflow-wrap: anywhere; }
+  .list-row-meta { white-space: normal; }
+  .owner-actions { margin-left: 0; width: 100%; }
+  .owner-actions .btn { flex: 1 1 auto; }
+  .board-toolbar, .view-switcher, .board-actions { flex-wrap: wrap; }
+  .slack-form-grid, .slack-agent-grid, .slack-diff-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .slack-shell { grid-template-columns: minmax(0, 1fr); margin: 0; width: 100%; }
+
+  /* Board List and Table views become cards on phones: one
+     task per card, title full width, meta labelled below.
+     Applies to the singlestage table markup (.table). */
+  .table, .table thead, .table tbody, .table tr, .table td { display: block; width: 100%; }
+  .table thead { display: none; }
+  .table tr {
+    border: 1px solid var(--border); border-radius: var(--radius-card);
+    background: var(--surface); padding: 10px 12px; margin-bottom: 8px;
+  }
+  .table td {
+    border-bottom: none; padding: 2px 0;
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    overflow-wrap: anywhere;
+  }
+  .table td:first-child { font-size: 14px; padding-bottom: 6px; }
+  .board-list-table td:nth-child(2)::before { content: "Tag"; }
+  .board-list-table td:nth-child(3)::before { content: "Assignee"; }
+  .board-list-table td:nth-child(4)::before { content: "Priority"; }
+  .board-list-table td:nth-child(5)::before { content: "Due"; }
+  .board-list-table td:nth-child(6)::before { content: "Status"; }
+  .table td::before {
+    color: var(--muted); font-size: 11px; font-weight: 700;
+    letter-spacing: 0.04em; text-transform: uppercase; min-width: 72px;
+  }
+  .table td:first-child::before { content: none; }
+  .dash-table, .dash-table thead, .dash-table tbody,
+  .dash-table tr, .dash-table td { display: block; width: 100%; }
+  .dash-table thead { display: none; }
+  .dash-table tr { border-bottom: 1px solid var(--border); padding: 8px 0; }
+  .dash-table td { border-bottom: none; padding: 2px 0; }
+}

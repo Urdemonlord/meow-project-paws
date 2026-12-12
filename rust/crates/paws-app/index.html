@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
+<meta name="color-scheme" content="light"/>
 <title>Paws, Project and Agent Workspace System</title>
 <script>
-/* Phase 18: set data-theme before first paint, so a saved dark theme
-   does not flash light while the WASM app boots. Mirrors
-   app::apply_theme; reads localStorage only, no network, no font. */
+/* Light only (design system v54; dark mode deferred). A saved
+   dark/system value from an older build must not repaint the
+   shell, so this always sets light before first paint. */
 try {
-  var t = localStorage.getItem("paws-theme") || "system";
-  var dark = t === "dark" || (t !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
-  document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+  localStorage.setItem("paws-theme", "light");
+  document.documentElement.setAttribute("data-theme", "light");
 } catch (e) {}
 </script>
 <link rel="icon" type="image/png" href="/assets/paws-logo-c-512.png"/>

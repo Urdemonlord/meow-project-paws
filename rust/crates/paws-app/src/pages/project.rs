@@ -101,7 +101,7 @@ pub fn ProjectPage() -> impl IntoView {
                 let meta = if t.due.is_empty() {
                     t.status.label().to_string()
                 } else {
-                    format!("{} | jatuh tempo {}", t.status.label(), t.due)
+                    format!("{} | due {}", t.status.label(), t.due)
                 };
                 items.push((format!("Task \"{}\"", t.title), meta, t.id.clone()));
             }
@@ -115,43 +115,43 @@ pub fn ProjectPage() -> impl IntoView {
                 let name = project().map(|p| p.name).unwrap_or_default();
                 view! { <PageHeader title=name subtitle="Rooms, board, documents, agents, and activity."/> }
             }>
-                <PageHeader title="Belum ada proyek" subtitle="Buat proyek pertama dari Dashboard atau dari tombol di bawah."/>
+                <PageHeader title="No project yet" subtitle="Create the first project from Home or the button below."/>
                 <section class="card">
                     <p class="muted">"Workspace is empty. Start here."</p>
                     <button class="btn btn-primary" on:click={
                         let navigate = navigate_empty.clone();
                         move |_| {
                             let mut id = String::new();
-                            store.update(|s| id = s.add_project("Proyek baru"));
+                            store.update(|s| id = s.add_project("New project"));
                             navigate(&format!("/project/{id}"), Default::default());
                         }
-                    }>"Buat proyek pertama"</button>
+                    }>"Create the first project"</button>
                 </section>
             </Show>
 
             <Show when=move || has_project() fallback=|| ()>
             <section class="card project-hero">
                 <div class="project-hero-row">
-                    <span><strong>"Pemilik: "</strong>{move || project().map(|p| p.owner).unwrap_or_default()}</span>
+                    <span><strong>"Owner: "</strong>{move || project().map(|p| p.owner).unwrap_or_default()}</span>
                     {move || {
                         let status = project().map(|p| p.status).unwrap_or_default();
                         view! { <Badge text=status tone="success"/> }
                     }}
                     <span><strong>"Todo: "</strong>{move || count(TaskStatus::Todo)}</span>
-                    <span><strong>"Selesai: "</strong>{move || count(TaskStatus::Done)}</span>
+                    <span><strong>"Done: "</strong>{move || count(TaskStatus::Done)}</span>
                     <span><strong>"Rooms: "</strong>{move || rooms().len()}</span>
                 </div>
                 <span class="progress progress-wide">
                     <span class="progress-bar" style=move || format!("width: {}%", progress())/>
                 </span>
-                <span>{move || format!("{}% selesai", progress())}</span>
+                <span>{move || format!("{}% done", progress())}</span>
             </section>
             </Show>
 
             <div class="grid-2">
                 <section class="card">
                     <h2 class="panel-title">"Rooms"</h2>
-                    <p class="muted">{move || format!("{} room di proyek ini", rooms().len())}</p>
+                    <p class="muted">{move || format!("{} rooms in this project", rooms().len())}</p>
                     <For
                         each=rooms
                         key=|r| r.id.clone()
@@ -166,7 +166,7 @@ pub fn ProjectPage() -> impl IntoView {
                         }
                     />
                     <Show when=move || rooms().is_empty()>
-                        <p class="muted">"Belum ada room di proyek ini."</p>
+                        <p class="muted">"No rooms in this project yet."</p>
                     </Show>
                 </section>
 
@@ -208,12 +208,12 @@ pub fn ProjectPage() -> impl IntoView {
                         }
                     />
                     <Show when=move || tasks().is_empty()>
-                        <p class="muted">"Belum ada task di proyek ini."</p>
+                        <p class="muted">"No tasks in this project yet."</p>
                     </Show>
                     <p class="panel-foot">
                         {move || {
                             let href = format!("/project/{}/board", project_id());
-                            view! { <A href=href>"Buka board"</A> }
+                            view! { <A href=href>"Open board"</A> }
                         }}
                     </p>
                 </section>
@@ -222,7 +222,7 @@ pub fn ProjectPage() -> impl IntoView {
             <div class="grid-2">
                 <section class="card">
                     <h2 class="panel-title">"Documents"</h2>
-                    <p class="muted">{move || format!("{} dokumen di proyek ini", docs().len())}</p>
+                    <p class="muted">{move || format!("{} documents in this project", docs().len())}</p>
                     <For
                         each=docs
                         key=|d| d.id.clone()
@@ -239,12 +239,12 @@ pub fn ProjectPage() -> impl IntoView {
                         }
                     />
                     <Show when=move || docs().is_empty()>
-                        <p class="muted">"Belum ada dokumen di proyek ini."</p>
+                        <p class="muted">"No documents in this project yet."</p>
                     </Show>
                     <p class="panel-foot">
                         {move || {
                             let href = format!("/project/{}/notes", project_id());
-                            view! { <A href=href>"Buka dokumen"</A> }
+                            view! { <A href=href>"Open documents"</A> }
                         }}
                     </p>
                 </section>
@@ -253,11 +253,11 @@ pub fn ProjectPage() -> impl IntoView {
 
             <div class="grid-2">
                 <section class="card">
-                    <h2 class="panel-title">"Buat room"</h2>
+                    <h2 class="panel-title">"Create room"</h2>
                     <div style="display: flex; gap: 8px;">
                         <input
                             type="text"
-                            placeholder="Nama room baru..."
+                            placeholder="New room name..."
                             prop:value=move || new_room_name.get()
                             on:input=move |ev| new_room_name.set(event_target_value(&ev))
                             style="flex: 1; min-width: 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--ink);"
@@ -272,13 +272,13 @@ pub fn ProjectPage() -> impl IntoView {
                             store.update(|s| id = s.add_room(&pid, &name));
                             new_room_name.set(String::new());
                             navigate(&format!("/project/{pid}/room/{id}"), Default::default());
-                        }}>"Buat room"</button>
+                        }}>"Create room"</button>
                     </div>
-                    <h2 class="panel-title panel-title-spaced">"Buat task"</h2>
+                    <h2 class="panel-title panel-title-spaced">"Create task"</h2>
                     <div style="display: flex; gap: 8px;">
                         <input
                             type="text"
-                            placeholder="Judul task baru..."
+                            placeholder="New task title..."
                             prop:value=move || new_task_title.get()
                             on:input=move |ev| new_task_title.set(event_target_value(&ev))
                             style="flex: 1; min-width: 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--ink);"
@@ -292,13 +292,13 @@ pub fn ProjectPage() -> impl IntoView {
                             store.update(|s| { s.add_task(&pid, &title); });
                             new_task_title.set(String::new());
                             navigate(&format!("/project/{pid}/board"), Default::default());
-                        }}>"Buat task"</button>
+                        }}>"Create task"</button>
                     </div>
-                    <h2 class="panel-title panel-title-spaced">"Buat dokumen"</h2>
+                    <h2 class="panel-title panel-title-spaced">"Create document"</h2>
                     <div style="display: flex; gap: 8px;">
                         <input
                             type="text"
-                            placeholder="Judul dokumen baru..."
+                            placeholder="New document title..."
                             prop:value=move || new_doc_title.get()
                             on:input=move |ev| new_doc_title.set(event_target_value(&ev))
                             style="flex: 1; min-width: 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--ink);"
@@ -312,20 +312,20 @@ pub fn ProjectPage() -> impl IntoView {
                             store.update(|s| { s.add_document(&pid, &title); });
                             new_doc_title.set(String::new());
                             navigate(&format!("/project/{pid}/notes"), Default::default());
-                        }}>"Buat dokumen"</button>
+                        }}>"Create document"</button>
                     </div>
                 </section>
 
                 <section class="card">
-                    <h2 class="panel-title">"Hapus proyek"</h2>
+                    <h2 class="panel-title">"Delete project"</h2>
                     <p class="muted">"Deletes the project with all rooms, tasks, and documents. This cannot be undone."</p>
-                    <button class="btn" on:click=move |_| delete_show.set(true)>"Hapus proyek"</button>
+                    <button class="btn" on:click=move |_| delete_show.set(true)>"Delete project"</button>
                 </section>
             </div>
 
             <section class="card">
                 <h2 class="panel-title">"Agents"</h2>
-                <p class="muted">{move || format!("{} agent, {} aktif", agents().len(), active_agents())}</p>
+                <p class="muted">{move || format!("{} agents, {} active", agents().len(), active_agents())}</p>
                 <div class="agent-grid">
                     <For
                         each=agents
@@ -358,11 +358,11 @@ pub fn ProjectPage() -> impl IntoView {
                         }
                     />
                 </div>
-                <p class="panel-foot"><A href="/agents">"Buka Agent Directory"</A></p>
+                <p class="panel-foot"><A href="/agents">"Open Agent Directory"</A></p>
             </section>
 
             <section class="card">
-                <h2 class="panel-title">"Aktivitas"</h2>
+                <h2 class="panel-title">"Activity"</h2>
                 <p class="muted">"Derived from room messages and tasks."</p>
                 <For
                     each=activity
@@ -377,7 +377,7 @@ pub fn ProjectPage() -> impl IntoView {
                     }
                 />
                 <Show when=move || activity().is_empty()>
-                    <p class="muted">"Belum ada aktivitas di proyek ini."</p>
+                    <p class="muted">"No activity in this project yet."</p>
                 </Show>
             </section>
 
@@ -385,9 +385,9 @@ pub fn ProjectPage() -> impl IntoView {
 
             <ConfirmModal
                 show=delete_show
-                title="Hapus proyek ini?"
+                title="Delete this project?"
                 body="Project and all its content are deleted permanently."
-                confirm_label="Hapus"
+                confirm_label="Delete"
                 on_confirm=Callback::new({
                     let navigate = navigate.clone();
                     move |_| {

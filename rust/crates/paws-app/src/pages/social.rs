@@ -87,7 +87,7 @@ fn status_tone(status: &SocialPostStatus) -> &'static str {
 /// leaves Paws.
 ///
 /// Live status is honest, not demo: while `SEBARIN_API_KEY` is
-/// unset the server answers "Belum dikonfigurasi". When configured
+/// unset the server answers "Not configured". When configured
 /// but unreachable, the page shows the server's own error text
 /// instead of a hardcoded claim (Phase 10).
 #[component]
@@ -121,7 +121,7 @@ pub fn SocialPage() -> impl IntoView {
     let create_draft = move |_| {
         let text = content.get();
         if text.trim().is_empty() {
-            create_error.set(Some("Tulis dulu isi postingannya.".to_string()));
+            create_error.set(Some("Write the post first.".to_string()));
             return;
         }
         let ids = selected.get();
@@ -137,7 +137,7 @@ pub fn SocialPage() -> impl IntoView {
             created = s.add_social_post(&text, ids, platforms, when, "Komposer");
         });
         create_notice.set(Some(format!(
-            "Draft {created} dibuat, menunggu persetujuan di Persetujuan."
+            "Draft {created} created, waiting in Approvals."
         )));
         create_error.set(None);
         content.set(String::new());
@@ -166,7 +166,7 @@ pub fn SocialPage() -> impl IntoView {
 
     view! {
         <div class="page">
-            <PageHeader title="Sosial" subtitle="Jadwalkan dan publikasikan lewat Sebarin, setelah persetujuan."/>
+            <PageHeader title="Sosial" subtitle="Schedule and publish through Sebarin, after approval."/>
             <p class="muted">"Drafts wait in Approvals, then the server sends them to Sebarin."</p>
             <Show when=move || {
                 social_status.get().map(|st| {
@@ -187,18 +187,18 @@ pub fn SocialPage() -> impl IntoView {
                     <span class="list-row-title">"Status"</span>
                     <Show
                         when=move || social_status.get().is_some()
-                        fallback=move || view! { <Badge text="Memeriksa..." tone="info"/> }
+                        fallback=move || view! { <Badge text="Checking..." tone="info"/> }
                     >
                         {move || {
                             let st = social_status.get().unwrap_or_default();
                             let configured = st.get("configured").and_then(|v| v.as_bool()).unwrap_or(false);
                             let reachable = st.get("reachable").and_then(|v| v.as_bool()).unwrap_or(false);
                             if configured && reachable {
-                                view! { <Badge text="Terhubung" tone="success"/> }
+                                view! { <Badge text="Connected" tone="success"/> }
                             } else if configured {
-                                view! { <Badge text="Tidak terjangkau" tone="warning"/> }
+                                view! { <Badge text="Unreachable" tone="warning"/> }
                             } else {
-                                view! { <Badge text="Belum dikonfigurasi" tone="warning"/> }
+                                view! { <Badge text="Not configured" tone="warning"/> }
                             }
                         }}
                     </Show>
@@ -210,7 +210,7 @@ pub fn SocialPage() -> impl IntoView {
                 }>
                     <p class="muted">{move || {
                         let n = social_status.get().and_then(|st| st.get("account_count").and_then(|v| v.as_u64())).unwrap_or(0);
-                        format!("{n} akun terhubung di Sebarin")
+                        format!("{n} accounts connected in Sebarin")
                     }}</p>
                 </Show>
                 <Show when=move || {
@@ -235,16 +235,16 @@ pub fn SocialPage() -> impl IntoView {
             </section>
 
             <section class="card" style="margin-top: 16px;">
-                <h2 class="panel-title">"Buat draft"</h2>
+                <h2 class="panel-title">"Create draft"</h2>
                 <div style="display: flex; flex-direction: column; gap: 8px;">
                     <textarea
                         rows=4
-                        placeholder="Tulis postingan..."
+                        placeholder="Write a post..."
                         prop:value=move || content.get()
                         on:input=move |ev| content.set(event_target_value(&ev))
                     />
                     <label class="muted" style="font-size: 12px">
-                        "Jadwal (WIB, kosong berarti segera setelah disetujui)"
+                        "Schedule (WIB, empty means right after approval)"
                         <input
                             type="datetime-local"
                             prop:value=move || scheduled.get()
@@ -284,7 +284,7 @@ pub fn SocialPage() -> impl IntoView {
                         </div>
                     </Show>
                     <div style="display: flex; gap: 8px;">
-                        <button class="btn btn-primary" on:click=create_draft>"Buat draft"</button>
+                        <button class="btn btn-primary" on:click=create_draft>"Create draft"</button>
                     </div>
                     <Show when=move || create_notice.get().is_some()>
                         <p style="color: var(--success);">{move || create_notice.get().unwrap_or_default()}</p>
@@ -325,14 +325,14 @@ pub fn SocialPage() -> impl IntoView {
                         let content_text = post.content.clone();
                         let created_text = post.created_at.clone();
                         let platforms_text = if post.platforms.is_empty() {
-                            "akun belum dipilih".to_string()
+                            "no account chosen".to_string()
                         } else {
                             post.platforms.join(", ")
                         };
                         let schedule_text = post
                             .scheduled_at
                             .clone()
-                            .map(|w| format!(" · Jadwal: {w}"))
+                            .map(|w| format!(" · Schedule: {w}"))
                             .unwrap_or_default();
                         let sebarin_text = post
                             .sebarin_post_id
@@ -424,12 +424,12 @@ pub fn SocialPage() -> impl IntoView {
                                                     s.set_social_schedule(&draft_id_sched, when);
                                                 });
                                             }
-                                        >"Simpan jadwal"</button>
+                                        >"Save schedule"</button>
                                     </div>
                                 })}
                                 <div style="display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap;">
                                     {is_draft.then(|| view! {
-                                        <A href="/approvals" attr:class="btn btn-primary">"Lihat di Persetujuan"</A>
+                                        <A href="/approvals" attr:class="btn btn-primary">"View in Approvals"</A>
                                     })}
                                     {can_cancel_local.then(|| view! {
                                         <button
@@ -439,17 +439,17 @@ pub fn SocialPage() -> impl IntoView {
                                                     s.cancel_social_draft(&draft_id_cancel);
                                                 });
                                             }
-                                        >"Batalkan draft"</button>
+                                        >"Cancel draft"</button>
                                     })}
                                     {is_scheduled.then(|| view! {
                                         <button
                                             class="btn"
                                             on:click=move |_| cancel_scheduled(draft_id_server.clone())
-                                        >"Batalkan di Sebarin"</button>
+                                        >"Cancel on Sebarin"</button>
                                     })}
                                 </div>
                                 <p class="muted" style="font-size: 12px; margin-top: 8px;">
-                                    {format!("Persetujuan: {approval_text}")}
+                                    {format!("Approvals: {approval_text}")}
                                 </p>
                             </article>
                         }

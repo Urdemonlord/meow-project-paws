@@ -39,7 +39,7 @@ pub fn SkillsPage() -> impl IntoView {
 
     view! {
         <div class="page">
-            <PageHeader title="Skills & Memory" subtitle="Yang dipelajari agent dari pengalaman · memori yang bisa ditinjau"/>
+            <PageHeader title="Skills & Memory" subtitle="What agents learned from experience, reviewable memory"/>
             <p class="muted">"Tested skills are reused. Unreviewed memory is never used for decisions. Skills are versioned."</p>
 
             <div class="grid-2">
@@ -58,7 +58,7 @@ pub fn SkillsPage() -> impl IntoView {
                                 SkillStatus::Tested
                             };
                             let next_label = if skill.status == SkillStatus::Tested {
-                                "Tandai Baru"
+                                "Mark as new"
                             } else {
                                 "Tandai Teruji"
                             };
@@ -91,16 +91,16 @@ pub fn SkillsPage() -> impl IntoView {
                                         <button class="btn" style="margin-top: 4px;" on:click=move |_| {
                                             delete_target.set(Some(("skill".to_string(), skill_id_delete.clone())));
                                             delete_show.set(true);
-                                        }>"Hapus"</button>
+                                        }>"Delete"</button>
                                     </span>
                                 </div>
                             }
                         }
                     />
-                    <h3 class="panel-subtitle">"BUAT SKILL"</h3>
+                    <h3 class="panel-subtitle">"CREATE SKILL"</h3>
                     <p class="muted">"Add skills here and mark each Tested or New."</p>
                     <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                        <input type="text" placeholder="Nama skill baru" prop:value=move || new_skill_name.get() on:input=move |ev| new_skill_name.set(event_target_value(&ev))/>
+                        <input type="text" placeholder="New skill name" prop:value=move || new_skill_name.get() on:input=move |ev| new_skill_name.set(event_target_value(&ev))/>
                         <select prop:value=move || new_skill_agent.get() on:change=move |ev| new_skill_agent.set(event_target_value(&ev))>
                             <For each=move || store.with(|s| s.agents()) key=|a| a.id.to_string() children=move |a| {
                                 view! { <option value=a.name.to_string()>{a.name}</option> }
@@ -112,7 +112,7 @@ pub fn SkillsPage() -> impl IntoView {
                             let agent = new_skill_agent.get();
                             store.update(|st| { st.add_skill(&name, &agent); });
                             new_skill_name.set(String::new());
-                        }>"Buat skill"</button>
+                        }>"Create skill"</button>
                     </div>
                     <Show when=move || store.with(|s| s.agent_skills()).is_empty() fallback=|| ()>
                         <p class="muted">"No skills yet. Create the first above."</p>
@@ -120,7 +120,7 @@ pub fn SkillsPage() -> impl IntoView {
                 </section>
 
                 <section class="card">
-                    <h2 class="panel-title">"Memori"</h2>
+                    <h2 class="panel-title">"Memory"</h2>
                     <For
                         each=move || store.with(|s| s.memories())
                         key=|m| m.id.clone()
@@ -158,7 +158,7 @@ pub fn SkillsPage() -> impl IntoView {
                                         {move || if is_reviewed() {
                                             view! { <Badge text="Ditinjau" tone="success"/> }.into_any()
                                         } else {
-                                            view! { <Badge text="Belum ditinjau" tone=""/> }.into_any()
+                                            view! { <Badge text="Not reviewed" tone=""/> }.into_any()
                                         }}
                                         <Show when=move || !is_reviewed() fallback=|| ()>
                                             <br/>
@@ -172,30 +172,30 @@ pub fn SkillsPage() -> impl IntoView {
                                             let id = review_id.get_value();
                                             delete_target.set(Some(("memory".to_string(), id)));
                                             delete_show.set(true);
-                                        }>"Hapus"</button>
+                                        }>"Delete"</button>
                                     </span>
                                 </div>
                             }
                         }
                     />
-                    <h3 class="panel-subtitle">"TAMBAH MEMORI"</h3>
+                    <h3 class="panel-subtitle">"ADD MEMORY"</h3>
                     <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                        <input type="text" placeholder="Tulis memori baru..." prop:value=move || new_memory.get() on:input=move |ev| new_memory.set(event_target_value(&ev)) style="flex: 1; min-width: 160px;"/>
+                        <input type="text" placeholder="Write new memory..." prop:value=move || new_memory.get() on:input=move |ev| new_memory.set(event_target_value(&ev)) style="flex: 1; min-width: 160px;"/>
                         <button class="btn btn-primary" on:click=move |_| {
                             let text = new_memory.get().trim().to_string();
                             if text.is_empty() { return; }
                             store.update(|st| { st.add_memory(&text); });
                             new_memory.set(String::new());
-                        }>"Tambah memori"</button>
+                        }>"Add memory"</button>
                     </div>
                     <Show when=move || store.with(|s| s.memories()).is_empty() fallback=|| ()>
-                        <p class="muted">"Belum ada memori."</p>
+                        <p class="muted">"No memory yet."</p>
                     </Show>
                 </section>
             </div>
 
             <section class="card">
-                <h2 class="panel-title">"Revisi skill (version-guarded)"</h2>
+                <h2 class="panel-title">"Skill revision (version-guarded)"</h2>
                 <p class="muted">"Revisions must name the version read. Stale versions are rejected."</p>
                 <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                     <select prop:value=move || revise_skill_id.get() on:change=move |ev| revise_skill_id.set(event_target_value(&ev))>
@@ -203,8 +203,8 @@ pub fn SkillsPage() -> impl IntoView {
                             view! { <option value=sk.id.clone()>{format!("{} (v{})", sk.name, sk.version)}</option> }
                         }/>
                     </select>
-                    <input type="number" min="1" placeholder="Versi yang dibaca" prop:value=move || revise_version.get() on:input=move |ev| revise_version.set(event_target_value(&ev)) style="width: 120px;"/>
-                    <input type="text" placeholder="Nama revisi" prop:value=move || revise_name.get() on:input=move |ev| revise_name.set(event_target_value(&ev))/>
+                    <input type="number" min="1" placeholder="Version read" prop:value=move || revise_version.get() on:input=move |ev| revise_version.set(event_target_value(&ev)) style="width: 120px;"/>
+                    <input type="text" placeholder="Revision name" prop:value=move || revise_name.get() on:input=move |ev| revise_name.set(event_target_value(&ev))/>
                     <button class="btn btn-primary" on:click=move |_| {
                         // The select shows the first skill when the
                         // signal matches no option (e.g. a skill was
@@ -228,17 +228,17 @@ pub fn SkillsPage() -> impl IntoView {
                         };
                         let name = revise_name.get().trim().to_string();
                         let version: u32 = revise_version.get().trim().parse().unwrap_or(0);
-                        if name.is_empty() { revise_notice.set(Some("Nama revisi wajib diisi.".to_string())); return; }
+                        if name.is_empty() { revise_notice.set(Some("Revision name is required.".to_string())); return; }
                         let mut result = Ok(());
                         store.update(|st| { result = st.revise_skill(&id, version, &name); });
                         match result {
-                            Ok(()) => { revise_notice.set(Some(format!("Revisi tersimpan sebagai v{}.", version + 1))); revise_name.set(String::new()); }
+                            Ok(()) => { revise_notice.set(Some(format!("Revision saved as v{}.", version + 1))); revise_name.set(String::new()); }
                             Err(e) => revise_notice.set(Some(e)),
                         }
-                    }>"Revisi skill"</button>
+                    }>"Skill revision"</button>
                 </div>
                 {move || revise_notice.get().map(|n| view! { <p class="muted">{n}</p> })}
-                <h3 class="panel-subtitle">"RIWAYAT REVISI"</h3>
+                <h3 class="panel-subtitle">"REVISION HISTORY"</h3>
                 <For
                     each=move || store.with(|s| s.skill_revisions(&revise_skill_id.get()))
                     key=|r| format!("{}-v{}", r.id, r.version)
@@ -248,7 +248,7 @@ pub fn SkillsPage() -> impl IntoView {
                         view! {
                             <div class="list-row">
                                 <span class="list-row-title">{format!("{} · v{}", rev.name, rev.version)}</span>
-                                <button class="btn" on:click=move |_| { let id = id.clone(); store.update(|st| { st.install_skill_revision(&id, version); }); }>"Pasang revisi ini"</button>
+                                <button class="btn" on:click=move |_| { let id = id.clone(); store.update(|st| { st.install_skill_revision(&id, version); }); }>"Install this revision"</button>
                             </div>
                         }
                     }
@@ -256,10 +256,10 @@ pub fn SkillsPage() -> impl IntoView {
             </section>
 
             <section class="card">
-                <h2 class="panel-title">"Skill creator (draf)"</h2>
+                <h2 class="panel-title">"Skill creator (draft)"</h2>
                 <p class="muted">"Agent skill drafts save only when you press Save."</p>
                 <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                    <input type="text" placeholder="Nama skill baru" prop:value=move || draft_name.get() on:input=move |ev| draft_name.set(event_target_value(&ev))/>
+                    <input type="text" placeholder="New skill name" prop:value=move || draft_name.get() on:input=move |ev| draft_name.set(event_target_value(&ev))/>
                     <select prop:value=move || draft_agent.get() on:change=move |ev| draft_agent.set(event_target_value(&ev))>
                         <For each=move || store.with(|s| s.agents()) key=|a| a.id.to_string() children=move |a| {
                             view! { <option value=a.name.to_string()>{a.name}</option> }
@@ -271,7 +271,7 @@ pub fn SkillsPage() -> impl IntoView {
                         let agent = draft_agent.get();
                         store.update(|st| { st.create_skill_draft(&name, &agent); });
                         draft_name.set(String::new());
-                    }>"Buat draf"</button>
+                    }>"Create draft"</button>
                 </div>
                 <For
                     each=move || store.with(|s| s.skill_drafts())
@@ -280,8 +280,8 @@ pub fn SkillsPage() -> impl IntoView {
                         let id = draft.id.clone();
                         view! {
                             <div class="list-row">
-                                <span class="list-row-title">{format!("{} · {} · {}", draft.name, draft.agent, if draft.saved { "tersimpan" } else { "draf (belum tersimpan)" })}</span>
-                                <button class="btn" disabled=draft.saved on:click=move |_| { let id = id.clone(); store.update(|st| { st.save_skill_draft(&id); }); }>"Simpan"</button>
+                                <span class="list-row-title">{format!("{} · {} · {}", draft.name, draft.agent, if draft.saved { "tersimpan" } else { "draft (not saved)" })}</span>
+                                <button class="btn" disabled=draft.saved on:click=move |_| { let id = id.clone(); store.update(|st| { st.save_skill_draft(&id); }); }>"Save"</button>
                             </div>
                         }
                     }
@@ -301,35 +301,35 @@ pub fn SkillsPage() -> impl IntoView {
                         view! {
                             <div class="list-row">
                                 <span class="list-row-title">{format!("{} · server {}", tool.name, tool.server)}</span>
-                                <span class="list-row-meta">{if tool.loaded { "dimuat" } else { "belum dimuat" }}</span>
+                                <span class="list-row-meta">{if tool.loaded { "dimuat" } else { "not loaded" }}</span>
                                 <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
                                     <input
                                         type="checkbox"
                                         checked=move || store.with(|s| s.tool_requires_approval(&name_for_check))
-                                        aria-label=format!("Tool {} perlu persetujuan", name_for_label)
+                                        aria-label=format!("Tool {} needs approval", name_for_label)
                                         on:change=move |ev| {
                                             let checked = event_target_checked(&ev);
                                             store.update(|s| { s.set_tool_approval(&name_for_toggle, checked); });
                                         }
                                     />
-                                    <span>"Perlu persetujuan"</span>
+                                    <span>"Needs approval"</span>
                                 </label>
                             </div>
                         }
                     }
                 />
                 <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px;">
-                    <input type="text" placeholder="nama / kata kunci, mis. github" prop:value=move || mcp_query.get() on:input=move |ev| mcp_query.set(event_target_value(&ev))/>
+                    <input type="text" placeholder="name / keyword, e.g. github" prop:value=move || mcp_query.get() on:input=move |ev| mcp_query.set(event_target_value(&ev))/>
                     <button class="btn" on:click=move |_| {
                         let q = mcp_query.get();
                         store.update(|st| { st.load_mcp_tools_for_agent("Task Agent", &q); });
-                    }>"Muat tools untuk Task Agent"</button>
+                    }>"Load tools for Task Agent"</button>
                 </div>
-                <p class="muted">{move || format!("Dimuat untuk Task Agent: {}", store.with(|s| s.loaded_mcp_tools("Task Agent")).join(", "))}</p>
+                <p class="muted">{move || format!("Loaded for Task Agent: {}", store.with(|s| s.loaded_mcp_tools("Task Agent")).join(", "))}</p>
             </section>
 
             <section class="card">
-                <h2 class="panel-title">"Perintah 3 lapis"</h2>
+                <h2 class="panel-title">"3-layer command"</h2>
                 <p class="muted">"Dry-run only previews. It never executes side effects."</p>
                 <h3 class="panel-subtitle">"PAKET SKILL.md PER DOMAIN"</h3>
                 <For
@@ -346,7 +346,7 @@ pub fn SkillsPage() -> impl IntoView {
                 />
                 <label style="display: flex; gap: 6px; align-items: center;">
                     <input type="checkbox" checked=move || cmd_dry.get() on:change=move |ev| cmd_dry.set(event_target_checked(&ev))/>
-                    <span>"Dry-run (pratinjau saja)"</span>
+                    <span>"Dry run (preview only)"</span>
                 </label>
                 <For
                     each=move || store.with(|s| s.commands())
@@ -382,9 +382,9 @@ pub fn SkillsPage() -> impl IntoView {
 
             <ConfirmModal
                 show=delete_show
-                title="Hapus ini?"
-                body="Item dihapus permanen dan tidak bisa dikembalikan."
-                confirm_label="Hapus"
+                title="Delete this?"
+                body="The item is deleted permanently and cannot be restored."
+                confirm_label="Delete"
                 on_confirm=Callback::new(move |_| {
                     if let Some((kind, id)) = delete_target.get() {
                         store.update(|s| {
