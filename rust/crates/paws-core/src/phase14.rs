@@ -730,7 +730,15 @@ pub fn parse_hermes_task_answer(text: &str) -> Option<String> {
     let rest = first
         .strip_prefix("TASK:")
         .or_else(|| first.strip_prefix("Task:"))?;
-    let title = rest.trim().to_string();
+    // One line, capped like every other task title: a Hermes
+    // answer must not file a newline-stuffed or endless title.
+    let title: String = rest
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(120)
+        .collect();
     if title.is_empty() {
         None
     } else {
@@ -790,15 +798,53 @@ pub fn asks_what_next(text: &str) -> bool {
         "lanjutnya apa",
         "lanjut ke mana",
         "terus apa",
-        "mending apa",
-        "kerja apa",
-        "ngapain",
+        // Bare "mending apa" / "kerja apa" / "ngapain" hijack
+        // real questions ("mending apa, Postgres atau MySQL?",
+        // "kerja apa yang paling berat?", "ngapain pakai itu?"),
+        // so only the what-should-we-do forms count.
+        "mending apa nih",
+        "mending apa ya",
+        "mending lanjut apa",
+        "mending nerusin apa",
+        "mending ngapain",
+        "kerja apa nih",
+        "kerja apa ya",
+        "sekarang kerja apa",
+        "habis ini kerja apa",
+        "kita ngapain",
+        "enaknya ngapain",
+        "bagusnya ngapain",
+        "sekarang ngapain",
+        "habis ini ngapain",
         "mulai dari mana",
         "what next",
         "next apa",
     ]
     .iter()
-    .any(|phrase| low.contains(phrase))
+    .any(|phrase| contains_phrase(&low, phrase))
+}
+
+/// Substring match on word boundaries, so "kerja apa ya"
+/// does not fire inside "kerja apa yang paling berat".
+fn contains_phrase(text: &str, phrase: &str) -> bool {
+    let mut from = 0;
+    while let Some(pos) = text[from..].find(phrase) {
+        let start = from + pos;
+        let end = start + phrase.len();
+        let before_ok = text[..start]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !c.is_alphanumeric());
+        let after_ok = text[end..]
+            .chars()
+            .next()
+            .is_none_or(|c| !c.is_alphanumeric());
+        if before_ok && after_ok {
+            return true;
+        }
+        from = start + 1;
+    }
+    false
 }
 
 /// What processing one Room message did.
@@ -1544,6 +1590,8 @@ mod tests {
         );
         assert_eq!(parse_hermes_task_answer("TASK:   "), None);
         assert_eq!(parse_hermes_task_answer("Maksudmu task yang mana?"), None);
+        let long = format!("TASK: {}\r\nDetail", "a".repeat(200));
+        assert_eq!(parse_hermes_task_answer(&long).unwrap().chars().count(), 120);
     }
 
     #[test]
@@ -1775,6 +1823,15 @@ mod tests {
         // A real either-or question is not hijacked.
         assert!(!asks_what_next("bagusnya pakai Postgres atau MySQL?"));
         assert!(asks_what_next("bagusnya nerusin apa nih"));
+        // Real questions with the same words are not hijacked.
+        assert!(!asks_what_next("mending apa, Postgres atau MySQL?"));
+        assert!(!asks_what_next("kerja apa yang paling berat minggu ini?"));
+        assert!(!asks_what_next("ngapain pakai Postgres segala?"));
+        assert!(!asks_what_next("dia lagi ngapain di kantor?"));
+        // The what-should-we-do forms still count.
+        assert!(asks_what_next("mending apa nih"));
+        assert!(asks_what_next("sekarang kerja apa"));
+        assert!(asks_what_next("kita ngapain habis ini"));
     }
 
     #[test]

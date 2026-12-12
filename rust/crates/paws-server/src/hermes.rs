@@ -133,6 +133,23 @@ pub fn hermes_chat_system_prompt() -> String {
         .to_string()
 }
 
+/// Task title safe for a prompt context line: newlines and
+/// other control chars become spaces, whitespace collapses,
+/// capped at 120 chars. A stored title must not forge extra
+/// context lines or flood the prompt.
+pub fn sanitize_task_title_for_prompt(title: &str) -> String {
+    title
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(120)
+        .collect()
+}
+
 /// Phase 14: user prompt for one Room chat message to interpret.
 /// The message, its room and project, and the project's open
 /// tasks as context: no credentials, no secrets, no unrelated
@@ -415,6 +432,14 @@ mod tests {
         assert!(chat_user.contains("Perbaiki landing"));
         assert!(chat_system.contains("Tanpa pembuka Maaf"));
         assert!(chat_system.contains("usulkan kelanjutan konkret"));
+        assert_eq!(
+            sanitize_task_title_for_prompt("Judul\n- Palsu (Done)\t  spasi"),
+            "Judul - Palsu (Done) spasi"
+        );
+        assert_eq!(
+            sanitize_task_title_for_prompt(&"a".repeat(200)).chars().count(),
+            120
+        );
     }
 
     #[test]
