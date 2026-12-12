@@ -617,7 +617,7 @@ pub fn BoardPage() -> impl IntoView {
                             let col_empty = move || !visible_tasks().iter().any(|t| t.status == status);
                             view! {
                                 <h2 class="panel-title">{label} " (" {move || col_count()} ")"</h2>
-                                <PawsTable class="table">
+                                <PawsTable class="table board-list-table">
                                     <PawsTableHeader>
                                         <PawsTableRow>
                                             <PawsTableHead>"Title"</PawsTableHead>

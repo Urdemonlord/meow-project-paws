@@ -1878,11 +1878,11 @@ input, select, textarea { max-width: 100%; }
     overflow-wrap: anywhere;
   }
   .table td:first-child { font-size: 14px; padding-bottom: 6px; }
-  .table td:nth-child(2)::before { content: "Tag"; }
-  .table td:nth-child(3)::before { content: "Assignee"; }
-  .table td:nth-child(4)::before { content: "Priority"; }
-  .table td:nth-child(5)::before { content: "Due"; }
-  .table td:nth-child(6)::before { content: "Status"; }
+  .board-list-table td:nth-child(2)::before { content: "Tag"; }
+  .board-list-table td:nth-child(3)::before { content: "Assignee"; }
+  .board-list-table td:nth-child(4)::before { content: "Priority"; }
+  .board-list-table td:nth-child(5)::before { content: "Due"; }
+  .board-list-table td:nth-child(6)::before { content: "Status"; }
   .table td::before {
     color: var(--muted); font-size: 11px; font-weight: 700;
     letter-spacing: 0.04em; text-transform: uppercase; min-width: 72px;

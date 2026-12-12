@@ -1713,7 +1713,7 @@ pub trait WorkspaceStore {
 
     // Document mutations.
     /// Creates a document in a project. New documents start as status
-    /// `"Draf"`, tag `"Catatan"`, owner `"Arya"`, empty body, and
+    /// `"Draft"`, tag `"Catatan"`, owner `"Arya"`, empty body, and
     /// updated `"baru saja"`. Returns the new document id (`d7`, `d8`, ...).
     fn add_document(&mut self, project_id: &str, title: &str) -> String;
     /// Replaces a document body and marks it updated `"baru saja"`.
@@ -3651,7 +3651,7 @@ impl WorkspaceStore for MemoryStore {
             title: title.to_string(),
             owner: "Arya".to_string(),
             updated: "just now".to_string(),
-            status: "Draf".to_string(),
+            status: "Draft".to_string(),
             tag: "Catatan".to_string(),
             body: String::new(),
         });
@@ -7385,7 +7385,7 @@ mod tests {
         let id = store.add_document(&pid, "New document");
         assert_eq!(id, "d8");
         let doc = store.document(&id).unwrap();
-        assert_eq!(doc.status, "Draf");
+        assert_eq!(doc.status, "Draft");
         assert_eq!(doc.tag, "Catatan");
         assert_eq!(doc.owner, "Arya");
         assert!(doc.body.is_empty());

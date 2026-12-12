@@ -98,7 +98,7 @@ pub fn RoutinesPage() -> impl IntoView {
                 />
                 <button class="pill" class:pill-primary=move || filter.get() == RoutineFilter::All on:click=move |_| filter.set(RoutineFilter::All)>"All"</button>
                 <button class="pill" class:pill-primary=move || filter.get() == RoutineFilter::Active on:click=move |_| filter.set(RoutineFilter::Active)>"Active"</button>
-                <button class="pill" class:pill-primary=move || filter.get() == RoutineFilter::Inactive on:click=move |_| filter.set(RoutineFilter::Inactive)>"Nonaktif"</button>
+                <button class="pill" class:pill-primary=move || filter.get() == RoutineFilter::Inactive on:click=move |_| filter.set(RoutineFilter::Inactive)>"Inactive"</button>
             </div>
 
             <p class="muted">
@@ -202,7 +202,7 @@ pub fn RoutinesPage() -> impl IntoView {
                                                 store.update(|s| { s.set_routine_enabled(&toggle_id, checked); });
                                             }
                                         />
-                                        <span>{move || if is_enabled() { "Active" } else { "Nonaktif" }}</span>
+                                        <span>{move || if is_enabled() { "Active" } else { "Inactive" }}</span>
                                     </label>
                                 </div>
                             }

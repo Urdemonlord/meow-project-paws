@@ -569,7 +569,7 @@ pub fn parse_chat_message(text: &str, today: (i32, u32, u32)) -> ParsedChat {
         (&["penting"][..], Priority::High),
         (&["segera"][..], Priority::High),
         (&["nanti", "saja"][..], Priority::Low),
-        (&["no", "buru-buru"][..], Priority::Low),
+        (&["tidak", "buru-buru"][..], Priority::Low),
         (&["nanti"][..], Priority::Low),
         (&["santai"][..], Priority::Low),
     ] {
@@ -878,6 +878,9 @@ pub fn short_task_title(title: &str) -> String {
         }
     }
     let text = text.trim().trim_end_matches(['.', ',', ';', ':']).trim();
+    if text.is_empty() {
+        return "Untitled task".to_string();
+    }
     if text.chars().count() <= 80 {
         return text.to_string();
     }
@@ -2055,6 +2058,10 @@ mod tests {
         assert_eq!(
             short_task_title("https://contoh.invalid/x Perbaiki landing"),
             "Perbaiki landing"
+        );
+        assert_eq!(
+            short_task_title("https://contoh.invalid/x"),
+            "Untitled task"
         );
     }
 

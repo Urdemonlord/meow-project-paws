@@ -106,8 +106,8 @@ pub fn RoomPage() -> impl IntoView {
             .unwrap_or_default()
             .as_str()
         {
-            "Active" => "Active".to_string(),
-            "Done" => "Done".to_string(),
+            "Aktif" | "Active" => "Active".to_string(),
+            "Selesai" | "Done" => "Done".to_string(),
             other => other.to_string(),
         }
     };
