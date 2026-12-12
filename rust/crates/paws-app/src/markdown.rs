@@ -28,12 +28,18 @@ pub fn render_message_markdown(md: &str) -> String {
 /// Whether an image destination points off this origin and would be
 /// fetched automatically if emitted as an `img` tag.
 fn image_is_external(dest: &str) -> bool {
+    // Judge the destination the way the browser URL parser will:
+    // whitespace and C0 controls are stripped, and a backslash counts
+    // as a slash for special schemes, so `https:host/x.png`,
+    // `https:\\host\x.png`, and `/\host/x.png` all reach an external
+    // host even though none of them starts with `https://` or `//`.
     let cleaned: String = dest
         .chars()
-        .filter(|c| !c.is_whitespace() && *c != '\u{7f}')
+        .filter(|c| !c.is_whitespace() && !c.is_control())
+        .map(|c| if c == '\\' { '/' } else { c })
         .collect();
     let lower = cleaned.to_lowercase();
-    lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("//")
+    lower.starts_with("http:") || lower.starts_with("https:") || lower.starts_with("//")
 }
 
 /// Whether a link or image destination is safe to emit. Browsers
@@ -504,6 +510,17 @@ Dan `[[Arsitektur Paws]]` inline.
         // Same-origin relative images are not external and render.
         let html = render_message_markdown("![logo](/logo.png)");
         assert!(html.contains("<img src=\"/logo.png\""), "{html}");
+        // Browser URL parsing treats a special scheme without slashes
+        // and backslash separators as an external host too, so those
+        // forms must not slip through as a loaded img either.
+        for md in [
+            "![x](https:evil.example/x.png)",
+            "![x](https:\\\\evil.example\\\\x.png)",
+            "![x](/\\evil.example/x.png)",
+        ] {
+            let html = render_message_markdown(md);
+            assert!(!html.contains("<img"), "{md} -> {html}");
+        }
     }
 
     #[test]
