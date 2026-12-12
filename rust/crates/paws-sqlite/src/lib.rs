@@ -4901,7 +4901,7 @@ mod tests {
         assert_eq!(legacy.time, "baru saja");
         assert_eq!(
             paws_core::format_relative_time(legacy.created_at, paws_core::now_ms()),
-            "waktu tidak tercatat"
+            "time not recorded"
         );
     }
 }
