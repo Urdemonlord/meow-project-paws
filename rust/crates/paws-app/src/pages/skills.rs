@@ -40,7 +40,7 @@ pub fn SkillsPage() -> impl IntoView {
     view! {
         <div class="page">
             <PageHeader title="Skills & Memory" subtitle="Yang dipelajari agent dari pengalaman · memori yang bisa ditinjau"/>
-            <p class="muted">"Skill yang teruji dipakai ulang otomatis; yang baru ditandai. Memori yang belum ditinjau tidak dipakai agent untuk keputusan. Tiap skill berversi, revisi menolak versi basi, draf skill-creator hanya tersimpan saat tombol Simpan ditekan, MCP dimuat on-demand, dan perintah punya 3 lapis + dry-run."</p>
+            <p class="muted">"Tested skills are reused. Unreviewed memory is never used for decisions. Skills are versioned."</p>
 
             <div class="grid-2">
                 <section class="card">
@@ -98,7 +98,7 @@ pub fn SkillsPage() -> impl IntoView {
                         }
                     />
                     <h3 class="panel-subtitle">"BUAT SKILL"</h3>
-                    <p class="muted">"Founder bisa menambah skill langsung (status awal Baru) dan menandai Teruji/Baru di tiap kartu."</p>
+                    <p class="muted">"Add skills here and mark each Tested or New."</p>
                     <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                         <input type="text" placeholder="Nama skill baru" prop:value=move || new_skill_name.get() on:input=move |ev| new_skill_name.set(event_target_value(&ev))/>
                         <select prop:value=move || new_skill_agent.get() on:change=move |ev| new_skill_agent.set(event_target_value(&ev))>
@@ -115,7 +115,7 @@ pub fn SkillsPage() -> impl IntoView {
                         }>"Buat skill"</button>
                     </div>
                     <Show when=move || store.with(|s| s.agent_skills()).is_empty() fallback=|| ()>
-                        <p class="muted">"Belum ada skill. Buat yang pertama dari form di atas."</p>
+                        <p class="muted">"No skills yet. Create the first above."</p>
                     </Show>
                 </section>
 
@@ -151,7 +151,7 @@ pub fn SkillsPage() -> impl IntoView {
                                         <span class="muted">{memory.source}</span>
                                         <Show when=move || !is_reviewed() fallback=|| ()>
                                             <br/>
-                                            <span class="muted">"Memori ini tidak dipakai agent untuk keputusan sampai ditinjau."</span>
+                                            <span class="muted">"Not used for decisions until reviewed."</span>
                                         </Show>
                                     </div>
                                     <span style="text-align: right;">
@@ -196,7 +196,7 @@ pub fn SkillsPage() -> impl IntoView {
 
             <section class="card">
                 <h2 class="panel-title">"Revisi skill (version-guarded)"</h2>
-                <p class="muted">"Revisi wajib menyebut versi yang dibaca; versi basi ditolak. Revisi lama tersimpan; update library tidak mengubah salinan terpasang sampai Arya memasang revisi baru."</p>
+                <p class="muted">"Revisions must name the version read. Stale versions are rejected."</p>
                 <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                     <select prop:value=move || revise_skill_id.get() on:change=move |ev| revise_skill_id.set(event_target_value(&ev))>
                         <For each=move || store.with(|s| s.agent_skills()) key=|sk| sk.id.clone() children=move |sk| {
@@ -257,7 +257,7 @@ pub fn SkillsPage() -> impl IntoView {
 
             <section class="card">
                 <h2 class="panel-title">"Skill creator (draf)"</h2>
-                <p class="muted">"Draf skill buatan agent TIDAK tersimpan otomatis: hanya tersimpan saat Arya menekan tombol Simpan."</p>
+                <p class="muted">"Agent skill drafts save only when you press Save."</p>
                 <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                     <input type="text" placeholder="Nama skill baru" prop:value=move || draft_name.get() on:input=move |ev| draft_name.set(event_target_value(&ev))/>
                     <select prop:value=move || draft_agent.get() on:change=move |ev| draft_agent.set(event_target_value(&ev))>
@@ -290,7 +290,7 @@ pub fn SkillsPage() -> impl IntoView {
 
             <section class="card">
                 <h2 class="panel-title">"MCP (deferred loading)"</h2>
-                <p class="muted">"Registry hanya berisi nama; skema dimuat on-demand dengan load_tools(nama/kata kunci). Tidak ada server MCP sungguhan di sini, hanya registry + state load per agent. Centang 'Perlu persetujuan' (A4) pada satu tool: pemakaian tool itu oleh agent atau routine ditolak policy gateway, hanya orang yang boleh memakainya langsung. Tool tulis sudah dicentang dari awal."</p>
+                <p class="muted">"Names only. Schemas load on demand via load_tools. Tools marked approval-required are blocked for agents and routines."</p>
                 <For
                     each=move || store.with(|s| s.mcp_tools())
                     key=|t| t.name.clone()
@@ -330,7 +330,7 @@ pub fn SkillsPage() -> impl IntoView {
 
             <section class="card">
                 <h2 class="panel-title">"Perintah 3 lapis"</h2>
-                <p class="muted">"Shortcut / API / Raw. Dry-run hanya menampilkan pratinjau, tidak pernah mengeksekusi efek samping. Hasil memakai envelope JSON ok/data/meta (larksuite/cli)."</p>
+                <p class="muted">"Dry-run only previews. It never executes side effects."</p>
                 <h3 class="panel-subtitle">"PAKET SKILL.md PER DOMAIN"</h3>
                 <For
                     each=move || {
@@ -378,7 +378,7 @@ pub fn SkillsPage() -> impl IntoView {
                 {move || cmd_result.get().map(|r| view! { <p><code>{r}</code></p> })}
             </section>
 
-            <p class="muted">"Skill dan memori adalah milik workspace, ikut pindah kalau agent diganti model."</p>
+            <p class="muted">"Skills and memory belong to the workspace, not the model."</p>
 
             <ConfirmModal
                 show=delete_show

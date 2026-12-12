@@ -52,13 +52,13 @@ pub fn RoutinesPage() -> impl IntoView {
     view! {
         <div class="page">
             <PageHeader title="Routines" subtitle="Otomasi terjadwal · skill agent yang jalan sendiri"/>
-            <p class="muted">"Saklar tersimpan di server (SQLite). Routine tidak pernah mengirim pesan keluar, menghapus, atau membayar tanpa persetujuan, semua tindakan berisiko berhenti di Persetujuan."</p>
+            <p class="muted">"Routines never send, delete, or pay without approval."</p>
 
             <section class="card">
                 <h2 class="panel-title">"Guardrail routine"</h2>
-                <p class="muted">"Jadwal paling cepat 15 menit (di bawah itu ditolak). Maksimal 20 routine aktif; routine ke-21 dibuat nonaktif. 10 kegagalan berturut-turut mematikan routine otomatis dan menulis entri jurnal. Routine tidak pernah menyela turn yang sedang berjalan; bila agent-nya tidak tersedia, routine dilewati dan dijurnal."</p>
-                <p class="muted">"Watcher server memeriksa jadwal tiap 60 detik dan menjalankan routine yang sudah jatuh tempo lewat jalur delegasi normal: task dibuat di proyek pertama, diantrekan ke agent routine-nya, dan lewat policy gateway dulu (initiator Routine). Routine yang dimatikan otomatis tetap tampil di bawah dengan alasannya."</p>
-                <p class="muted">"Jitter jadwal (A17): tiap routine jalan sedikit lebih cepat atau lambat dari jadwalnya (plus/minus 10%, minimal 1 menit, tetap dari id routine yang sama) supaya routine tidak jalan berbarengan. Alasan kegagalan terakhir dan diagnosisnya tampil di tiap routine di bawah."</p>
+                <p class="muted">"Minimum interval 15 minutes. Max 20 active routines. 10 failures in a row disable a routine."</p>
+                <p class="muted">"Due routines run as normal delegated tasks, through the policy gateway."</p>
+                <p class="muted">"Schedules jitter by up to 10 percent so routines do not collide."</p>
                 <p class="muted">{move || {
                     let enabled = store.with(|s| s.routines().iter().filter(|r| r.enabled).count());
                     format!("Routine aktif: {} / 20", enabled)
@@ -167,7 +167,7 @@ pub fn RoutinesPage() -> impl IntoView {
                                         store.with(|st| st.routines().into_iter().find(|r| r.id == id).map(|r| !r.enabled && r.failure_count >= 10).unwrap_or(false))
                                     }>
                                         <div style="flex-basis: 100%; min-width: 0;">
-                                            <p style="margin: 0; color: var(--danger-text);">{"Dimatikan otomatis setelah 10 kegagalan beruntun. Aktifkan lagi secara manual bila masalahnya sudah diperbaiki; penghitung kegagalan direset ke 0 saat diaktifkan lagi."}</p>
+                                            <p style="margin: 0; color: var(--danger-text);">{"Disabled after 10 failures in a row. Re-enable manually to reset."}</p>
                                         </div>
                                     </Show>
                                     <Show when=move || {
@@ -224,7 +224,7 @@ pub fn RoutinesPage() -> impl IntoView {
                 </Show>
             </section>
 
-            <p class="muted">"Webhook trigger belum dipakai: routine di Paws hanya jalan dari jadwal, bukan dari event luar. Routine yang dimatikan tidak berjalan."</p>
+            <p class="muted">"Schedule only. Webhook triggers are not used yet."</p>
 
             <ConfirmModal
                 show=delete_show

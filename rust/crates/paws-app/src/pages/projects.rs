@@ -98,7 +98,7 @@ pub fn ProjectsPage() -> impl IntoView {
                     <div class="empty-state">
                         <img src="/assets/thinking.png" alt="" width=96 height=96/>
                         <h2>"No projects yet"</h2>
-                        <p>"Create your first project. Its rooms, board, documents, and agents will live together here."</p>
+                        <p>"Create your first project."</p>
                     </div>
                 </Show>
             </section>
@@ -116,7 +116,7 @@ pub fn ArchivedProjectsPage() -> impl IntoView {
             <section class="panel empty-state">
                 <img src="/assets/thinking.png" alt="" width=96 height=96/>
                 <h2>"No archived projects"</h2>
-                <p>"Archiving is not available yet. When it ships, projects you put away will wait here, ready to restore."</p>
+                <p>"Archiving is not available yet."</p>
                 <A href="/projects" attr:class="btn btn-primary new-project-btn">"Open Projects"</A>
             </section>
         </div>
@@ -214,7 +214,7 @@ pub fn RepositoryPage() -> impl IntoView {
             <section class="panel empty-state">
                 <img src="/assets/thinking.png" alt="" width=96 height=96/>
                 <h2>"No repository connected"</h2>
-                <p>"Paws does not read your code repositories yet. When that integration ships, connected repositories will appear here."</p>
+                <p>"Repository integration is not available yet."</p>
                 <A href="/projects" attr:class="btn btn-primary new-project-btn">"Open Projects"</A>
             </section>
         </div>

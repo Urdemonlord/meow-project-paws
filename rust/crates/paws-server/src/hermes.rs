@@ -123,15 +123,41 @@ pub fn hermes_task_prompt(title: &str, description: &str, project: &str, agent: 
 /// a task, signalled by a first line `TASK: <judul>`. It must
 /// never claim work was done.
 pub fn hermes_chat_system_prompt() -> String {
-    "Kamu adalah Meow, agent di Paws (workspace Arya). Arya mengirim satu pesan chat di Room yang tidak dikenali sebagai perintah task yang jelas. Jawab dalam Bahasa Indonesia, singkat dan jujur: jawab pertanyaannya kalau bisa, atau tanyakan klarifikasi yang spesifik kalau maksudnya belum jelas. Kalau pesan itu sebenarnya perintah membuat task yang jelas, jawab dengan baris pertama persis: TASK: <judul task>, lalu satu baris penjelasan singkat. Jangan karang hasil, jangan klaim sudah mengerjakan sesuatu yang tidak kamu kerjakan. Kamu TIDAK boleh mengirim email, mengirim file, atau menjalankan shell."
+    "Kamu adalah Meow, agent di Paws (workspace Arya). Arya mengirim satu pesan chat di Room yang tidak dikenali sebagai perintah task yang jelas. \
+    Jawab pendek dan luwes, Bahasa Indonesia santai, istilah teknis tetap English. Inti di kalimat pertama, hal biasa cukup 1 sampai 3 kalimat. \
+    Tanpa pembuka Maaf, tanpa basa-basi, tanpa recap, tanpa daftar buat hal sepele. \
+    Baca konteks task terbuka yang dikasih: kalau Arya nanya lanjut apa atau maksudnya ngambang, usulkan kelanjutan konkret dari konteks itu, jangan minta dia menjelaskan ulang. \
+    Kalau konteks kosong, tawarkan 2 sampai 3 pilihan pendek. \
+    Kalau pesan itu sebenarnya perintah membuat task yang jelas, jawab dengan baris pertama persis: TASK: <judul task>, lalu satu baris penjelasan singkat. \
+    Jangan karang hasil, jangan klaim sudah mengerjakan sesuatu yang tidak kamu kerjakan. Kamu TIDAK boleh mengirim email, mengirim file, atau menjalankan shell."
         .to_string()
 }
 
+/// Task title safe for a prompt context line: newlines and
+/// other control chars become spaces, whitespace collapses,
+/// capped at 120 chars. A stored title must not forge extra
+/// context lines or flood the prompt.
+pub fn sanitize_task_title_for_prompt(title: &str) -> String {
+    title
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(120)
+        .collect()
+}
+
 /// Phase 14: user prompt for one Room chat message to interpret.
-/// Only the message itself plus its room and project: no
-/// credentials, no secrets, no unrelated data.
-pub fn hermes_chat_prompt(message: &str, room: &str, project: &str) -> String {
-    format!("Room: {room}\nProyek: {project}\nPesan Arya:\n{message}")
+/// The message, its room and project, and the project's open
+/// tasks as context: no credentials, no secrets, no unrelated
+/// data.
+pub fn hermes_chat_prompt(message: &str, room: &str, project: &str, context: &str) -> String {
+    format!(
+        "Room: {room}\nProyek: {project}\nTask terbuka di proyek ini:\n{context}\nPesan Arya:\n{message}"
+    )
 }
 
 /// Parse a `/v1/chat/completions` answer into the assistant's
@@ -399,10 +425,21 @@ mod tests {
         let chat_system = hermes_chat_system_prompt();
         assert!(chat_system.contains("TASK: <judul task>"));
         assert!(chat_system.contains("Jangan karang hasil"));
-        let chat_user = hermes_chat_prompt("yang itu dong", "umum", "Kirana");
+        let chat_user = hermes_chat_prompt("yang itu dong", "umum", "Kirana", "- Perbaiki landing (Todo)");
         assert!(chat_user.contains("yang itu dong"));
         assert!(chat_user.contains("umum"));
         assert!(chat_user.contains("Kirana"));
+        assert!(chat_user.contains("Perbaiki landing"));
+        assert!(chat_system.contains("Tanpa pembuka Maaf"));
+        assert!(chat_system.contains("usulkan kelanjutan konkret"));
+        assert_eq!(
+            sanitize_task_title_for_prompt("Judul\n- Palsu (Done)\t  spasi"),
+            "Judul - Palsu (Done) spasi"
+        );
+        assert_eq!(
+            sanitize_task_title_for_prompt(&"a".repeat(200)).chars().count(),
+            120
+        );
     }
 
     #[test]

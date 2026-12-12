@@ -186,7 +186,7 @@ pub fn MailPage() -> impl IntoView {
                         st.record_manual_mail_send(&dest_record, &subj_record);
                     });
                     send_result.set(Some(format!(
-                        "Terkirim ke antrean IRIS (pending {pending_id}). Pesan jalan dari sweeper IRIS sesudah jeda batal 10 detik, dan masuk ke Sent. Tercatat di riwayat Persetujuan."
+                        "Queued in IRIS ({pending_id}). Sends after a 10 second undo window."
                     )));
                     to.set(String::new());
                     subject.set(String::new());
@@ -201,7 +201,7 @@ pub fn MailPage() -> impl IntoView {
     view! {
         <div class="page">
             <PageHeader title="Mail" subtitle="Inbox IRIS di Paws · baca, kirim, dan jadikan task."/>
-            <p class="muted">"Mail membaca dan mengirim lewat API webmail IRIS yang sudah diverifikasi dari sumber IRIS, lewat server Paws. Kirim dari agent atau routine selalu berhenti di Persetujuan dulu; kirim manual Arya di sini dicatat di riwayat Persetujuan."</p>
+            <p class="muted">"Mail goes through IRIS. Agent sends always wait in Approvals."</p>
 
             <Show
                 when=move || status.get().is_some()
@@ -212,14 +212,14 @@ pub fn MailPage() -> impl IntoView {
                     fallback=move || view! {
                         <section class="card">
                             <h2 class="panel-title">"IRIS belum dikonfigurasi"</h2>
-                            <p>"Server Paws belum punya kredensial IRIS, jadi inbox di sini kosong. Bukan demo, bukan data contoh."</p>
+                            <p>"No IRIS credentials yet, so the inbox is empty."</p>
                             <p>"Yang dibutuhkan di env server (lalu restart): "</p>
                             <ul>
                                 <li><code>"IRIS_MAILBOX_ID"</code>" — id mailbox IRIS"</li>
                                 <li><code>"IRIS_EMAIL"</code>" — alamat login mailbox"</li>
                                 <li><code>"IRIS_MAILBOX_PASSWORD"</code>" — kata sandi mailbox (tidak pernah ditulis di kode atau repo)"</li>
                             </ul>
-                            <p class="muted">"Login server ke IRIS live tidak butuh Turnstile: Turnstile dicabut 22 Nov 2026, jadi begitu kredensial di atas diisi dan server di-restart, panggilan live bisa jalan. Lihat INTEGRATIONS.md."</p>
+                            <p class="muted">"No Turnstile needed. Fill in credentials and restart the server."</p>
                             <button class="btn btn-primary" on:click=move |_| compose_open.update(|v| *v = !*v)>"Tulis email"</button>
                         </section>
                     }
@@ -327,7 +327,7 @@ pub fn MailPage() -> impl IntoView {
                                         <div>
                                             <pre style="white-space: pre-wrap; font-family: var(--font-ui); font-size: 13px;">{move || detail.get().and_then(|d| d.text_body).unwrap_or_default()}</pre>
                                             <Show when=move || detail.get().and_then(|d| d.html_body).map(|h| !h.trim().is_empty()).unwrap_or(false)>
-                                                <p class="muted">"Pesan ini juga punya versi HTML; Paws hanya menampilkan teks polos."</p>
+                                                <p class="muted">"HTML version exists. Showing plain text."</p>
                                             </Show>
                                             <Show when=move || detail.get().map(|d| !d.attachments.is_empty()).unwrap_or(false)>
                                                 <p class="muted">
@@ -363,7 +363,7 @@ pub fn MailPage() -> impl IntoView {
             <Show when=move || compose_open.get()>
                 <section class="card" style="margin-top: 16px;">
                     <h2 class="panel-title">"Tulis email"</h2>
-                    <p class="muted">{move || match status.get() { Some(s) if !status_bool(&s, "configured") => "IRIS belum dikonfigurasi di server, jadi kirim akan ditolak server sampai kredensial diisi. Tidak ada yang terkirim dan tidak ada yang tercatat.".to_string(), _ => "Kirim lewat IRIS dari mailbox yang terkonfigurasi. Pesan masuk antrean dengan jeda batal 10 detik, lalu masuk ke Sent IRIS.".to_string() }}</p>
+                    <p class="muted">{move || match status.get() { Some(s) if !status_bool(&s, "configured") => "IRIS is not configured. Sending will be rejected. Nothing was sent.".to_string(), _ => "Sends via IRIS after a 10 second undo window.".to_string() }}</p>
                     <div style="display: flex; flex-direction: column; gap: 8px;">
                         <input
                             type="text"

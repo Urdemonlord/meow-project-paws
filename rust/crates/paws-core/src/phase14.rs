@@ -730,7 +730,15 @@ pub fn parse_hermes_task_answer(text: &str) -> Option<String> {
     let rest = first
         .strip_prefix("TASK:")
         .or_else(|| first.strip_prefix("Task:"))?;
-    let title = rest.trim().to_string();
+    // One line, capped like every other task title: a Hermes
+    // answer must not file a newline-stuffed or endless title.
+    let title: String = rest
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(120)
+        .collect();
     if title.is_empty() {
         None
     } else {
@@ -773,6 +781,70 @@ pub fn chat_followup_title(text: &str) -> String {
     let mut chars = title.chars();
     let first_up: String = chars.next().unwrap().to_uppercase().collect();
     format!("{}{}", first_up, chars.as_str())
+}
+
+/// Arya, 13 Dec 2026: "bagusnya nerusin apa nih" got a stiff
+/// "Maaf, aku belum paham..." template. Asking what to continue
+/// is its own intent: the agent reads the room project context
+/// and proposes a concrete next step instead of asking Arya to
+/// explain again. Specific phrases only, so a real question
+/// like "bagusnya pakai Postgres atau MySQL" is not hijacked.
+pub fn asks_what_next(text: &str) -> bool {
+    let low = text.to_lowercase();
+    [
+        "nerusin apa",
+        "terusin apa",
+        "lanjut apa",
+        "lanjutnya apa",
+        "lanjut ke mana",
+        "terus apa",
+        // Bare "mending apa" / "kerja apa" / "ngapain" hijack
+        // real questions ("mending apa, Postgres atau MySQL?",
+        // "kerja apa yang paling berat?", "ngapain pakai itu?"),
+        // so only the what-should-we-do forms count.
+        "mending apa nih",
+        "mending apa ya",
+        "mending lanjut apa",
+        "mending nerusin apa",
+        "mending ngapain",
+        "kerja apa nih",
+        "kerja apa ya",
+        "sekarang kerja apa",
+        "habis ini kerja apa",
+        "kita ngapain",
+        "enaknya ngapain",
+        "bagusnya ngapain",
+        "sekarang ngapain",
+        "habis ini ngapain",
+        "mulai dari mana",
+        "what next",
+        "next apa",
+    ]
+    .iter()
+    .any(|phrase| contains_phrase(&low, phrase))
+}
+
+/// Substring match on word boundaries, so "kerja apa ya"
+/// does not fire inside "kerja apa yang paling berat".
+fn contains_phrase(text: &str, phrase: &str) -> bool {
+    let mut from = 0;
+    while let Some(pos) = text[from..].find(phrase) {
+        let start = from + pos;
+        let end = start + phrase.len();
+        let before_ok = text[..start]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !c.is_alphanumeric());
+        let after_ok = text[end..]
+            .chars()
+            .next()
+            .is_none_or(|c| !c.is_alphanumeric());
+        if before_ok && after_ok {
+            return true;
+        }
+        from = start + 1;
+    }
+    false
 }
 
 /// What processing one Room message did.
@@ -897,7 +969,7 @@ impl MemoryStore {
                 command: message_text.to_string(),
             });
             let reply = format!(
-                "Task \"{}\" ({}) sudah dibuat di Board {} dan masuk Review, karena aksinya sensitif. Aku tidak menjalankannya sebelum kamu menyetujuinya di Persetujuan.",
+                "Task \"{}\" ({}) dibuat di Board {} dan masuk Review. Aksinya sensitif, jadi belum kujalankan. Setujui di Persetujuan kalau mau lanjut.",
                 title, task_id, project_name
             );
             let reply_id = self.add_message(room_id, "mus", &reply, Some(message_id));
@@ -926,7 +998,7 @@ impl MemoryStore {
             .map(|q| q.id.clone());
         let sender = chat_reply_sender(runner);
         let mut reply = format!(
-            "Task dibuat: \"{}\" ({}) di Board {}. {} ditugaskan, progresnya muncul di Room ini saat dikerjakan.",
+            "Task dibuat: \"{}\" ({}) di Board {}. {} yang kerjakan, progresnya muncul di Room ini.",
             title, task_id, project_name, agent_name
         );
         if let Some(due) = &parsed.due {
@@ -949,6 +1021,76 @@ impl MemoryStore {
             task_id,
             queue_id,
             reply_id,
+        }
+    }
+
+    /// Open tasks of one project, most relevant first: In
+    /// Progress, then Review, then Todo, newest first inside
+    /// each status. This is the context a what-next or unclear
+    /// reply proposes from, never invented work.
+    fn open_tasks(&self, project_id: &str) -> Vec<(String, TaskStatus)> {
+        let rank = |status: TaskStatus| match status {
+            TaskStatus::InProgress => 0,
+            TaskStatus::Review => 1,
+            TaskStatus::Todo => 2,
+            TaskStatus::Done => 3,
+        };
+        let mut open: Vec<(usize, String, TaskStatus)> = self
+            .tasks
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| t.project_id == project_id && t.status != TaskStatus::Done)
+            .map(|(i, t)| (i, t.title.clone(), t.status))
+            .collect();
+        open.sort_by(|a, b| rank(a.2).cmp(&rank(b.2)).then(b.0.cmp(&a.0)));
+        open.into_iter().map(|(_, title, status)| (title, status)).collect()
+    }
+
+    /// Concrete continuation proposal for "bagusnya nerusin
+    /// apa nih": name the open work, offer the alternative,
+    /// keep it to two short sentences. Empty context offers
+    /// three short starting points instead.
+    fn what_next_reply(&self, project_id: &str, project_name: &str) -> String {
+        let open = self.open_tasks(project_id);
+        let state = |status: TaskStatus| match status {
+            TaskStatus::InProgress => "lagi jalan",
+            TaskStatus::Review => "tinggal review",
+            _ => "masih antre",
+        };
+        match open.as_slice() {
+            [] => format!(
+                "Di {project_name} belum ada task jalan. Mulai dari mana: bikin task baru, rapikan Board, atau cek dokumen terakhir?"
+            ),
+            [(title, _)] => format!(
+                "Nerusin \"{title}\" aja, itu satu-satunya yang belum beres di {project_name}. Gas kubuatkan task lanjutannya?"
+            ),
+            [(first, first_status), (second, second_status), ..] => format!(
+                "Nerusin \"{first}\" aja, itu {}. Alternatifnya \"{second}\" yang {}. Mau yang mana?",
+                state(*first_status),
+                state(*second_status)
+            ),
+        }
+    }
+
+    /// Unclear message reply: short, no apology opener, no
+    /// generic example. Points at the real open work when
+    /// there is any, else offers short choices.
+    fn unclear_reply(&self, project_id: &str, question: bool) -> String {
+        let open = self.open_tasks(project_id);
+        match (question, open.first()) {
+            (true, Some((title, _))) => format!(
+                "Itu belum bisa kujawab langsung dari Room. Kubuatkan task buat dicek, atau bahas \"{title}\" dulu?"
+            ),
+            (true, None) => {
+                "Itu belum bisa kujawab langsung dari Room. Kubuatkan task buat dicek?".to_string()
+            }
+            (false, Some((title, _))) => {
+                format!("Belum nangkep. Ini soal \"{title}\", atau hal baru?")
+            }
+            (false, None) => {
+                "Belum nangkep. Mau bikin task, nanya status, atau lanjutin yang terakhir?"
+                    .to_string()
+            }
         }
     }
 
@@ -1026,7 +1168,7 @@ impl MemoryStore {
                 outcome(action)
             }
             ChatIntentKind::Greeting => {
-                let reply = "Hai Arya. Ada yang bisa kubantu? Ketik saja, misalnya \"buatkan task perbaiki landing Kirana besok\", nanti kubuatkan tasknya di Board.".to_string();
+                let reply = "Hai Arya. Mau kerjakan apa?".to_string();
                 let reply_id = self.add_message(&room_id, "mus", &reply, Some(message_id));
                 self.record_chat_intent(ChatIntentRecord {
                     message_id: message_id.to_string(),
@@ -1040,6 +1182,31 @@ impl MemoryStore {
                 outcome(ChatAction::Replied { reply_id })
             }
             ChatIntentKind::Question | ChatIntentKind::Ambiguous => {
+                // "Bagusnya nerusin apa nih": propose from the
+                // project context, never ask Arya to explain
+                // again and never file a junk task for it. Runs
+                // before the @mus task path and Hermes, so every
+                // handler gets the same concrete answer.
+                if asks_what_next(&message.text) && !parsed.sensitive {
+                    let reply = self.what_next_reply(&project_id, &project_name);
+                    let sender = if parsed.handler == Some(RunnerId::Hermes) {
+                        "Meow"
+                    } else {
+                        "mus"
+                    };
+                    let reply_id =
+                        self.add_message(&room_id, sender, &reply, Some(message_id));
+                    self.record_chat_intent(ChatIntentRecord {
+                        message_id: message_id.to_string(),
+                        room_id,
+                        intent: parsed.kind,
+                        status: ChatIntentStatus::Answered,
+                        task_id: None,
+                        queue_id: None,
+                        reply_message_id: Some(reply_id.clone()),
+                    });
+                    return outcome(ChatAction::Replied { reply_id });
+                }
                 // Phase 17: a message that names mus goes to mus,
                 // even when it is not a clear task command. The
                 // old path sent every unclear message to Hermes
@@ -1053,7 +1220,7 @@ impl MemoryStore {
                         // Bare summons ("@mus" alone): acknowledge
                         // as mus in the Room, no junk task on the
                         // Board.
-                        let reply = "Hai Arya, aku di sini. Ada yang bisa kubantu? Tulis saja apa yang mau dikerjakan, misalnya \"buatkan task perbaiki landing Kirana besok\".".to_string();
+                        let reply = "Hai Arya, aku di sini. Mau kerjakan apa?".to_string();
                         let reply_id = self.add_message(&room_id, "mus", &reply, Some(message_id));
                         self.record_chat_intent(ChatIntentRecord {
                             message_id: message_id.to_string(),
@@ -1095,14 +1262,10 @@ impl MemoryStore {
                         text: message.text.clone(),
                     });
                 }
-                let reply = if parsed.kind == ChatIntentKind::Ambiguous {
-                    format!(
-                        "Maaf, aku belum paham maksud \"{}\" itu. Bisa dijelaskan tasknya apa? Misalnya: \"buatkan task perbaiki landing Kirana besok\".",
-                        message.text
-                    )
-                } else {
-                    "Aku belum bisa menjawab itu langsung dari Room. Kalau ini perlu jadi kerjaan, tulis saja \"buatkan task ...\", nanti kubuatkan tasknya di Board.".to_string()
-                };
+                let reply = self.unclear_reply(
+                    &project_id,
+                    parsed.kind == ChatIntentKind::Question,
+                );
                 let reply_id = self.add_message(&room_id, "mus", &reply, Some(message_id));
                 self.record_chat_intent(ChatIntentRecord {
                     message_id: message_id.to_string(),
@@ -1192,7 +1355,7 @@ impl MemoryStore {
             .find(|q| q.task_id.as_deref() == Some(task_id.as_str()))
             .map(|q| q.id.clone());
         let reply = format!(
-            "Task dibuat: \"{}\" ({}) di Board {}. Task Agent ditugaskan, progresnya muncul di Room ini saat dikerjakan.",
+            "Task dibuat: \"{}\" ({}) di Board {}. Task Agent yang kerjakan, progresnya muncul di Room ini.",
             title, task_id, project_name
         );
         let reply_id = self.add_message(&room_id, "Meow", &reply, Some(message_id));
@@ -1427,6 +1590,8 @@ mod tests {
         );
         assert_eq!(parse_hermes_task_answer("TASK:   "), None);
         assert_eq!(parse_hermes_task_answer("Maksudmu task yang mana?"), None);
+        let long = format!("TASK: {}\r\nDetail", "a".repeat(200));
+        assert_eq!(parse_hermes_task_answer(&long).unwrap().chars().count(), 120);
     }
 
     #[test]
@@ -1612,6 +1777,63 @@ mod tests {
         assert!(store.tasks().is_empty());
     }
 
+    // Arya, 13 Dec 2026, exact example: "bagusnya nerusin apa
+    // nih" must propose from the room project context, short
+    // and casual. No apology opener, no generic example, no
+    // junk task, even when Hermes is available.
+    #[test]
+    fn process_what_next_proposes_from_context() {
+        let (mut store, pid, rid) = store_with_room();
+        let running = store.add_task(&pid, "Perbaiki landing Kirana");
+        store.move_task(&running, TaskStatus::InProgress);
+        store.add_task(&pid, "Tulis soal tryout CPNS");
+        let before = store.tasks().len();
+        let mid = store.add_message(&rid, "Arya", "bagusnya nerusin apa nih", None);
+        let out = store.process_chat_message(&mid, TODAY, true);
+        match out.action {
+            ChatAction::Replied { reply_id } => {
+                assert_eq!(store.tasks().len(), before);
+                let reply = store.message(&reply_id).unwrap();
+                assert_eq!(reply.sender, "mus");
+                assert!(reply.text.contains("Perbaiki landing Kirana"), "{}", reply.text);
+                assert!(reply.text.contains("Tulis soal tryout CPNS"), "{}", reply.text);
+                assert!(!reply.text.starts_with("Maaf"), "{}", reply.text);
+                assert!(!reply.text.contains("Bisa dijelaskan"), "{}", reply.text);
+                assert!(reply.text.chars().count() < 180, "{}", reply.text);
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn process_what_next_empty_context_offers_choices() {
+        let (mut store, _pid, rid) = store_with_room();
+        let mid = store.add_message(&rid, "Arya", "bagusnya nerusin apa nih", None);
+        let out = store.process_chat_message(&mid, TODAY, false);
+        match out.action {
+            ChatAction::Replied { reply_id } => {
+                let reply = store.message(&reply_id).unwrap();
+                assert!(reply.text.contains("bikin task baru"), "{}", reply.text);
+                assert!(reply.text.contains("rapikan Board"), "{}", reply.text);
+                assert!(reply.text.contains("cek dokumen terakhir"), "{}", reply.text);
+                assert!(!reply.text.starts_with("Maaf"), "{}", reply.text);
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+        // A real either-or question is not hijacked.
+        assert!(!asks_what_next("bagusnya pakai Postgres atau MySQL?"));
+        assert!(asks_what_next("bagusnya nerusin apa nih"));
+        // Real questions with the same words are not hijacked.
+        assert!(!asks_what_next("mending apa, Postgres atau MySQL?"));
+        assert!(!asks_what_next("kerja apa yang paling berat minggu ini?"));
+        assert!(!asks_what_next("ngapain pakai Postgres segala?"));
+        assert!(!asks_what_next("dia lagi ngapain di kantor?"));
+        // The what-should-we-do forms still count.
+        assert!(asks_what_next("mending apa nih"));
+        assert!(asks_what_next("sekarang kerja apa"));
+        assert!(asks_what_next("kita ngapain habis ini"));
+    }
+
     #[test]
     fn process_mus_mention_sensitive_goes_to_review() {
         let (mut store, _, rid) = store_with_room();
@@ -1663,7 +1885,8 @@ mod tests {
                 assert_eq!(store.tasks().len(), before);
                 let reply = store.message(&reply_id).unwrap();
                 assert_eq!(reply.sender, "mus");
-                assert!(reply.text.contains("belum paham"));
+                assert!(reply.text.contains("Belum nangkep"));
+                assert!(!reply.text.starts_with("Maaf"));
             }
             other => panic!("unexpected {other:?}"),
         }
@@ -1682,7 +1905,7 @@ mod tests {
                 assert!(store.tasks().is_empty());
                 let reply = store.message(&reply_id).unwrap();
                 assert!(reply.text.starts_with("Hai Arya"));
-                assert!(reply.text.contains("buatkan task"));
+                assert!(reply.text.contains("Mau kerjakan apa?"));
             }
             other => panic!("unexpected {other:?}"),
         }

@@ -90,12 +90,12 @@ pub fn NotesPage() -> impl IntoView {
     view! {
         <div class="page">
             <PageHeader title="Documents" subtitle="Markdown local-first, wiki link, dan backlink."/>
-            <p class="muted">"Dokumen tersimpan di server (SQLite) dan tetap ada setelah reload."</p>
+            <p class="muted">"Saved on the server. Survives reload."</p>
 
             <Show when=move || !has_project() fallback=|| ()>
                 <section class="card">
                     <h2 class="panel-title">"Belum ada proyek"</h2>
-                    <p class="muted">"Buat dokumen pertama: proyek Paws Rewrite dibuat otomatis, lalu dokumennya dibuat di dalamnya."</p>
+                    <p class="muted">"Creates the first document in a new project."</p>
                     <button class="btn btn-primary" on:click=move |_| show_new.set(true)>"Dokumen baru"</button>
                 </section>
             </Show>
@@ -172,7 +172,7 @@ pub fn NotesPage() -> impl IntoView {
                         </tbody>
                     </table>
                     <Show when=move || docs().is_empty()>
-                        <p class="muted">{move || if query.get().trim().is_empty() { "Belum ada dokumen di proyek ini." } else { "Tidak ada dokumen yang cocok dengan pencarian." }}</p>
+                        <p class="muted">{move || if query.get().trim().is_empty() { "Belum ada dokumen di proyek ini." } else { "No documents match." }}</p>
                     </Show>
                 </section>
             </Show>
@@ -329,7 +329,7 @@ pub fn NotesPage() -> impl IntoView {
                                                                 />
                                                             </Show>
                                                             <Show when=move || body_empty>
-                                                                <p class="muted">"Dokumen masih kosong. Klik Edit untuk menulis."</p>
+                                                                <p class="muted">"Empty document. Click Edit to write."</p>
                                                             </Show>
                                                         </div>
                                                     }
@@ -381,7 +381,7 @@ pub fn NotesPage() -> impl IntoView {
                                             <h2 class="panel-title panel-title-spaced">{format!("Backlink ({backlink_count})")}</h2>
                                             <Show
                                                 when=move || has_backlinks
-                                                fallback=move || { view! { <p class="muted">"Tidak ada dokumen yang menaut ke dokumen ini."</p> } }
+                                                fallback=move || { view! { <p class="muted">"No backlinks yet."</p> } }
                                             >
                                                 <For
                                                     each=move || {
@@ -409,7 +409,7 @@ pub fn NotesPage() -> impl IntoView {
                                             <h2 class="panel-title panel-title-spaced">"Tugas terkait"</h2>
                                             <Show
                                                 when=move || has_linked_tasks
-                                                fallback=move || { view! { <p class="muted">"Belum ada task yang menautkan dokumen ini."</p> } }
+                                                fallback=move || { view! { <p class="muted">"No linked tasks yet."</p> } }
                                             >
                                                 <For
                                                     each=move || {
@@ -447,7 +447,7 @@ pub fn NotesPage() -> impl IntoView {
             <ConfirmModal
                 show=delete_show
                 title="Hapus dokumen ini?"
-                body="Dokumen dihapus permanen, dan task yang menautkannya kehilangan tautan itu."
+                body="Document is deleted permanently. Linked tasks lose the link."
                 confirm_label="Hapus"
                 on_confirm=Callback::new(move |_| {
                     if let Some(id) = delete_target.get() {

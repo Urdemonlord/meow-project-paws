@@ -113,11 +113,11 @@ pub fn ProjectPage() -> impl IntoView {
         <div class="page">
             <Show when=move || !has_project() fallback=move || {
                 let name = project().map(|p| p.name).unwrap_or_default();
-                view! { <PageHeader title=name subtitle="Project overview. Rooms, board, dokumen, agent, dan aktivitas dari store bersama."/> }
+                view! { <PageHeader title=name subtitle="Rooms, board, documents, agents, and activity."/> }
             }>
                 <PageHeader title="Belum ada proyek" subtitle="Buat proyek pertama dari Dashboard atau dari tombol di bawah."/>
                 <section class="card">
-                    <p class="muted">"Workspace masih kosong. Proyek, room, dan task pertama dibuat dari sini."</p>
+                    <p class="muted">"Workspace is empty. Start here."</p>
                     <button class="btn btn-primary" on:click={
                         let navigate = navigate_empty.clone();
                         move |_| {
@@ -318,7 +318,7 @@ pub fn ProjectPage() -> impl IntoView {
 
                 <section class="card">
                     <h2 class="panel-title">"Hapus proyek"</h2>
-                    <p class="muted">"Menghapus proyek beserta semua room, task, dan dokumennya. Tindakan ini tidak bisa dibatalkan."</p>
+                    <p class="muted">"Deletes the project with all rooms, tasks, and documents. This cannot be undone."</p>
                     <button class="btn" on:click=move |_| delete_show.set(true)>"Hapus proyek"</button>
                 </section>
             </div>
@@ -363,7 +363,7 @@ pub fn ProjectPage() -> impl IntoView {
 
             <section class="card">
                 <h2 class="panel-title">"Aktivitas"</h2>
-                <p class="muted">"Diturunkan dari pesan room dan task di store bersama, bukan log kejadian."</p>
+                <p class="muted">"Derived from room messages and tasks."</p>
                 <For
                     each=activity
                     key=|(_, _, id)| id.clone()
@@ -381,12 +381,12 @@ pub fn ProjectPage() -> impl IntoView {
                 </Show>
             </section>
 
-            <p class="muted">"Data di halaman ini dibaca dari store bersama. Perubahan tersimpan di server (SQLite) dan tetap ada setelah reload."</p>
+            <p class="muted">"Saved on the server. Survives reload."</p>
 
             <ConfirmModal
                 show=delete_show
                 title="Hapus proyek ini?"
-                body="Proyek beserta semua room, task, pesan, dan dokumennya dihapus permanen."
+                body="Project and all its content are deleted permanently."
                 confirm_label="Hapus"
                 on_confirm=Callback::new({
                     let navigate = navigate.clone();

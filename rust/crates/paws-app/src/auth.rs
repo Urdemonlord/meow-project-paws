@@ -105,7 +105,7 @@ fn AuthForm(
                     {button}
                 </button>
                 <p class="muted" style="font-size: 12px; margin-top: 16px;">
-                    "Paws menyimpan workspace di server ini (SQLite). Kata sandi hanya ada di server, tidak pernah dikirim ke mana pun."
+                    "Workspace stays on this server. Your password never leaves it."
                 </p>
             </div>
         </div>
@@ -127,7 +127,7 @@ pub fn SetupPage() -> impl IntoView {
     view! {
         <AuthForm
             title="Siapkan Paws"
-            subtitle="Ini pertama kali Paws jalan di server ini. Buat kata sandi founder (Arya). Setelah ini, halaman setup tertutup."
+            subtitle="First run. Create the founder password. Setup closes after this."
             button="Buat kata sandi founder"
             server_error=server_error
             on_submit=on_submit

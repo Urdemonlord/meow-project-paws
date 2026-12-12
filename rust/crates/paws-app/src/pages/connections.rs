@@ -60,7 +60,7 @@ pub fn ConnectionsPage() -> impl IntoView {
         <div class="page" data-shell="slack">
             <PageHeader
                 title="Sambungan Agent"
-                subtitle="Akun AI kamu yang menjalankan agent. Paws tidak menyediakan AI; tiap pengguna membawa akunnya sendiri."
+                subtitle="Your own AI account runs the agents. Paws provides no AI."
             />
             <AiAccountsSection accounts=accounts error=accounts_error reload=reload/>
             <div class="slack-agent-grid">
@@ -130,16 +130,16 @@ pub fn ConnectionsPage() -> impl IntoView {
 fn provider_hints(provider: AiProvider) -> (&'static str, &'static str) {
     match provider {
         AiProvider::ClaudeCode => (
-            "Kosong = api.anthropic.com. Gateway sendiri mis. http://127.0.0.1:20129 (tanpa /v1).",
+            "Empty means api.anthropic.com. Custom gateway without /v1.",
             "Mis. kr/claude-sonnet-4.5 (gateway 9Router) atau claude-sonnet-4-5.",
         ),
         AiProvider::Codex => (
-            "Kosong = api.openai.com. Gateway sendiri mis. http://127.0.0.1:20129/v1 (pakai /v1).",
+            "Empty means api.openai.com. Custom gateway needs /v1.",
             "Mis. gpt-5.",
         ),
         AiProvider::Opencode => (
-            "OpenCode tidak memakai base URL di sini; endpoint custom butuh opencode.json di server.",
-            "Model menentukan env var kunci: openai/... memakai OPENAI_API_KEY, google/... memakai GOOGLE_GENERATIVE_AI_API_KEY, tanpa prefix atau prefix lain memakai ANTHROPIC_API_KEY.",
+            "OpenCode ignores base URL here. Use opencode.json on the server.",
+            "Key env var follows the model prefix: openai, google, otherwise Anthropic.",
         ),
     }
 }
@@ -370,7 +370,7 @@ fn AiAccountsSection(
     view! {
         <div class="slack-form" style="margin-bottom: 16px;">
             <p><strong>"Akun AI kamu"</strong></p>
-            <p class="muted">"Satu akun per provider. Kunci API disimpan terenkripsi di server dan tidak pernah ditampilkan lagi; sambungkan akun langgananmu (Claude Pro/Max, ChatGPT) lewat OAuth, atau pakai API key seperti biasa."</p>
+            <p class="muted">"One account per provider. API keys are encrypted and never shown again."</p>
             {move || error.get().map(|err| view! { <p class="slack-test-fail">{err}</p> })}
             <For
                 each=move || accounts.get()
@@ -394,10 +394,10 @@ fn AiAccountsSection(
                             "waiting" => view! { <p class="muted">"Memulai alur OAuth..."</p> }.into_any(),
                             "input" if oauth_method.get() == "device" => view! {
                                 <div>
-                                    <p class="muted">"Buka tautan ini di HP-mu, lalu ketik kodenya:"</p>
+                                    <p class="muted">"Open this link on your phone, enter the code:"</p>
                                     <p><a href=move || oauth_verification_uri.get() target="_blank">{move || oauth_verification_uri.get()}</a></p>
                                     <p style="font-size: 28px; letter-spacing: 4px;"><strong>{move || oauth_user_code.get()}</strong></p>
-                                    <p class="muted">"Menunggu otorisasi di browser... (kode berlaku beberapa menit)"</p>
+                                    <p class="muted">"Waiting for browser authorization..."</p>
                                     <button class="btn slack-card-btn" on:click=move |_| start_oauth_flow(p, "paste")>
                                         "Pakai tempel callback URL saja"
                                     </button>
@@ -405,7 +405,7 @@ fn AiAccountsSection(
                             }.into_any(),
                             "input" => view! {
                                 <div>
-                                    <p class="muted">"Buka tautan ini, login akun langgananmu, lalu tempel URL callback lengkap yang muncul di browser ke bawah ini:"</p>
+                                    <p class="muted">"Open the link, sign in, then paste the full callback URL below."</p>
                                     <p><a href=move || oauth_auth_url.get() target="_blank">"Buka URL authorize"</a></p>
                                     <input class="auth-input" type="text" readonly prop:value=move || oauth_auth_url.get() style="width: 100%;"/>
                                     <label class="auth-label" for="ai-oauth-callback">"URL callback"</label>
@@ -814,7 +814,7 @@ pub fn NewConnectionPage() -> impl IntoView {
                     <label class="auth-label" for="conn-cli">"Perintah CLI atau endpoint ACP"</label>
                     <input class="auth-input" id="conn-cli" type="text" placeholder="rakit-agent --acp atau /usr/local/bin/rakit"
                         prop:value=move || cli_command.get() on:input=move |ev| cli_command.set(event_target_value(&ev))/>
-                    <p class="muted">"Isi salah satu: satu token perintah CLI tanpa spasi dan tanpa karakter shell, atau URL endpoint ACP http(s)."</p>
+                    <p class="muted">"One CLI command token, or an http(s) ACP endpoint URL."</p>
                     <input class="auth-input" id="conn-endpoint" type="text" placeholder="https://acp.contoh.com:8080/"
                         prop:value=move || acp_endpoint.get() on:input=move |ev| acp_endpoint.set(event_target_value(&ev))/>
                     <label class="auth-label" for="conn-model">"Model bawaan"</label>
@@ -835,7 +835,7 @@ pub fn NewConnectionPage() -> impl IntoView {
                     })}
                     {move || error.get().map(|err| view! { <p class="slack-test-fail">{err}</p> })}
                     {move || saved_id.get().map(|_| view! {
-                        <p class="muted">"Agent sudah tersimpan. Uji di atas menguji koneksi yang tersimpan ini."</p>
+                        <p class="muted">"Saved. The test above checks this connection."</p>
                     })}
                 </div>
                 <div class="slack-form-side">
@@ -845,7 +845,7 @@ pub fn NewConnectionPage() -> impl IntoView {
                         <li>"Handshake ACP initialize dijawab (protocolVersion 1)."</li>
                         <li>"Session baru bisa dibuka (session/new)."</li>
                     </ul>
-                    <p class="muted">"Uji tidak pernah menjalankan prompt sungguhan (session/prompt)."</p>
+                    <p class="muted">"The test never sends a real prompt."</p>
                 </div>
             </div>
         </div>

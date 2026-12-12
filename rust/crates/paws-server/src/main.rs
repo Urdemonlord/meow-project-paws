@@ -75,7 +75,7 @@ use events::{diff_snapshots, StoreEvent};
 use futures_util::StreamExt;
 use hermes::{
     hermes_chat_prompt, hermes_chat_system_prompt, hermes_system_prompt, hermes_task_prompt,
-    HermesClient,
+    sanitize_task_title_for_prompt, HermesClient,
 };
 use iris::{parse_list_body, IrisClient};
 use paws_core::phase23::{ai_provider_for, AiAccountStatus, AiProvider};
@@ -3091,6 +3091,44 @@ async fn watch_telegram(state: AppState) {
 /// never trigger: the core records them Ignored, so there is no
 /// reply loop. The loop never blocks server startup and never
 /// calls Hermes while the executor is off or unconfigured.
+/// Open-task context lines for the Hermes chat prompt.
+/// Ranking matches core `open_tasks` (phase14): In Progress,
+/// then Review, then Todo, newest first inside each status,
+/// top five. Titles are sanitized so a stored title cannot
+/// forge extra context lines.
+fn hermes_open_task_context(tasks: &[paws_core::Task], project_id: &str) -> String {
+    let rank = |status: paws_core::TaskStatus| match status {
+        paws_core::TaskStatus::InProgress => 0,
+        paws_core::TaskStatus::Review => 1,
+        paws_core::TaskStatus::Todo => 2,
+        paws_core::TaskStatus::Done => 3,
+    };
+    let mut open: Vec<(usize, &paws_core::Task)> = tasks
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| {
+            t.project_id == project_id && t.status != paws_core::TaskStatus::Done
+        })
+        .collect();
+    open.sort_by(|a, b| rank(a.1.status).cmp(&rank(b.1.status)).then(b.0.cmp(&a.0)));
+    let lines: Vec<String> = open
+        .into_iter()
+        .take(5)
+        .map(|(_, t)| {
+            format!(
+                "- {} ({})",
+                sanitize_task_title_for_prompt(&t.title),
+                t.status.label()
+            )
+        })
+        .collect();
+    if lines.is_empty() {
+        "Belum ada task terbuka di proyek ini.".to_string()
+    } else {
+        lines.join("\n")
+    }
+}
+
 async fn watch_chat(state: AppState) {
     let interval_secs: u64 = env::var("PAWS_CHAT_POLL_SECS")
         .ok()
@@ -3178,13 +3216,24 @@ async fn watch_chat(state: AppState) {
                         .find(|r| r.id == room_id)
                         .map(|r| r.name.clone())
                         .unwrap_or_else(|| room_id.clone());
-                    let project_name = snap
+                    let project_id = snap
                         .rooms
                         .iter()
                         .find(|r| r.id == room_id)
-                        .and_then(|r| snap.projects.iter().find(|p| p.id == r.project_id))
+                        .map(|r| r.project_id.clone())
+                        .unwrap_or_default();
+                    let project_name = snap
+                        .projects
+                        .iter()
+                        .find(|p| p.id == project_id)
                         .map(|p| p.name.clone())
                         .unwrap_or_default();
+                    // Open-task context, so Hermes proposes a
+                    // concrete continuation instead of asking
+                    // Arya to explain again. Same ranking as
+                    // core open_tasks: In Progress, Review,
+                    // Todo, newest first inside each status.
+                    let context = hermes_open_task_context(&snap.tasks, &project_id);
                     tokio::spawn(async move {
                         resolve_chat_with_hermes_answer(
                             run_state,
@@ -3192,6 +3241,7 @@ async fn watch_chat(state: AppState) {
                             pending_text,
                             room_name,
                             project_name,
+                            context,
                         )
                         .await;
                     });
@@ -3303,9 +3353,10 @@ async fn resolve_chat_with_hermes_answer(
     text: String,
     room: String,
     project: String,
+    context: String,
 ) {
     let system = hermes_chat_system_prompt();
-    let user = hermes_chat_prompt(&text, &room, &project);
+    let user = hermes_chat_prompt(&text, &room, &project, &context);
     let answer = state.hermes.chat(&system, &user).await;
     let today = today_from_unix(paws_core::now_unix());
     match answer {
@@ -5725,6 +5776,28 @@ async fn main() {
 mod tests {
     use super::*;
     use paws_core::MemoryStore;
+
+    #[test]
+    fn hermes_context_ranks_like_core() {
+        let mut store = MemoryStore::new();
+        let pid = store.add_project("Kirana");
+        store.add_task(&pid, "Todo lama");
+        let review = store.add_task(&pid, "Review ini");
+        store.move_task(&review, paws_core::TaskStatus::Review);
+        let running = store.add_task(&pid, "Jalan ini");
+        store.move_task(&running, paws_core::TaskStatus::InProgress);
+        store.add_task(&pid, "Todo baru");
+        let done = store.add_task(&pid, "Sudah beres");
+        store.move_task(&done, paws_core::TaskStatus::Done);
+        let ctx = hermes_open_task_context(&store.tasks(), &pid);
+        let titles: Vec<&str> = ctx.lines().collect();
+        assert_eq!(titles.len(), 4, "{ctx}");
+        assert!(titles[0].contains("Jalan ini"), "{ctx}");
+        assert!(titles[1].contains("Review ini"), "{ctx}");
+        assert!(titles[2].contains("Todo baru"), "{ctx}");
+        assert!(titles[3].contains("Todo lama"), "{ctx}");
+        assert!(!ctx.contains("Sudah beres"), "{ctx}");
+    }
 
     async fn test_pool() -> SqlitePool {
         let dir = tempfile::tempdir().unwrap();

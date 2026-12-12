@@ -89,7 +89,7 @@ pub fn AgentProfilePage() -> impl IntoView {
                     return view! {
                         <div class="page">
                             <PageHeader title="Agent tidak ditemukan" subtitle="Periksa kembali tautan dari Agent Directory."/>
-                            <p class="muted">"Tidak ada agent dengan id itu. Kembali ke " <A href="/agents">"Agent Directory"</A> "."</p>
+                            <p class="muted">"No agent with that id. Back to " <A href="/agents">"Agent Directory"</A> "."</p>
                         </div>
                     }
                     .into_any();
@@ -144,7 +144,7 @@ pub fn AgentProfilePage() -> impl IntoView {
 
                         <section class="card">
                             <h2 class="panel-title">"8 permukaan"</h2>
-                            <p class="muted">"Conversations, Routines, Memory, Skills, Apps, Computer, Approvals, Activity (CopilotKit). Tiap permukaan memetakan ke modul Paws yang sudah ada."</p>
+                            <p class="muted">"Conversations, Routines, Memory, Skills, Apps, Computer, Approvals, Activity."</p>
                             <div style="display: flex; gap: 6px; flex-wrap: wrap;">
                                 {move || {
                                     let href = store.with(|st| {
@@ -246,7 +246,7 @@ pub fn AgentProfilePage() -> impl IntoView {
                                             children=move |tool| view! { <span class="chip">{tool}</span> }
                                         />
                                     </p>
-                                    <p class="muted">"Tools adalah modul Paws yang boleh dipakai agent ini, diatur di Permission di kanan."</p>
+                                    <p class="muted">"Modules this agent may use. Set in Permissions."</p>
                                 </section>
                                 <section class="card">
                                     <h2 class="panel-title">"Instruksi"</h2>
@@ -259,7 +259,7 @@ pub fn AgentProfilePage() -> impl IntoView {
                             <div>
                                 <section class="card">
                                     <h2 class="panel-title">"Permission"</h2>
-                                    <p class="muted">"Hanya Founder yang boleh mengubah permission."</p>
+                                    <p class="muted">"Founder only."</p>
                                     <For
                                         each=move || {
                                             let id = agent_id_value.get_value();
@@ -288,7 +288,7 @@ pub fn AgentProfilePage() -> impl IntoView {
                                 </section>
                                 <section class="card">
                                     <h2 class="panel-title">"Riwayat pekerjaan"</h2>
-                                    <p class="muted">"Delegasi terbaru ke agent ini, dari log delegasi."</p>
+                                    <p class="muted">"Latest delegations to this agent."</p>
                                     <For
                                         each=move || {
                                             let name = agent_name_value.get_value();
@@ -309,7 +309,7 @@ pub fn AgentProfilePage() -> impl IntoView {
                                         }
                                     />
                                     <Show when=move || delegation_log().is_empty() fallback=|| ()>
-                                        <p class="muted">"Belum ada riwayat pekerjaan untuk agent ini."</p>
+                                        <p class="muted">"No work history yet."</p>
                                     </Show>
                                 </section>
                             </div>
@@ -323,7 +323,7 @@ pub fn AgentProfilePage() -> impl IntoView {
                                 let rooms = store.with(|st| st.rooms().len());
                                 format!("Folder kerja: {} task, {} dokumen, {} room", tasks, docs, rooms)
                             }}</strong></p>
-                            <p>"Komputer: VPS Meow Labs, dipakai bersama semua agent (bukan satu komputer per agent)"</p>
+                            <p>"Computer: shared Meow Labs VPS for all agents."</p>
                             {move || {
                                 let def = store.with(|s| s.agent_definition(&agent_id_value.get_value()));
                                 view! {
@@ -337,13 +337,13 @@ pub fn AgentProfilePage() -> impl IntoView {
                                     </div>
                                 }
                             }}
-                            <p class="muted">"Setiap agent punya folder dan tools sendiri di atas komputer workspace yang sama."</p>
+                            <p class="muted">"Each agent has its own folder and tools."</p>
                         </section>
 
                         <Show when=move || agent_id_value.get_value() == "research-agent" fallback=|| ()>
                             <section class="card">
                                 <h2 class="panel-title">"Periksa draf riset (layar verifikasi)"</h2>
-                                <p class="muted">"Layar cepat sebelum jawaban riset atau browser masuk ke room: menolak frasa instruksi yang terselip di teks tidak tepercaya, menandai klaim berangka tanpa sumber, dan menyamarkan kredensial yang bocor di tampilan. Ini penyaring heuristik, bukan audit model: 'Lolos' berarti tidak ada pola yang ketemu, bukan berarti klaimnya benar. Tidak memakai provider luar dan tidak menyimpan apa pun."</p>
+                                <p class="muted">"Quick screen for untrusted text. Flags hidden instructions and unsourced claims, masks leaked credentials. Heuristic only, nothing is stored."</p>
                                 <div style="display: flex; flex-direction: column; gap: 8px;">
                                     <textarea
                                         rows=6
@@ -391,7 +391,7 @@ pub fn AgentProfilePage() -> impl IntoView {
                                                     }
                                                 />
                                                 <Show when=move || findings_empty fallback=|| ()>
-                                                    <p class="muted">"Tidak ada pola injeksi, klaim tanpa sumber, atau kredensial yang ketemu."</p>
+                                                    <p class="muted">"No injection pattern, unsourced claim, or credential found."</p>
                                                 </Show>
                                                 <p class="muted" style="white-space: pre-wrap;">{report.redacted_text.clone()}</p>
                                             </div>
@@ -403,12 +403,12 @@ pub fn AgentProfilePage() -> impl IntoView {
 
                         <section class="card" id="aktivitas">
                             <h2 class="panel-title">"Activity"</h2>
-                            <p class="muted">"Log aktivitas agent ini: pengiriman, antrean, pengambilan, status run, penyelesaian, serah terima."</p>
+                            <p class="muted">"Delivery, queueing, pickup, run status, settlement, handoff."</p>
                             {move || {
                                 let name = agent_name_value.get_value();
                                 let events = store.with(|s| s.activity_for_agent(&name));
                                 if events.is_empty() {
-                                    view! { <p class="muted">"Belum ada aktivitas tercatat untuk agent ini."</p> }.into_any()
+                                    view! { <p class="muted">"No activity yet."</p> }.into_any()
                                 } else {
                                     view! {
                                         <div>
@@ -435,7 +435,7 @@ pub fn AgentProfilePage() -> impl IntoView {
 
                         <section class="card">
                             <h2 class="panel-title">{format!("Tugas yang ditugaskan ({})", assigned_count)}</h2>
-                            <Show when=move || !assigned_tasks().is_empty() fallback=|| view! { <p class="muted">"Belum ada task yang ditugaskan ke agent ini di sesi ini."</p> }>
+                            <Show when=move || !assigned_tasks().is_empty() fallback=|| view! { <p class="muted">"No tasks assigned this session."</p> }>
                                 <For
                                     each=assigned_tasks
                                     key=|t| t.id.clone()
@@ -457,7 +457,7 @@ pub fn AgentProfilePage() -> impl IntoView {
                                     }
                                 />
                             </Show>
-                            <p class="muted">"Delegasi bisa dibatalkan dari sini; task-nya tetap ada di Board tanpa assignee."</p>
+                            <p class="muted">"Cancelling keeps the task on the Board, unassigned."</p>
                         </section>
                     </div>
                 }

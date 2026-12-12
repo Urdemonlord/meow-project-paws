@@ -579,7 +579,7 @@ def main():
             page.wait_for_timeout(1200)
             body = text(page)
             check("reset: auto-off badge visible",
-                  "Dimatikan otomatis setelah 10 kegagalan beruntun" in body)
+                  "Disabled after 10 failures in a row" in body)
             check("reset: badge mentions counter reset",
                   "penghitung kegagalan direset ke 0" in body)
             page.locator(

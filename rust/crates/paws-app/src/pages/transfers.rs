@@ -290,7 +290,7 @@ pub fn TransfersPage() -> impl IntoView {
     view! {
         <div class="page">
             <PageHeader title="Transfer" subtitle="Kirim dan terima file lewat Zapsend, setelah persetujuan."/>
-            <p class="muted">"Draft kirim dibuat di sini (file dari outbox + perangkat terpercaya), menunggu keputusan di Persetujuan, baru dikirim ke perangkat itu oleh server lewat CLI Zapsend. Draft pull dibuat di bawah (perangkat terpercaya + filter opsional), juga menunggu persetujuan, baru server menarik file dari folder share perangkat itu ke inbox. File yang masuk dicatat otomatis dari direktori inbox."</p>
+            <p class="muted">"Send and pull drafts wait in Approvals first. After approval, the server transfers the file via Zapsend."</p>
             {move || {
                 let st = zapsend_status.get();
                 match st {
@@ -304,7 +304,7 @@ pub fn TransfersPage() -> impl IntoView {
                         } else if configured {
                             view! { <p class="auth-error">{format!("Zapsend terkonfigurasi tapi receiver belum jalan. {}", err)}</p> }.into_any()
                         } else {
-                            view! { <p class="muted">"Zapsend belum dikonfigurasi di server. Draft tetap bisa dibuat dan disetujui, tapi tidak dikirim sampai dikonfigurasi."</p> }.into_any()
+                            view! { <p class="muted">"Zapsend is not configured. Drafts will not send yet."</p> }.into_any()
                         }
                     }
                 }
@@ -354,17 +354,17 @@ pub fn TransfersPage() -> impl IntoView {
                     <Show when=move || {
                         zapsend_status.get().map(|st| !st.get("configured").and_then(|v| v.as_bool()).unwrap_or(false)).unwrap_or(false)
                     }>
-                        <p class="muted">"Belum dikonfigurasi: binary zapsend tidak ditemukan di mesin server (atur ZAPSEND_BIN di env server, lalu restart). Draft tetap bisa dibuat dan disetujui, tapi tidak dikirim sampai binary dipasang."</p>
+                        <p class="muted">"Not configured: zapsend binary missing. Set ZAPSEND_BIN and restart. Drafts will not send yet."</p>
                     </Show>
                     <Show when=move || {
                         zapsend_status.get().and_then(|st| {
                             let configured = st.get("configured").and_then(|v| v.as_bool()).unwrap_or(false);
                             let receiver = st.get("receiver").and_then(|v| v.as_bool()).unwrap_or(false);
                             (configured && !receiver)
-                                .then(|| "Receiver belum jalan di mesin server: jalankan `zapsend receive` (lihat docs/agent-fleet.md Zapsend) supaya file bisa masuk ke inbox.".to_string())
+                                .then(|| "Receiver is not running. Start `zapsend receive` on the server.".to_string())
                         }).is_some()
                     }>
-                        <p class="muted">"Receiver belum jalan di mesin server: jalankan `zapsend receive` (lihat docs/agent-fleet.md Zapsend) supaya file bisa masuk ke inbox."</p>
+                        <p class="muted">"Receiver is not running. Start `zapsend receive` on the server."</p>
                     </Show>
                     <Show when=move || {
                         zapsend_status.get().and_then(|st| st.get("last_error").and_then(|v| v.as_str()).map(str::to_string)).is_some()
@@ -384,7 +384,7 @@ pub fn TransfersPage() -> impl IntoView {
                 <PawsCardContent>
                     <div class="composer">
                         <Show when=move || !outbox.get().is_empty() fallback=move || view! {
-                            <p class="muted">"Outbox kosong: belum ada file yang bisa dikirim. Letakkan file di direktori outbox server (ZAPSEND_OUTBOX_DIR), lalu muat ulang halaman ini."</p>
+                            <p class="muted">"Outbox is empty. Put files in ZAPSEND_OUTBOX_DIR, then reload."</p>
                         }>
                             <label class="muted">
                                 "File dari outbox"
@@ -403,7 +403,7 @@ pub fn TransfersPage() -> impl IntoView {
                             </label>
                         </Show>
                         <Show when=move || !hosts.get().is_empty() fallback=move || view! {
-                            <p class="muted">"Belum ada perangkat terpercaya. Daftarkan dulu di mesin server dengan `zapsend trust <nama> --ip <alamat>`."</p>
+                            <p class="muted">"No trusted device yet. Register one with `zapsend trust <name> --ip <address>`."</p>
                         }>
                             <label class="muted">
                                 "Perangkat tujuan"
@@ -440,7 +440,7 @@ pub fn TransfersPage() -> impl IntoView {
                         </Show>
                         <Show when=move || !devices.get().is_empty()>
                             <div>
-                                <p class="muted">"Perangkat yang menjawab discovery (bukan daftar terpercaya; discovery tidak menembus subnet, jadi daftar ini sering kosong):"</p>
+                                <p class="muted">"Devices answering discovery. Often empty across subnets."</p>
                                 <For
                                     each=move || devices.get()
                                     key=|d| format!("{}-{}", d.alias, d.ip)
@@ -459,12 +459,12 @@ pub fn TransfersPage() -> impl IntoView {
             <PawsCard>
                 <PawsCardHeader>
                     <PawsCardTitle>"Buat draft pull"</PawsCardTitle>
-                    <PawsCardDescription>"Tarik file dari folder share perangkat terpercaya ke inbox Paws. Draft menunggu keputusan di Persetujuan, baru server menjalankan `zapsend pull`. File yang tiba dicatat sebagai transfer Diterima dengan manifest SHA-256, satu per file."</PawsCardDescription>
+                    <PawsCardDescription>"Pulls files from a trusted device share. Waits in Approvals first."</PawsCardDescription>
                 </PawsCardHeader>
                 <PawsCardContent>
                     <div class="composer">
                         <Show when=move || !hosts.get().is_empty() fallback=move || view! {
-                            <p class="muted">"Belum ada perangkat terpercaya. Daftarkan dulu di mesin server dengan `zapsend trust <nama> --ip <alamat>`."</p>
+                            <p class="muted">"No trusted device yet. Register one with `zapsend trust <name> --ip <address>`."</p>
                         }>
                             <label class="muted">
                                 "Perangkat sumber"
@@ -506,7 +506,7 @@ pub fn TransfersPage() -> impl IntoView {
                 </PawsCardHeader>
                 <PawsCardContent>
                     <Show when=move || !inbox.get().is_empty() fallback=move || view! {
-                        <p class="muted">"Inbox kosong: belum ada file yang masuk. File yang masuk dicatat otomatis di bawah sebagai transfer Diterima."</p>
+                        <p class="muted">"Inbox is empty. Received files appear below."</p>
                     }>
                         <PawsTable>
                             <PawsTableHeader>
@@ -586,7 +586,7 @@ pub fn TransfersPage() -> impl IntoView {
                         let cancel_show = RwSignal::new(false);
                         let cancel_title = format!("Batalkan draft {}?", transfer.id);
                         let cancel_body = format!(
-                            "Transfer {file_text} akan dibatalkan. Persetujuan yang masih menunggu untuk draft ini ikut dibatalkan."
+                            "Transfer {file_text} will be cancelled, with its pending approval."
                         );
                         view! {
                             <PawsCard>
@@ -610,15 +610,15 @@ pub fn TransfersPage() -> impl IntoView {
                                                 <p class="panel-foot">{format!("Penerima: {}", m.recipients.join(", "))}</p>
                                                 <p class="panel-foot">{format!("Ukuran: {} byte", m.size_bytes)}</p>
                                                 <p class="panel-foot">{format!("SHA-256: {}", m.sha256)}</p>
-                                                <p class="panel-foot">"Checksum terverifikasi saat diterima: cocok = Diterima, tidak cocok = Failed dan tercatat."</p>
+                                                <p class="panel-foot">"Checksum verified on arrival. Mismatch is recorded as Failed."</p>
                                             </PawsCardContent>
                                         </PawsCard>
                                     })}
                                     {transfer.manifest.is_none().then(|| view! {
                                         <p class="panel-foot">{if is_pull {
-                                            "Manifest SHA-256 dicatat setelah pull selesai (satu file), atau per file yang tiba di bawah.".to_string()
+                                            "SHA-256 manifest is recorded per received file.".to_string()
                                         } else {
-                                            "Belum ada manifest SHA-256 untuk transfer ini (transfer lama / belum diterima).".to_string()
+                                            "No SHA-256 manifest for this transfer yet.".to_string()
                                         }}</p>
                                     })}
                                     {error_present.then(|| view! {

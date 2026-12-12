@@ -26,7 +26,7 @@ pub fn AgentsPage() -> impl IntoView {
     view! {
         <div class="page">
             <PageHeader title="Agent Directory" subtitle="P.A.W.S., Project and Agent Workspace System, 6 agent spesialis."/>
-            <p class="muted">"Tim agent sistem, 6 spesialis. Klik kartu untuk membuka halaman profil per agent: kemampuan, tools, dan instruksi bisa diubah di sana dan tersimpan."</p>
+            <p class="muted">"6 specialist agents. Open a card to edit capabilities, tools, and instructions."</p>
 
             <p class="muted">{move || format!("6 agent, {} aktif", active())}</p>
 
@@ -101,7 +101,7 @@ pub fn AgentsPage() -> impl IntoView {
                                                     view! { <p class="muted">"Belum memiliki tugas."</p> }.into_any()
                                                 }}
                                                 <h3 class="panel-subtitle">"ANTREAN FIFO"</h3>
-                                                <p class="muted" style="font-size: 12px;">{format!("{} berjalan · {} menunggu · {} dijeda · inbox {} belum dibaca", running, waiting, paused, inbox)}</p>
+                                                <p class="muted" style="font-size: 12px;">{format!("{} running · {} waiting · {} paused · {} unread", running, waiting, paused, inbox)}</p>
                                                 {first_action.map(|item| {
                                                     let show_pause = matches!(item.status, QueueStatus::Queued | QueueStatus::Running);
                                                     let show_resume = item.status == QueueStatus::Paused;
@@ -131,8 +131,8 @@ pub fn AgentsPage() -> impl IntoView {
                 />
             </div>
 
-            <p class="muted">"Setiap agent punya halaman profil sendiri, klik kartu untuk melihat kemampuan, tools, instruksi, dan permission. Panggil agent di Room dengan @NamaAgent, atau delegasikan langsung dari halaman " <A href="/delegate">"Tanya agent"</A> ". Persetujuan menunggu ada di " <A href="/approvals">"Persetujuan"</A> "."</p>
-            <p class="muted">"Semua agent terjangkau di Room, Meow juga lewat Telegram (label saja, bukan integrasi)."</p>
+            <p class="muted">"Open a card for capabilities, tools, and permissions. Mention @AgentName in a Room, or delegate from " <A href="/delegate">"Delegate"</A> ". Approvals wait in " <A href="/approvals">"Approvals"</A> "."</p>
+            <p class="muted">"All agents are reachable in Rooms."</p>
         </div>
     }
 }

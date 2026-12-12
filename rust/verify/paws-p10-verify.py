@@ -393,7 +393,7 @@ def main():
             page.wait_for_timeout(1500)
             body = page.inner_text("body")
             check("approvals empty state is honest",
-                  "Antrean ini hanya terisi dari aksi nyata" in body)
+                  "Nothing waiting for approval" in body)
             check("approvals has no example queue copy",
                   "Antrean contoh" not in body)
             page.screenshot(path="verify/paws-p10-approvals-empty.png")

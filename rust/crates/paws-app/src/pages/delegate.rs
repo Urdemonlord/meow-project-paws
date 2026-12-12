@@ -159,7 +159,7 @@ pub fn DelegatePage() -> impl IntoView {
                 done.set(Some((new_id, ea_name, project_id)));
             } else {
                 delegate_error.set(Some(format!(
-                    "Tugas dibuat, tapi tidak bisa didelegasikan ke {ea_name}: tenant di luar izin, room di luar scope, atau agent dicabut. Periksa undangan agent di Settings."
+                    "Task created, but delegation to {ea_name} failed. Check the agent invite in Settings."
                 )));
             }
             return;
@@ -216,7 +216,7 @@ pub fn DelegatePage() -> impl IntoView {
     view! {
         <div class="page">
             <PageHeader title="Delegasikan tugas" subtitle="Tanya agent · pilih agent, tulis tugasnya, delegasikan."/>
-            <p class="muted">"Delegasi menugaskan task ke agent dan mencatatnya di log delegasi; agent tampil sebagai assignee dengan status bekerja. Delegasi masuk antrean FIFO agent (satu run per agent, bukan instan), dan satu tugas punya satu pemilik yang bisa di-Stop/Resume/Reassign/Archive. Agent tidak membalas di sini."</p>
+            <p class="muted">"Assigns the task to an agent queue. One run per agent, not instant. No reply appears here."</p>
 
             <section class="card">
                 <h2 class="panel-title">"Tugas"</h2>
@@ -290,7 +290,7 @@ pub fn DelegatePage() -> impl IntoView {
                         }
                     />
                 </div>
-                <p class="muted">"Otomatis: runner pertama yang claim (mus atau Hermes) yang mengerjakan. Pilih mus atau Hermes untuk mengunci tugas ke runner itu; runner lain tidak bisa claim. Status kedua runner ada di Settings, Agent Runner."</p>
+                <p class="muted">"Auto: first runner to claim does it. Pick one to lock the task to it."</p>
 
                 <h2 class="panel-title panel-title-spaced">"Agent A2A eksternal"</h2>
                 <Show
@@ -302,7 +302,7 @@ pub fn DelegatePage() -> impl IntoView {
                 <Show
                     when=move || !a2a_remotes.get().is_empty()
                     fallback=move || view! {
-                        <p class="muted">{if a2a_loading.get() { "Memuat agent luar…" } else { "Belum ada agent luar, tambah di Settings." }}</p>
+                        <p class="muted">{if a2a_loading.get() { "Memuat agent luar…" } else { "No external agent yet. Add one in Settings." }}</p>
                     }
                 >
                     <div style="display: flex; gap: 8px; flex-wrap: wrap;">
@@ -342,7 +342,7 @@ pub fn DelegatePage() -> impl IntoView {
                             .find(|r| r.get("id").and_then(|v| v.as_str()) == Some(id.as_str()))
                             .and_then(|r| r.get("protocol_binding").and_then(|v| v.as_str()).map(str::to_string))
                             .unwrap_or_default();
-                        format!("Mengirim ke {name} di {endpoint} ({binding}). Pilihan Runner di atas tidak berlaku untuk agent luar.")
+                        format!("Sends to {name} at {endpoint} ({binding}). Runner choice does not apply.")
                     }}</p>
                 </Show>
 
@@ -356,7 +356,7 @@ pub fn DelegatePage() -> impl IntoView {
                 <Show
                     when=move || !ext_agents.get().is_empty()
                     fallback=move || view! {
-                        <p class="muted">{if ext_loading.get() { "Memuat agent luar…" } else { "Belum ada agent luar, undang di Settings." }}</p>
+                        <p class="muted">{if ext_loading.get() { "Memuat agent luar…" } else { "No external agent yet. Invite one in Settings." }}</p>
                     }
                 >
                     <div style="display: flex; gap: 8px; flex-wrap: wrap;">
@@ -399,7 +399,7 @@ pub fn DelegatePage() -> impl IntoView {
                             .and_then(|v| v.as_bool())
                             .unwrap_or(true);
                         format!(
-                            "Mengirim ke {name} lewat relay (runner external). Agent mengambil tugas dari antrean dengan tokennya. {}. Pilihan Runner di atas tidak berlaku; agent spesialis di atas adalah tenant tugas ini.",
+                            "Sends to {name} via relay. The Runner choice above does not apply. {}",
                             if require_approval { "Hasilnya masuk Persetujuan dulu." } else { "Hasilnya langsung Done." }
                         )
                     }}</p>
@@ -445,7 +445,7 @@ pub fn DelegatePage() -> impl IntoView {
                                     {format!("\"{}\" ditugaskan ke {}. ", title.get(), agent_name)}
                                     <Badge text="Agent sedang bekerja" tone="info"/>
                                 </p>
-                                <p class="muted">"Task muncul di Board dengan agent sebagai assignee, dan di log delegasi profil agent. Tugas masuk antrean FIFO agent (lihat Agent Directory), bukan dieksekusi instan. Tidak ada balasan agent yang dibuat."</p>
+                                <p class="muted">"Task lands on the Board and in the agent queue. Not instant, no reply is created."</p>
                                 <div style="display: flex; gap: 8px;">
                                     <A href=format!("/project/{}/board", project_id.clone()) attr:class="btn btn-primary">"Lihat di Board"</A>
                                     <A href="/agents" attr:class="btn">"Agent Directory"</A>
@@ -458,7 +458,7 @@ pub fn DelegatePage() -> impl IntoView {
 
             <section class="card">
                 <h2 class="panel-title">"Pemilik tugas (satu pemilik per tugas)"</h2>
-                <p class="muted">"Satu tugas, satu pemilik yang bertanggung jawab. Reassign memindahkan kepemilikan dan tercatat di log aktivitas."</p>
+                <p class="muted">"One task, one owner. Reassigning is logged."</p>
                 {move || {
                     store.with(|s| s.task_owners())
                         .into_iter()

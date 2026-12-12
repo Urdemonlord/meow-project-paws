@@ -158,7 +158,7 @@ pub fn ChannelPage() -> impl IntoView {
                         </PawsCard>
 
                         <Show when=move || room_id.get().is_empty() fallback=|| ()>
-                            <p class="muted">"No project in this workspace yet, so the channel cannot be created. Create a project from the Dashboard first."</p>
+                            <p class="muted">"No project yet. Create one from the Dashboard first."</p>
                         </Show>
 
                         <For
@@ -217,7 +217,7 @@ pub fn ChannelPage() -> impl IntoView {
 
                         <PawsCard class="panel-title-spaced">
                             <h2 class="panel-title">"Progress cards"</h2>
-                            <p class="muted">"One run per agent. Full context is kept when a run pauses."</p>
+                            <p class="muted">"One run per agent."</p>
                             <For
                                 each=cards
                                 key=|c| c.id.clone()

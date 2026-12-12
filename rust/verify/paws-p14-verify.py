@@ -331,11 +331,11 @@ def main():
             snap = wait_for(
                 page, "mus clarification in Room",
                 lambda s: len(agent_reply_after(
-                    s, room["id"], "mus", "belum paham")) >= 1,
+                    s, room["id"], "mus", "Belum nangkep")) >= 1,
                 timeout=60)
             check("ambiguous message gets clarification",
                   len(agent_reply_after(snap, room["id"], "mus",
-                                        "belum paham")) >= 1)
+                                        "Belum nangkep")) >= 1)
             check("ambiguous message creates no task",
                   len(get_state(page).get("tasks", [])) == before,
                   f"tasks before={before}")
