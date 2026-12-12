@@ -7,6 +7,7 @@ use paws_core::{Agent, HandoffOutcome, MemoryStore, Presence, ProgressState, Wor
 
 use crate::app::NowMs;
 use crate::components::{Avatar, Badge, ConfirmModal, PageHeader, PawsButton, PawsCard, PawsInput};
+use crate::markdown::render_message_markdown;
 
 /// Names that can be mentioned in this room: the three members first,
 /// then the six specialist agents. Each entry is (name, identity color).
@@ -62,74 +63,6 @@ fn mentioned_agent(text: &str, agents: &[Agent]) -> Option<String> {
         .map(|a| a.name.to_string())
 }
 
-/// Split message text into plain and @mention segments. A mention
-/// segment carries the identity color of the mentioned member or agent.
-/// Longest names match first, so `@Task Agent` wins over a shorter name.
-fn split_mentions(text: &str, names: &[(String, String)]) -> Vec<(usize, String, Option<String>)> {
-    let mut sorted: Vec<&(String, String)> = names.iter().collect();
-    sorted.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
-    let mut out: Vec<(usize, String, Option<String>)> = Vec::new();
-    let mut index = 0usize;
-    let mut pos = 0usize;
-    let mut plain_start = 0usize;
-    while pos < text.len() {
-        if text.as_bytes()[pos] == b'@' {
-            let mut matched: Option<&(String, String)> = None;
-            for entry in &sorted {
-                let needle = format!("@{}", entry.0.to_lowercase());
-                let end = pos + needle.len();
-                if end <= text.len()
-                    && text.is_char_boundary(end)
-                    && text[pos..end].to_lowercase() == needle
-                {
-                    matched = Some(entry);
-                    break;
-                }
-            }
-            if let Some((name, color)) = matched {
-                if plain_start < pos {
-                    out.push((index, text[plain_start..pos].to_string(), None));
-                    index += 1;
-                }
-                let end = pos + name.len() + 1;
-                out.push((index, text[pos..end].to_string(), Some(color.clone())));
-                index += 1;
-                pos = end;
-                plain_start = pos;
-                continue;
-            }
-        }
-        pos += text[pos..]
-            .chars()
-            .next()
-            .map(|c| c.len_utf8())
-            .unwrap_or(1);
-    }
-    if plain_start < text.len() {
-        out.push((index, text[plain_start..].to_string(), None));
-    }
-    out
-}
-
-/// Message text with @mentions highlighted in the mentioned
-/// member or agent identity color.
-#[component]
-fn MentionText(text: String, names: Vec<(String, String)>) -> impl IntoView {
-    let segments = split_mentions(&text, &names);
-    view! {
-        <For
-            each=move || segments.clone()
-            key=|seg| seg.0
-            children=move |(_idx, txt, color)| {
-                let style = color
-                    .map(|c| format!("color: {c}; font-weight: 600"))
-                    .unwrap_or_default();
-                view! { <span style=style>{txt}</span> }
-            }
-        />
-    }
-}
-
 /// Room page: Chat, Context, and Activity, all from the shared store.
 /// Messages are sent as Arya. Agent messages render as cards with an
 /// AGENT tag, never like human messages. The working indicator is UI
@@ -165,10 +98,18 @@ pub fn RoomPage() -> impl IntoView {
             .unwrap_or_else(|| project_id())
     };
     let project_status = move || {
-        store
+        // Stored status values predate the English UI. Map the
+        // known ones for display, pass anything else through.
+        match store
             .with(|s| s.project(&project_id()))
             .map(|p| p.status.to_string())
             .unwrap_or_default()
+            .as_str()
+        {
+            "Aktif" => "Active".to_string(),
+            "Selesai" => "Done".to_string(),
+            other => other.to_string(),
+        }
     };
     let room_name = move || {
         store
@@ -230,13 +171,13 @@ pub fn RoomPage() -> impl IntoView {
                 outcome = s.request_handoff(&room_here, "Arya", mentioned, &text_here);
             });
             handoff_notice.set(Some(match outcome {
-                HandoffOutcome::Delivered => format!("Handoff ke {} diteruskan.", mentioned),
+                HandoffOutcome::Delivered => format!("Handoff to {} sent.", mentioned),
                 HandoffOutcome::Held => format!(
-                    "Handoff ke {} ditahan: agent sedang sibuk (satu run per agent).",
+                    "Handoff to {} held: the agent is busy (one run per agent).",
                     mentioned
                 ),
                 HandoffOutcome::BlockedHopLimit => {
-                    "Handoff diblokir: batas 20 hop tercapai, kirim pesan manusia untuk mereset."
+                    "Handoff blocked: the 20 hop limit is reached. Send a human message to reset it."
                         .to_string()
                 }
             }));
@@ -265,8 +206,7 @@ pub fn RoomPage() -> impl IntoView {
 
     view! {
         <div class="page">
-            <PageHeader title=format!("#{}", room_name()) subtitle=format!("Room di proyek {}.", project_name())/>
-            <p class="muted">"Pesan tersimpan di server (SQLite) dan tetap ada setelah reload."</p>
+            <PageHeader title=format!("#{}", room_name()) subtitle=format!("Room in {}.", project_name())/>
 
             {move || task_notice.get().map(|notice| {
                 let href = board_href();
@@ -274,7 +214,7 @@ pub fn RoomPage() -> impl IntoView {
                     <p class="phase-note" style="background: var(--success-soft)">
                         <strong>{notice}</strong>
                         " "
-                        <A href=href>"Lihat di Board"</A>
+                        <A href=href>"View on the Board"</A>
                     </p>
                 }
             })}
@@ -282,7 +222,7 @@ pub fn RoomPage() -> impl IntoView {
             <div class="room-layout">
                 <section class="room-chat">
                     <div style="display: flex; gap: 8px; margin-bottom: 12px;">
-                        <PawsInput value=search input_type="search" placeholder="Cari pesan di room ini..." aria_label="Cari pesan di room ini".to_string()/>
+                        <PawsInput value=search input_type="search" placeholder="Search messages in this room..." aria_label="Search messages in this room".to_string()/>
                     </div>
                     <For
                         each=move || {
@@ -299,7 +239,6 @@ pub fn RoomPage() -> impl IntoView {
                         }
                         key=|m| m.id.clone()
                         children=move |msg| {
-                            let names_here = store.with(|s| mentionables(&s));
                             let parent_sender = msg
                                 .reply_to
                                 .clone()
@@ -325,8 +264,8 @@ pub fn RoomPage() -> impl IntoView {
                             let msg_created_at = msg.created_at;
                             let is_pinned = msg.pinned;
                             let is_saved = msg.saved;
-                            let pin_label = if is_pinned { "Lepas pin" } else { "Pin" };
-                            let save_label = if is_saved { "Tersimpan" } else { "Simpan" };
+                            let pin_label = if is_pinned { "Unpin" } else { "Pin" };
+                            let save_label = if is_saved { "Saved" } else { "Save" };
                             let pid = project_id();
                             view! {
                                 <article class="message" class:message-agent=msg.is_agent style=reply_style>
@@ -334,13 +273,13 @@ pub fn RoomPage() -> impl IntoView {
                                         <Avatar name=msg.sender.clone() color=msg.sender_color.clone() size=26/>
                                         <strong style=name_style>{msg.sender.clone()}</strong>
                                         {msg.is_agent.then(|| view! { <Badge text="AGENT" tone="info"/> })}
-                                        {is_pinned.then(|| view! { <Badge text="Disematkan" tone="warning"/> })}
-                                        {is_saved.then(|| view! { <Badge text="Tersimpan" tone="success"/> })}
+                                        {is_pinned.then(|| view! { <Badge text="Pinned" tone="warning"/> })}
+                                        {is_saved.then(|| view! { <Badge text="Saved" tone="success"/> })}
                                         <span class="list-row-meta">{move || paws_core::format_relative_time(msg_created_at, now.get())}</span>
                                     </div>
                                     {parent_sender.map(|sender| view! {
                                         <p class="muted" style=format!("margin: 0 0 4px {reply_margin}; font-size: 12px")>
-                                            {"Membalas "}{sender}
+                                            {"Replying to "}{sender}
                                         </p>
                                     })}
                                     {move || {
@@ -368,8 +307,8 @@ pub fn RoomPage() -> impl IntoView {
                                                             rows=3
                                                             prop:value=move || edit_text.get()
                                                             on:input=move |ev| edit_text.set(event_target_value(&ev))
-                                                            style="width: 100%; padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--ink);"
-                                                            aria-label="Ubah pesan"
+                                                            style="width: 100%; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--ink);"
+                                                            aria-label="Edit message"
                                                         />
                                                         <div style="display: flex; gap: 8px;">
                                                             <PawsButton variant="primary" size="sm" on_click=Callback::new(move |_| {
@@ -379,40 +318,38 @@ pub fn RoomPage() -> impl IntoView {
                                                                     store.update(|s| { s.update_message(&id, &text); });
                                                                 }
                                                                 editing_msg.set(None);
-                                                            })>"Simpan"</PawsButton>
-                                                            <PawsButton variant="outline" size="sm" on_click=Callback::new(move |_| editing_msg.set(None))>"Batal"</PawsButton>
+                                                            })>"Save"</PawsButton>
+                                                            <PawsButton variant="outline" size="sm" on_click=Callback::new(move |_| editing_msg.set(None))>"Cancel"</PawsButton>
                                                         </div>
                                                     </div>
                                                 </div>
-                                                <p class="message-text" style=move || if is_editing_text() { "display: none" } else { "" }>
-                                                    <MentionText text=msg.text.clone() names=names_here.clone()/>
-                                                </p>
+                                                <div class="slack-message-text" style=move || if is_editing_text() { "display: none" } else { "" } inner_html=render_message_markdown(&msg.text)></div>
                                             </div>
                                         }
                                     }}
-                                    <div style="display: flex; gap: 4px; flex-wrap: wrap; margin-top: 8px; margin-left: 34px">
-                                        <PawsButton variant="outline" size="sm" on_click=Callback::new(move |_| reply_to.set(Some((msg_id_reply.clone(), msg_sender_reply.clone()))))>"Balas"</PawsButton>
+                                    <div class="message-actions">
+                                        <PawsButton variant="ghost" size="sm" on_click=Callback::new(move |_| reply_to.set(Some((msg_id_reply.clone(), msg_sender_reply.clone()))))>"Reply"</PawsButton>
                                         {is_own.then(|| view! {
-                                            <PawsButton variant="outline" size="sm" on_click=Callback::new(move |_| {
+                                            <PawsButton variant="ghost" size="sm" on_click=Callback::new(move |_| {
                                                 edit_text.set(msg_text_edit.clone());
                                                 editing_msg.set(Some(msg_id_edit.clone()));
-                                            })>"Ubah"</PawsButton>
+                                            })>"Edit"</PawsButton>
                                         })}
                                         {is_own.then(|| view! {
-                                            <PawsButton variant="outline" size="sm" on_click=Callback::new(move |_| {
+                                            <PawsButton variant="ghost" size="sm" on_click=Callback::new(move |_| {
                                                 delete_target.set(Some(msg_id_delete.clone()));
                                                 delete_show.set(true);
-                                            })>"Hapus"</PawsButton>
+                                            })>"Delete"</PawsButton>
                                         })}
-                                        <PawsButton variant="outline" size="sm" on_click=Callback::new(move |_| {
+                                        <PawsButton variant="ghost" size="sm" on_click=Callback::new(move |_| {
                                             let next = !is_pinned;
                                             store.update(|s| { s.pin_message(&msg_id_pin, next); });
                                         })>{pin_label}</PawsButton>
-                                        <PawsButton variant="outline" size="sm" on_click=Callback::new(move |_| {
+                                        <PawsButton variant="ghost" size="sm" on_click=Callback::new(move |_| {
                                             let next = !is_saved;
                                             store.update(|s| { s.save_message(&msg_id_save, next); });
                                         })>{save_label}</PawsButton>
-                                        <PawsButton variant="outline" size="sm" on_click=Callback::new(move |_| {
+                                        <PawsButton variant="ghost" size="sm" on_click=Callback::new(move |_| {
                                             let mut created: Option<String> = None;
                                             store.update(|s| {
                                                 created = s.message_to_task(&msg_id_task, &pid);
@@ -422,96 +359,59 @@ pub fn RoomPage() -> impl IntoView {
                                                     .with(|s| s.task(&task_id))
                                                     .map(|t| t.title)
                                                     .unwrap_or_default();
-                                                task_notice.set(Some(format!("Task dibuat di Board: {title}")));
+                                                task_notice.set(Some(format!("Task created on the Board: {title}")));
                                             }
-                                        })>"Jadikan task"</PawsButton>
-                                        <PawsButton variant="outline" size="sm" title="Buat draft sosial dari pesan ini. Draft menunggu persetujuan di Persetujuan sebelum dikirim ke Sebarin.".to_string() on_click=Callback::new(move |_| {
+                                        })>"Make a task"</PawsButton>
+                                        <PawsButton variant="ghost" size="sm" title="Create a social draft from this message. The draft waits for approval before it is sent.".to_string() on_click=Callback::new(move |_| {
                                             let mut created: Option<String> = None;
                                             store.update(|s| {
                                                 created = s.message_to_social_draft(&msg_id_social);
                                             });
                                             if let Some(draft_id) = created {
-                                                task_notice.set(Some(format!("Draft sosial {draft_id} dibuat, menunggu persetujuan di Persetujuan.")));
+                                                task_notice.set(Some(format!("Social draft {draft_id} created, waiting for approval.")));
                                             }
-                                        })>"Jadikan draft sosial"</PawsButton>
+                                        })>"Make a social draft"</PawsButton>
                                     </div>
                                 </article>
                             }
                         }
                     />
 
+                    <Show
+                        when=move || {
+                            let q = search.get().trim().to_lowercase();
+                            store
+                                .with(|s| s.messages_for_room(&room_id()))
+                                .into_iter()
+                                .all(|m| {
+                                    !q.is_empty()
+                                        && !m.text.to_lowercase().contains(&q)
+                                        && !m.sender.to_lowercase().contains(&q)
+                                })
+                        }
+                        fallback=|| ()
+                    >
+                        <p class="muted">
+                            {move || {
+                                if search.get().trim().is_empty() {
+                                    "No messages in this room yet. Say hello below."
+                                } else {
+                                    "No messages match that search."
+                                }
+                            }}
+                        </p>
+                    </Show>
+
                     {move || working.get().map(|agent| view! {
                         <article class="message message-agent">
                             <div class="message-head">
                                 <strong style="color: #0B7285">{agent.clone()}</strong>
                                 <Badge text="AGENT" tone="info"/>
-                                <Badge text="Sedang bekerja" tone="warning"/>
+                                <Badge text="Working" tone="warning"/>
                             </div>
-                            <p class="message-text">{format!("{agent} sedang bekerja...")}</p>
+                            <p class="message-text">{format!("{agent} is working...")}</p>
                         </article>
                     })}
-
-                    <PawsCard class="panel-title-spaced">
-                        <h2 class="panel-title">"Handoff antar agent"</h2>
-                        {move || {
-                            let h = store.with(|s| s.handoff_for_room(&room_id()));
-                            let hops = h.as_ref().map(|x| x.hops).unwrap_or(0);
-                            let held = h.as_ref().and_then(|x| x.held_to.clone());
-                            let held_text = h.as_ref().and_then(|x| x.held_text.clone()).unwrap_or_default();
-                            view! {
-                                <div>
-                                    <p class="muted">{format!("Hop saat ini: {} / 20 (direset oleh pesan manusia).", hops)}</p>
-                                    {held.map(|to| view! {
-                                        <p style="color: var(--warning);"> {format!("Handoff ke {} ditahan: agent sibuk. Pesan: {}", to, held_text)} </p>
-                                    })}
-                                    {handoff_notice.get().map(|note| view! { <p class="muted">{note}</p> })}
-                                </div>
-                            }
-                        }}
-                    </PawsCard>
-
-                    <PawsCard class="panel-title-spaced">
-                        <h2 class="panel-title">"Kartu progres"</h2>
-                        <p class="muted">"Satu run per agent, konteks penuh tersimpan saat dijeda. Kartu di sini adalah catatan run (bukan panggilan model live); kartu baru dibuat otomatis saat sebuah run dimulai."</p>
-                        {move || {
-                            store.with(|s| s.progress_for_room(&room_id()))
-                                .into_iter()
-                                .map(|card| {
-                                    let id_adv = card.id.clone();
-                                    let id_int = card.id.clone();
-                                    let id_res = card.id.clone();
-                                    let running = card.state == ProgressState::Running;
-                                    let paused = card.state == ProgressState::Interrupted || card.state == ProgressState::Paused;
-                                    let steps = card.steps.clone();
-                                    view! {
-                                        <div style="margin-top: 8px;">
-                                        <PawsCard>
-                                            <div style="display: flex; gap: 8px; align-items: center;">
-                                                <strong>{card.title.clone()}</strong>
-                                                <Badge text=card.state.label().to_string() tone=if running { "info" } else if paused { "warning" } else { "success" }/>
-                                                <span class="list-row-meta">{card.agent.clone()}</span>
-                                            </div>
-                                            {steps.into_iter().map(|step| {
-                                                let mark = match step.state {
-                                                    paws_core::ProgressStepState::Done => "✓",
-                                                    paws_core::ProgressStepState::InProgress => "▶",
-                                                    paws_core::ProgressStepState::Pending => "○",
-                                                };
-                                                view! { <p class="muted" style="margin: 2px 0;">{format!("{} {} · {}", mark, step.label, step.state.label())}</p> }
-                                            }).collect::<Vec<_>>()}
-                                            <p class="muted" style="font-size: 12px;">{format!("Konteks: {}", card.context)}</p>
-                                            <div style="display: flex; gap: 8px;">
-                                                <PawsButton variant="outline" size="sm" on_click=Callback::new(move |_| { let id = id_adv.clone(); store.update(|s| { s.advance_progress(&id); }); })>"Maju"</PawsButton>
-                                                {running.then(|| view! { <PawsButton variant="outline" size="sm" on_click=Callback::new(move |_| { let id = id_int.clone(); store.update(|s| { s.interrupt_progress(&id); }); })>"Jeda"</PawsButton> })}
-                                                {paused.then(|| view! { <PawsButton variant="outline" size="sm" on_click=Callback::new(move |_| { let id = id_res.clone(); store.update(|s| { s.resume_progress(&id); }); })>"Lanjutkan"</PawsButton> })}
-                                            </div>
-                                        </PawsCard>
-                                        </div>
-                                    }
-                                })
-                                .collect::<Vec<_>>()
-                        }}
-                    </PawsCard>
 
                     <form
                         class="composer"
@@ -527,9 +427,9 @@ pub fn RoomPage() -> impl IntoView {
                     >
                         {move || reply_to.get().map(|(_, sender)| view! {
                             <p class="muted" style="margin: 0; font-size: 12px">
-                                {"Membalas "}{sender}
+                                {"Replying to "}{sender}
                                 " "
-                                <PawsButton variant="outline" size="sm" on_click=Callback::new(move |_| reply_to.set(None))>"Batal"</PawsButton>
+                                <PawsButton variant="outline" size="sm" on_click=Callback::new(move |_| reply_to.set(None))>"Cancel"</PawsButton>
                             </p>
                         })}
                         <Show when=move || !suggestions().is_empty() fallback=|| ()>
@@ -562,18 +462,80 @@ pub fn RoomPage() -> impl IntoView {
                             </div>
                         </Show>
                         <div style="display: flex; gap: 8px">
-                            <PawsInput value=draft placeholder="Tulis pesan..."/>
-                            <PawsButton variant="primary" on_click=send>"Kirim"</PawsButton>
+                            <PawsInput value=draft placeholder="Write a message..." aria_label="Message".to_string()/>
+                            <PawsButton variant="primary" on_click=send>"Send"</PawsButton>
                         </div>
-                        <span class="composer-hint">"Enter kirim, Shift+Enter baris baru, @ untuk panggil anggota dan agent"</span>
+                        <span class="composer-hint">"Enter to send · @ to mention members and agents"</span>
                     </form>
+
+                    <PawsCard class="panel-title-spaced">
+                        <h2 class="panel-title">"Agent handoffs"</h2>
+                        {move || {
+                            let h = store.with(|s| s.handoff_for_room(&room_id()));
+                            let hops = h.as_ref().map(|x| x.hops).unwrap_or(0);
+                            let held = h.as_ref().and_then(|x| x.held_to.clone());
+                            let held_text = h.as_ref().and_then(|x| x.held_text.clone()).unwrap_or_default();
+                            view! {
+                                <div>
+                                    <p class="muted">{format!("Current hops: {} / 20. A human message resets the count.", hops)}</p>
+                                    {held.map(|to| view! {
+                                        <p style="color: var(--warning);"> {format!("Handoff to {} held: the agent is busy. Message: {}", to, held_text)} </p>
+                                    })}
+                                    {handoff_notice.get().map(|note| view! { <p class="muted">{note}</p> })}
+                                </div>
+                            }
+                        }}
+                    </PawsCard>
+
+                    <PawsCard class="panel-title-spaced">
+                        <h2 class="panel-title">"Progress cards"</h2>
+                        <p class="muted">"One run per agent. Full context is kept when a run pauses. A card is a run record, not a live model call."</p>
+                        {move || {
+                            store.with(|s| s.progress_for_room(&room_id()))
+                                .into_iter()
+                                .map(|card| {
+                                    let id_adv = card.id.clone();
+                                    let id_int = card.id.clone();
+                                    let id_res = card.id.clone();
+                                    let running = card.state == ProgressState::Running;
+                                    let paused = card.state == ProgressState::Interrupted || card.state == ProgressState::Paused;
+                                    let steps = card.steps.clone();
+                                    view! {
+                                        <div style="margin-top: 8px;">
+                                        <PawsCard>
+                                            <div class="progress-head">
+                                                <strong>{card.title.clone()}</strong>
+                                                <Badge text=card.state.label().to_string() tone=if running { "info" } else if paused { "warning" } else { "success" }/>
+                                                <span class="list-row-meta">{card.agent.clone()}</span>
+                                            </div>
+                                            {steps.into_iter().map(|step| {
+                                                let mark = match step.state {
+                                                    paws_core::ProgressStepState::Done => "✓",
+                                                    paws_core::ProgressStepState::InProgress => "▶",
+                                                    paws_core::ProgressStepState::Pending => "○",
+                                                };
+                                                view! { <p class="muted" style="margin: 2px 0;">{format!("{} {} · {}", mark, step.label, step.state.label())}</p> }
+                                            }).collect::<Vec<_>>()}
+                                            <p class="muted" style="font-size: 12px;">{format!("Context: {}", card.context)}</p>
+                                            <div style="display: flex; gap: 8px;">
+                                                <PawsButton variant="outline" size="sm" on_click=Callback::new(move |_| { let id = id_adv.clone(); store.update(|s| { s.advance_progress(&id); }); })>"Advance"</PawsButton>
+                                                {running.then(|| view! { <PawsButton variant="outline" size="sm" on_click=Callback::new(move |_| { let id = id_int.clone(); store.update(|s| { s.interrupt_progress(&id); }); })>"Pause"</PawsButton> })}
+                                                {paused.then(|| view! { <PawsButton variant="outline" size="sm" on_click=Callback::new(move |_| { let id = id_res.clone(); store.update(|s| { s.resume_progress(&id); }); })>"Resume"</PawsButton> })}
+                                            </div>
+                                        </PawsCard>
+                                        </div>
+                                    }
+                                })
+                                .collect::<Vec<_>>()
+                        }}
+                    </PawsCard>
+
                 </section>
 
                 <aside class="room-context card">
-                    <h2 class="panel-title">{format!("#{}", room_name())}</h2>
-                    <p><strong>"Proyek: "</strong>{project_name()}</p>
+                    <p><strong>"Project: "</strong>{project_name()}</p>
                     <p><Badge text=project_status() tone="success"/></p>
-                    <h3 class="panel-subtitle">"Dokumen terkait"</h3>
+                    <h3 class="panel-subtitle">"Related documents"</h3>
                     <For
                         each=move || store.with(|s| {
                             s.documents()
@@ -587,7 +549,19 @@ pub fn RoomPage() -> impl IntoView {
                             view! { <p class="muted">{title}</p> }
                         }
                     />
-                    <h3 class="panel-subtitle">"Anggota"</h3>
+                    <Show
+                        when=move || {
+                            store.with(|s| {
+                                s.documents()
+                                    .into_iter()
+                                    .all(|d| d.project_id != project_id())
+                            })
+                        }
+                        fallback=|| ()
+                    >
+                        <p class="muted">"No related documents."</p>
+                    </Show>
+                    <h3 class="panel-subtitle">"Members"</h3>
                     <For
                         each=move || store.with(|s| s.members())
                         key=|m| m.id
@@ -604,14 +578,14 @@ pub fn RoomPage() -> impl IntoView {
                                     <span class="list-row-title">{member.name}</span>
                                     <span class="list-row-meta">{move || {
                                         let inbox = store.with(|s| s.inbox_count(member.id));
-                                        format!("{} · inbox {}", member.presence.label(), inbox)
+                                        format!("{} · Inbox {}", member.presence.label(), inbox)
                                     }}</span>
                                     <span class=dot/>
                                 </div>
                             }
                         }
                     />
-                    <h3 class="panel-subtitle">"Inbox agent"</h3>
+                    <h3 class="panel-subtitle">"Agent inboxes"</h3>
                     <For
                         each=move || store.with(|s| s.agents())
                         key=|a| a.id.to_string()
@@ -621,13 +595,13 @@ pub fn RoomPage() -> impl IntoView {
                             view! {
                                 <div class="list-row">
                                     <A href=channel_href attr:class="list-row-title">{agent.name}</A>
-                                    <span class="list-row-meta">{format!("inbox {}", inbox)}</span>
+                                    <span class="list-row-meta">{format!("Inbox {}", inbox)}</span>
                                 </div>
                             }
                         }
                     />
                     <h3 class="panel-subtitle">"Activity"</h3>
-                    <p class="panel-foot">"Ditampilkan dari data di store bersama, bukan presence live."</p>
+                    <p class="panel-foot">"From the shared store, not live presence."</p>
                     <For
                         each=move || {
                             let mut items: Vec<(String, String, String)> = Vec::new();
@@ -636,7 +610,7 @@ pub fn RoomPage() -> impl IntoView {
                             msgs.truncate(5);
                             for m in msgs {
                                 items.push((
-                                    format!("{} mengirim pesan", m.sender),
+                                    format!("{} sent a message", m.sender),
                                     paws_core::format_relative_time(m.created_at, now.get()),
                                     m.id.clone(),
                                 ));
@@ -653,7 +627,7 @@ pub fn RoomPage() -> impl IntoView {
                                     count(paws_core::TaskStatus::Review),
                                     count(paws_core::TaskStatus::Done),
                                 ),
-                                "dari store bersama".to_string(),
+                                "from the shared store".to_string(),
                                 "board-summary".to_string(),
                             ));
                             items
@@ -669,7 +643,7 @@ pub fn RoomPage() -> impl IntoView {
                         }
                     />
                     <p class="panel-foot">
-                        <A href=board_href()>"Lihat Board proyek ini"</A>
+                        <A href=board_href()>"View this project Board"</A>
                     </p>
                 </aside>
             </div>
@@ -681,9 +655,9 @@ pub fn RoomPage() -> impl IntoView {
             // kedua sesudah tutup begitu tidak akan membuka lagi.
             <ConfirmModal
                 show=delete_show
-                title="Hapus pesan ini?"
-                body="Pesan dihapus permanen dari room dan tidak bisa dikembalikan."
-                confirm_label="Hapus"
+                title="Delete this message?"
+                body="The message is deleted from the room for good. This cannot be undone."
+                confirm_label="Delete"
                 on_confirm=Callback::new(move |_| {
                     if let Some(id) = delete_target.get() {
                         store.update(|s| { s.delete_message(&id); });

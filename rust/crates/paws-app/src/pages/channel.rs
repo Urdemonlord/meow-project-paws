@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use leptos::prelude::*;
 use leptos_router::components::A;
 use leptos_router::hooks::use_params_map;
@@ -10,6 +8,7 @@ use crate::components::{
     agent_pose, Avatar, Badge, MemberAvatar, PageHeader, PawsButton, PawsCard, PawsInput,
     PawsSkeleton,
 };
+use crate::markdown::render_message_markdown;
 
 /// Channel 1:1 per agent (FigCraft v19, Phase 15.1): one persistent
 /// room per agent, backed by the ordinary Room store — no new server
@@ -36,7 +35,6 @@ pub fn ChannelPage() -> impl IntoView {
     };
     let room_id = RwSignal::new(String::new());
     let draft = RwSignal::new(String::new());
-    let working = RwSignal::new(false);
 
     // Resolve (and create, first time) the channel room. This
     // must be reactive, not once-on-mount: a full navigation
@@ -99,12 +97,6 @@ pub fn ChannelPage() -> impl IntoView {
             s.add_message(&room, "Arya", &text, None);
         });
         draft.set(String::new());
-        // UI-only working indicator (same 3s pattern as RoomPage):
-        // the Phase 14 watcher may answer as mus; nothing is
-        // fabricated here.
-        working.set(true);
-        let working_again = working;
-        set_timeout(move || working_again.set(false), Duration::from_secs(3));
     });
     let send_submit = send.clone();
 
@@ -114,8 +106,8 @@ pub fn ChannelPage() -> impl IntoView {
                 let Some(agent) = agent() else {
                     return view! {
                         <div>
-                            <PageHeader title="Channel tidak ditemukan" subtitle="Agent itu tidak ada di workspace ini."/>
-                            <p class="muted">"Kembali ke " <A href="/agents">"Agent Directory"</A> "."</p>
+                            <PageHeader title="Channel not found" subtitle="That agent is not in this workspace."/>
+                            <p class="muted">"Back to the " <A href="/agents">"Agent Directory"</A> "."</p>
                         </div>
                     }
                     .into_any();
@@ -127,15 +119,14 @@ pub fn ChannelPage() -> impl IntoView {
                 let profile_href = format!("/agents/{}", agent.id);
                 let aid = agent.id.to_string();
                 // Phase 18: PawsCard children are a `move` closure, so
-                // the header's uses of `name`/`aid` go through clones;
-                // the originals are still needed by the message list
+                // the header's use of `aid` goes through a clone;
+                // the original is still needed by the message list
                 // below.
-                let name_head = name.clone();
                 let aid_head = aid.clone();
                 view! {
                     <div>
-                        <PageHeader title=format!("Channel — {}", name) subtitle="Channel 1:1 · percakapan persisten dengan satu agent."/>
-                        <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px;">
+                        <PageHeader title=format!("Channel: {}", name) subtitle="One persistent conversation with this agent."/>
+                        <div class="channel-switcher" style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px;">
                             <For
                                 each=move || store.with(|s| s.agents())
                                 key=|a| a.id
@@ -144,7 +135,7 @@ pub fn ChannelPage() -> impl IntoView {
                                     let href = format!("/channel/{id}");
                                     view! {
                                         <A href=href attr:class="pill" class:pill-primary=move || agent_id() == id>
-                                            <img src=format!("/assets/{}.png", agent_pose(other.id)) alt=format!("Blob {}", other.name) width=20 height=20 style="width: 20px; height: 20px; object-fit: contain; vertical-align: -5px; margin-right: 4px;"/>
+                                            <img src=format!("/assets/{}.png", agent_pose(other.id)) alt="" width=20 height=20 style="width: 20px; height: 20px; object-fit: contain; vertical-align: -5px; margin-right: 4px;"/>
                                             {other.name}
                                         </A>
                                     }
@@ -154,23 +145,20 @@ pub fn ChannelPage() -> impl IntoView {
 
                         <PawsCard>
                             <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
-                                <img src=format!("/assets/{}.png", agent_pose(&aid_head)) alt=format!("Blob {}", name_head) width=48 height=48 style="width: 48px; height: 48px; object-fit: contain; flex-shrink: 0;"/>
+                                <img src=format!("/assets/{}.png", agent_pose(&aid_head)) alt="" width=48 height=48 style="width: 48px; height: 48px; object-fit: contain; flex-shrink: 0;"/>
                                 <div style="flex: 1; min-width: 200px;">
                                     <div style="display: flex; gap: 8px; align-items: center;">
-                                        <h2 class="panel-title">{name_head.clone()}</h2>
                                         <Badge text=agent.status.label() tone=status_tone/>
                                     </div>
                                     <p class="muted" style="margin: 4px 0 0;">{specialty}</p>
                                 </div>
-                                <A href=delegate_href attr:class="btn btn-primary">"Beri tugas"</A>
-                                <A href=profile_href attr:class="btn">"Lihat profil"</A>
+                                <A href=delegate_href attr:class="btn btn-primary">"Delegate a task"</A>
+                                <A href=profile_href attr:class="btn">"View profile"</A>
                             </div>
                         </PawsCard>
 
-                        <p class="muted">"Channel 1:1: semua pesan di sini untuk agent ini. Satu Bot, satu channel: nama, avatar, ingatan, dan tools yang sama saat kamu kembali besok."</p>
-
                         <Show when=move || room_id.get().is_empty() fallback=|| ()>
-                            <p class="muted">"Belum ada proyek di workspace ini, jadi channel belum bisa dibuat. Buat proyek dulu dari Dashboard."</p>
+                            <p class="muted">"No project in this workspace yet, so the channel cannot be created. Create a project from the Dashboard first."</p>
                         </Show>
 
                         <For
@@ -189,7 +177,7 @@ pub fn ChannelPage() -> impl IntoView {
                                         <div class="message-head">
                                             {if sender == name_msg {
                                                 view! {
-                                                    <img src=format!("/assets/{}.png", agent_pose(&aid_msg)) alt=format!("Blob {}", name_msg) width=26 height=26 style="width: 26px; height: 26px; object-fit: contain; flex-shrink: 0;"/>
+                                                    <img src=format!("/assets/{}.png", agent_pose(&aid_msg)) alt="" width=26 height=26 style="width: 26px; height: 26px; object-fit: contain; flex-shrink: 0;"/>
                                                 }
                                                 .into_any()
                                             } else if sender == "Arya" {
@@ -203,35 +191,33 @@ pub fn ChannelPage() -> impl IntoView {
                                             {is_agent_msg.then(|| view! { <Badge text="AGENT" tone="info"/> })}
                                             <span class="list-row-meta">{move || paws_core::format_relative_time(msg_created_at, now.get())}</span>
                                         </div>
-                                        <p class="message-text">{msg.text.clone()}</p>
+                                        <div class="slack-message-text" inner_html=render_message_markdown(&msg.text)></div>
                                     </article>
                                 }
                                 }
                             }
                         />
                         <Show when=move || messages().is_empty() && !room_id.get().is_empty() fallback=|| ()>
-                            <p class="muted">"Belum ada pesan di channel ini. Sapa agent-nya di bawah, atau ketik \"buatkan task ...\" dan bot buatkan tasknya di Board."</p>
+                            <p class="muted">"No messages in this channel yet. Say hello below."</p>
                         </Show>
 
-                        {{
-                            let name_work = name.clone();
-                            move || {
-                                let n = name_work.clone();
-                                working.get().then(|| view! {
-                                <article class="message message-agent">
-                                    <div class="message-head">
-                                        <strong style="color: #0B7285">{n.clone()}</strong>
-                                        <Badge text="AGENT" tone="info"/>
-                                        <Badge text="Sedang bekerja" tone="warning"/>
-                                    </div>
-                                    <p class="message-text">{format!("{n} sedang bekerja...")}</p>
-                                </article>
-                            })}
-                        }}
+                        <form
+                            class="composer"
+                            on:submit=move |ev| {
+                                ev.prevent_default();
+                                send_submit.run(());
+                            }
+                        >
+                            <div style="display: flex; gap: 8px">
+                                <PawsInput value=draft placeholder=format!("Message {name}...") aria_label=format!("Message {name}")/>
+                                <PawsButton variant="primary" on_click=send>"Send"</PawsButton>
+                            </div>
+                            <span class="composer-hint">"Enter to send"</span>
+                        </form>
 
                         <PawsCard class="panel-title-spaced">
-                            <h2 class="panel-title">"Kartu progres agent ini"</h2>
-                            <p class="muted">"Satu run per agent, konteks penuh tersimpan saat dijeda."</p>
+                            <h2 class="panel-title">"Progress cards"</h2>
+                            <p class="muted">"One run per agent. Full context is kept when a run pauses."</p>
                             <For
                                 each=cards
                                 key=|c| c.id.clone()
@@ -245,7 +231,7 @@ pub fn ChannelPage() -> impl IntoView {
                                     view! {
                                         <div style="margin-top: 8px;">
                                         <PawsCard>
-                                            <div style="display: flex; gap: 8px; align-items: center;">
+                                            <div class="progress-head">
                                                 <strong>{card.title.clone()}</strong>
                                                 <Badge text=card.state.label().to_string() tone=if running { "info" } else if paused { "warning" } else { "success" }/>
                                             </div>
@@ -258,9 +244,9 @@ pub fn ChannelPage() -> impl IntoView {
                                                 view! { <p class="muted" style="margin: 2px 0;">{format!("{} {} · {}", mark, step.label, step.state.label())}</p> }
                                             }).collect::<Vec<_>>()}
                                             <div style="display: flex; gap: 8px;">
-                                                <PawsButton variant="outline" size="sm" on_click=Callback::new(move |_| { let id = id_adv.clone(); store.update(|s| { s.advance_progress(&id); }); })>"Maju"</PawsButton>
-                                                {running.then(|| view! { <PawsButton variant="outline" size="sm" on_click=Callback::new(move |_| { let id = id_int.clone(); store.update(|s| { s.interrupt_progress(&id); }); })>"Jeda"</PawsButton> })}
-                                                {paused.then(|| view! { <PawsButton variant="outline" size="sm" on_click=Callback::new(move |_| { let id = id_res.clone(); store.update(|s| { s.resume_progress(&id); }); })>"Lanjutkan"</PawsButton> })}
+                                                <PawsButton variant="outline" size="sm" on_click=Callback::new(move |_| { let id = id_adv.clone(); store.update(|s| { s.advance_progress(&id); }); })>"Advance"</PawsButton>
+                                                {running.then(|| view! { <PawsButton variant="outline" size="sm" on_click=Callback::new(move |_| { let id = id_int.clone(); store.update(|s| { s.interrupt_progress(&id); }); })>"Pause"</PawsButton> })}
+                                                {paused.then(|| view! { <PawsButton variant="outline" size="sm" on_click=Callback::new(move |_| { let id = id_res.clone(); store.update(|s| { s.resume_progress(&id); }); })>"Resume"</PawsButton> })}
                                             </div>
                                         </PawsCard>
                                         </div>
@@ -276,23 +262,10 @@ pub fn ChannelPage() -> impl IntoView {
                                 <PawsSkeleton style="width: 60%; height: 12px;"/>
                             </Show>
                             <Show when=move || !room_id.get().is_empty() && cards().is_empty() fallback=|| ()>
-                                <p class="muted">"Belum ada kartu progres di channel ini."</p>
+                                <p class="muted">"No progress cards in this channel yet."</p>
                             </Show>
                         </PawsCard>
 
-                        <form
-                            class="composer"
-                            on:submit=move |ev| {
-                                ev.prevent_default();
-                                send_submit.run(());
-                            }
-                        >
-                            <div style="display: flex; gap: 8px">
-                                <PawsInput value=draft placeholder=format!("Ketik pesan untuk {name}...")/>
-                                <PawsButton variant="primary" on_click=send>"Kirim"</PawsButton>
-                            </div>
-                            <span class="composer-hint">"Enter kirim, Shift+Enter baris baru · ketik \"buatkan task ...\" dan bot buatkan tasknya"</span>
-                        </form>
                     </div>
                 }
                 .into_any()

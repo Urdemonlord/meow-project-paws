@@ -120,7 +120,7 @@ pub enum AgentStatus {
 impl AgentStatus {
     pub fn label(&self) -> &'static str {
         match self {
-            AgentStatus::Active => "Aktif",
+            AgentStatus::Active => "Active",
             AgentStatus::Idle => "Idle",
         }
     }
@@ -254,7 +254,7 @@ pub struct Room {
 /// Current time as epoch milliseconds. `0` when the clock is
 /// unavailable or before the epoch: callers treat 0 as "unknown",
 /// never as a real instant, so a broken clock degrades to the
-/// honest "waktu tidak tercatat" fallback instead of a fake time.
+/// honest "time not recorded" fallback instead of a fake time.
 ///
 /// On wasm32 `SystemTime::now()` panics ("time not implemented on
 /// this platform"), and this crate compiles into the browser:
@@ -298,28 +298,28 @@ pub fn wall_clock_hhmm_wib(epoch_ms: i64) -> String {
 ///
 /// `created_at_ms <= 0` means the instant was never recorded
 /// (every message written before `created_at` existed): the
-/// honest fallback is "waktu tidak tercatat", not a backfilled
+/// honest fallback is "time not recorded", not a backfilled
 /// guess. A future instant (client/server clock skew) reads as
-/// "baru saja", never a negative age.
+/// "just now", never a negative age.
 pub fn format_relative_time(created_at_ms: i64, now_ms: i64) -> String {
     if created_at_ms <= 0 {
-        return "waktu tidak tercatat".to_string();
+        return "time not recorded".to_string();
     }
     let diff = now_ms.saturating_sub(created_at_ms);
     if diff < 60_000 {
-        "baru saja".to_string()
+        "just now".to_string()
     } else if diff < 3_600_000 {
-        format!("{} mnt lalu", diff / 60_000)
+        format!("{} min ago", diff / 60_000)
     } else if diff < 86_400_000 {
-        format!("{} jam lalu", diff / 3_600_000)
+        format!("{}h ago", diff / 3_600_000)
     } else if diff < 7 * 86_400_000 {
-        format!("{} hari lalu", diff / 86_400_000)
+        format!("{}d ago", diff / 86_400_000)
     } else if diff < 30 * 86_400_000 {
-        format!("{} mgg lalu", diff / (7 * 86_400_000))
+        format!("{}w ago", diff / (7 * 86_400_000))
     } else if diff < 365 * 86_400_000 {
-        format!("{} bln lalu", diff / (30 * 86_400_000))
+        format!("{}mo ago", diff / (30 * 86_400_000))
     } else {
-        format!("{} thn lalu", diff / (365 * 86_400_000))
+        format!("{}y ago", diff / (365 * 86_400_000))
     }
 }
 
@@ -6954,22 +6954,22 @@ mod tests {
         let hour = 3_600_000i64;
         let day = 86_400_000i64;
         // Unknown instant: honest fallback, never a fake age.
-        assert_eq!(format_relative_time(0, now), "waktu tidak tercatat");
-        assert_eq!(format_relative_time(-5, now), "waktu tidak tercatat");
+        assert_eq!(format_relative_time(0, now), "time not recorded");
+        assert_eq!(format_relative_time(-5, now), "time not recorded");
         // Just now, and future skew (client clock ahead).
-        assert_eq!(format_relative_time(now, now), "baru saja");
-        assert_eq!(format_relative_time(now + minute, now), "baru saja");
-        assert_eq!(format_relative_time(now - 59_000, now), "baru saja");
-        assert_eq!(format_relative_time(now - minute, now), "1 mnt lalu");
-        assert_eq!(format_relative_time(now - 5 * minute, now), "5 mnt lalu");
-        assert_eq!(format_relative_time(now - 59 * minute, now), "59 mnt lalu");
-        assert_eq!(format_relative_time(now - hour, now), "1 jam lalu");
-        assert_eq!(format_relative_time(now - 5 * hour, now), "5 jam lalu");
-        assert_eq!(format_relative_time(now - 25 * hour, now), "1 hari lalu");
-        assert_eq!(format_relative_time(now - 3 * day, now), "3 hari lalu");
-        assert_eq!(format_relative_time(now - 10 * day, now), "1 mgg lalu");
-        assert_eq!(format_relative_time(now - 40 * day, now), "1 bln lalu");
-        assert_eq!(format_relative_time(now - 400 * day, now), "1 thn lalu");
+        assert_eq!(format_relative_time(now, now), "just now");
+        assert_eq!(format_relative_time(now + minute, now), "just now");
+        assert_eq!(format_relative_time(now - 59_000, now), "just now");
+        assert_eq!(format_relative_time(now - minute, now), "1 min ago");
+        assert_eq!(format_relative_time(now - 5 * minute, now), "5 min ago");
+        assert_eq!(format_relative_time(now - 59 * minute, now), "59 min ago");
+        assert_eq!(format_relative_time(now - hour, now), "1h ago");
+        assert_eq!(format_relative_time(now - 5 * hour, now), "5h ago");
+        assert_eq!(format_relative_time(now - 25 * hour, now), "1d ago");
+        assert_eq!(format_relative_time(now - 3 * day, now), "3d ago");
+        assert_eq!(format_relative_time(now - 10 * day, now), "1w ago");
+        assert_eq!(format_relative_time(now - 40 * day, now), "1mo ago");
+        assert_eq!(format_relative_time(now - 400 * day, now), "1y ago");
     }
 
     #[test]

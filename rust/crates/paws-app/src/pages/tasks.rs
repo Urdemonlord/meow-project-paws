@@ -6,11 +6,11 @@ use paws_core::{
     ApprovalStatus, MemoryStore, ProgressState, QueueStatus, TaskStatus, WorkspaceStore,
 };
 
-use crate::components::{agent_pose, PageHeader};
+use crate::components::agent_pose;
 
 /// One row in a Tasks group: title, one honest detail line, the
-/// owning agent, and exactly one action (v19: judul, status, satu
-/// aksi). `agent_id` is only used for the Mochi pose.
+/// owning agent, and exactly one action. `agent_id` is only used
+/// for the agent blob.
 #[derive(Clone)]
 struct TaskRow {
     title: String,
@@ -33,12 +33,11 @@ fn board_href(project_id: &str) -> String {
     format!("/project/{project_id}/board")
 }
 
-/// The three groups, computed from live store data only (FigCraft
-/// v19 "Tasks — Butuh kamu"):
-/// - Butuh kamu: pending approvals, tasks in Review, held handoffs.
-/// - Sedang jalan: Running queue items, Running progress cards,
+/// The three groups, computed from live store data only:
+/// - Needs you: pending approvals, tasks in Review, held handoffs.
+/// - Running: Running queue items, Running progress cards,
 ///   In Progress tasks with an agent assignee.
-/// - Menunggu: Queued/Paused queue items, Todo tasks with an agent
+/// - Waiting: Queued/Paused queue items, Todo tasks with an agent
 ///   assignee.
 /// A task that already appears as a queue item (same `task_id`)
 /// is shown once, as the queue row.
@@ -55,12 +54,12 @@ fn groups(store: &MemoryStore) -> (Vec<TaskRow>, Vec<TaskRow>, Vec<TaskRow>) {
         needs.push(TaskRow {
             title: approval.title,
             detail: format!(
-                "{} · menunggu keputusanmu · {}",
+                "{} · waiting for your decision · {}",
                 approval.agent, approval.time
             ),
             agent_id: agent_id_for(store, &approval.agent),
             href: "/approvals".to_string(),
-            action: "Tinjau",
+            action: "Review",
         });
     }
 
@@ -71,7 +70,7 @@ fn groups(store: &MemoryStore) -> (Vec<TaskRow>, Vec<TaskRow>, Vec<TaskRow>) {
                 detail: format!("{} · Review", task.assignee),
                 agent_id: agent_id_for(store, &task.assignee),
                 href: board_href(&task.project_id),
-                action: "Lihat di Board",
+                action: "View on Board",
             }),
             _ => {}
         }
@@ -81,15 +80,15 @@ fn groups(store: &MemoryStore) -> (Vec<TaskRow>, Vec<TaskRow>, Vec<TaskRow>) {
         if let Some(handoff) = store.handoff_for_room(&room.id) {
             if let Some(held_to) = handoff.held_to {
                 needs.push(TaskRow {
-                    title: format!("Handoff ke {held_to} ditahan"),
+                    title: format!("Handoff to {held_to} is held"),
                     detail: format!(
-                        "#{} · agent sibuk · {}",
+                        "#{} · agent busy · {}",
                         room.name,
                         handoff.held_text.unwrap_or_default()
                     ),
                     agent_id: agent_id_for(store, &held_to),
                     href: format!("/project/{}/room/{}", room.project_id, room.id),
-                    action: "Buka Room",
+                    action: "Open Room",
                 });
             }
         }
@@ -110,24 +109,24 @@ fn groups(store: &MemoryStore) -> (Vec<TaskRow>, Vec<TaskRow>, Vec<TaskRow>) {
         match item.status {
             QueueStatus::Running => running.push(TaskRow {
                 title: item.title,
-                detail: format!("{} · Berjalan", item.agent),
+                detail: format!("{} · Running", item.agent),
                 agent_id,
                 href,
-                action: "Lihat",
+                action: "View",
             }),
             QueueStatus::Queued => waiting.push(TaskRow {
                 title: item.title,
-                detail: format!("{} · Menunggu", item.agent),
+                detail: format!("{} · Waiting", item.agent),
                 agent_id,
                 href,
-                action: "Lihat",
+                action: "View",
             }),
             QueueStatus::Paused => waiting.push(TaskRow {
                 title: item.title,
-                detail: format!("{} · Dijeda", item.agent),
+                detail: format!("{} · Paused", item.agent),
                 agent_id,
                 href,
-                action: "Lihat",
+                action: "View",
             }),
             _ => {}
         }
@@ -150,14 +149,14 @@ fn groups(store: &MemoryStore) -> (Vec<TaskRow>, Vec<TaskRow>, Vec<TaskRow>) {
         running.push(TaskRow {
             title: card.title,
             detail: format!(
-                "{} · {} dari {} langkah",
+                "{} · {} of {} steps",
                 card.agent,
                 done,
                 card.steps.len()
             ),
             agent_id: agent_id_for(store, &card.agent),
             href,
-            action: "Lihat progres",
+            action: "View progress",
         });
     }
 
@@ -171,14 +170,14 @@ fn groups(store: &MemoryStore) -> (Vec<TaskRow>, Vec<TaskRow>, Vec<TaskRow>) {
                 detail: format!("{} · In Progress", task.assignee),
                 agent_id: agent_id_for(store, &task.assignee),
                 href: board_href(&task.project_id),
-                action: "Lihat di Board",
+                action: "View on Board",
             }),
             TaskStatus::Todo => waiting.push(TaskRow {
                 title: task.title.clone(),
                 detail: format!("{} · Todo", task.assignee),
                 agent_id: agent_id_for(store, &task.assignee),
                 href: board_href(&task.project_id),
-                action: "Lihat di Board",
+                action: "View on Board",
             }),
             _ => {}
         }
@@ -187,8 +186,9 @@ fn groups(store: &MemoryStore) -> (Vec<TaskRow>, Vec<TaskRow>, Vec<TaskRow>) {
     (needs, running, waiting)
 }
 
-/// One group column: header with a live count, rows, or the honest
-/// empty state (v19: a sentence, never an empty card or a bare 0).
+/// One group column: header with a live count when the group has
+/// rows, rows, or the honest empty state (a sentence, never an
+/// empty card or a bare 0 in the header).
 /// Rows are recomputed from the store on every render (the `For`
 /// pattern used across this app), so the group always reflects
 /// live queue / approval / task state.
@@ -212,7 +212,7 @@ fn TaskGroup(title: &'static str, which: GroupKind, #[prop(into)] empty: String)
     };
     view! {
         <section class="card">
-            <h2 class="panel-title">{move || format!("{title} · {}", rows().len())}</h2>
+            <h2 class="panel-title">{move || { let n = rows().len(); if n == 0 { title.to_string() } else { format!("{title} · {n}") } }}</h2>
             <Show when=move || !rows().is_empty() fallback=move || view! {
                 <p class="muted">{empty.clone()}</p>
             }>
@@ -222,14 +222,14 @@ fn TaskGroup(title: &'static str, which: GroupKind, #[prop(into)] empty: String)
                     children=move |row| {
                         let pose = agent_pose(&row.agent_id);
                         view! {
-                            <div class="list-row" style="align-items: flex-start;">
-                                <img src=format!("/assets/{pose}.png") alt="Blob" width=28 height=28 style="width: 28px; height: 28px; object-fit: contain; flex-shrink: 0;"/>
-                                <div style="flex: 1; min-width: 0;">
+                            <div class="list-row task-row">
+                                <span class="agent-blob-tile"><img src=format!("/assets/{pose}.png") alt="" width=28 height=28/></span>
+                                <div class="task-row-main">
                                     <span class="list-row-title">{row.title}</span>
                                     <br/>
                                     <span class="list-row-meta tasks-row-detail">{row.detail}</span>
                                 </div>
-                                <A href=row.href attr:class="btn">{row.action}</A>
+                                <A href=row.href attr:class="btn task-row-action">{row.action}</A>
                             </div>
                         }
                     }
@@ -239,10 +239,9 @@ fn TaskGroup(title: &'static str, which: GroupKind, #[prop(into)] empty: String)
     }
 }
 
-/// Tasks page (FigCraft v19, Phase 15.1): "Serahkan kerjanya.
-/// Kembali untuk jawabannya." The composer delegates like
-/// "Tanya agent" (task + FIFO queue item, runner Otomatis); the
-/// three groups below it are live views of the same store.
+/// Tasks page: hand off the work, come back for the answer. The
+/// composer delegates (task plus FIFO queue item); the three
+/// groups below it are live views of the same store.
 #[component]
 pub fn TasksPage() -> impl IntoView {
     let store = use_context::<RwSignal<MemoryStore>>().expect("store context");
@@ -277,7 +276,6 @@ pub fn TasksPage() -> impl IntoView {
 
     view! {
         <div class="page">
-            <PageHeader title="Tasks" subtitle="Serahkan kerjanya, kembali untuk jawabannya"/>
             <p>
                 <A href="/approvals" attr:class="btn">
                     {move || {
@@ -295,17 +293,18 @@ pub fn TasksPage() -> impl IntoView {
                     }}
                 </A>
             </p>
-            <h2 style="font-size: 22px; margin: 4px 0 2px;">"Serahkan kerjanya."</h2>
-            <p style="font-size: 22px; margin: 0 0 8px; color: var(--accent-text);">"Kembali untuk jawabannya."</p>
-            <p class="muted">"Agentmu bekerja berdampingan. Setiap jawaban menunggumu di sini."</p>
+            <h2 style="font-size: 22px; margin: 4px 0 2px;">"Hand off the work."</h2>
+            <p style="font-size: 22px; margin: 0 0 8px; color: var(--accent-text);">"Come back for the answer."</p>
+            <p class="muted">"Your agents work alongside you. Every answer waits for you here."</p>
 
             <section class="card">
+                <label class="tasks-input-label" for="tasks-delegate-input">"What should the agent do?"</label>
                 <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-                    <img src=format!("/assets/{}.png", agent_pose(&agent_id.get())) alt="Blob agent dipilih" width=32 height=32 style="width: 32px; height: 32px; object-fit: contain; flex-shrink: 0;"/>
+                    <span class="agent-blob-tile agent-blob-tile-lg"><img src=format!("/assets/{}.png", agent_pose(&agent_id.get())) alt="" width=32 height=32/></span>
                     <input
+                        id="tasks-delegate-input"
                         type="text"
-                        aria-label="Mau dikerjakan apa?"
-                        placeholder="Mau dikerjakan apa?"
+                        placeholder="Describe the task"
                         prop:value=move || title.get()
                         on:input=move |ev| title.set(event_target_value(&ev))
                         on:keydown=move |ev| {
@@ -315,9 +314,9 @@ pub fn TasksPage() -> impl IntoView {
                         }
                         style="flex: 1; min-width: 200px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); font-size: 13px;"
                     />
-                    <button class="btn btn-primary" on:click=move |_| submit()>"Serahkan"</button>
+                    <button class="btn btn-primary" on:click=move |_| submit()>"Hand off"</button>
                 </div>
-                <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px;">
+                <div class="agent-pills">
                     <For
                         each=move || store.with(|s| s.agents())
                         key=|a| a.id
@@ -327,11 +326,11 @@ pub fn TasksPage() -> impl IntoView {
                             let id_for_click = id.clone();
                             view! {
                                 <button
-                                    class="pill"
+                                    class="pill agent-pill"
                                     class:pill-primary=move || agent_id.get() == id_for_class
                                     on:click=move |_| agent_id.set(id_for_click.clone())
                                 >
-                                    <img src=format!("/assets/{}.png", agent_pose(agent.id)) alt=format!("Blob {}", agent.name) width=20 height=20 style="width: 20px; height: 20px; object-fit: contain; vertical-align: -5px; margin-right: 4px;"/>
+                                    <span class="agent-blob-tile agent-blob-tile-sm"><img src=format!("/assets/{}.png", agent_pose(agent.id)) alt="" width=20 height=20/></span>
                                     {agent.name}
                                 </button>
                             }
@@ -345,8 +344,8 @@ pub fn TasksPage() -> impl IntoView {
                             let _ = task_id;
                             view! {
                                 <span>
-                                    {format!("\"{submitted}\" diserahkan ke {agent_name}. ")}
-                                    <A href=board_href(&project_id)>"Lihat di Board"</A>
+                                    {format!("\"{submitted}\" handed to {agent_name}. ")}
+                                    <A href=board_href(&project_id)>"View on Board"</A>
                                 </span>
                             }
                         }}
@@ -355,11 +354,10 @@ pub fn TasksPage() -> impl IntoView {
             </section>
 
             <div class="tasks-grid">
-                <TaskGroup title="Butuh kamu" which=GroupKind::Needs empty="Semua sudah diputuskan, tidak ada yang menunggu."/>
-                <TaskGroup title="Sedang jalan" which=GroupKind::Running empty="Tidak ada yang sedang berjalan saat ini."/>
-                <TaskGroup title="Menunggu" which=GroupKind::Waiting empty="Tidak ada yang menunggu giliran saat ini."/>
+                <TaskGroup title="Needs you" which=GroupKind::Needs empty="All decided. Nothing is waiting on you."/>
+                <TaskGroup title="Running" which=GroupKind::Running empty="Nothing is running right now."/>
+                <TaskGroup title="Waiting" which=GroupKind::Waiting empty="Nothing is waiting its turn right now."/>
             </div>
-            <p class="muted">"Kalau grup kosong, tampil kalimat di atas. Bukan angka nol, bukan kartu kosong."</p>
         </div>
     }
 }

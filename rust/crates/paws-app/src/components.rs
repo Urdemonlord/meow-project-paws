@@ -11,6 +11,7 @@ use wasm_bindgen::JsCast;
 use crate::app::{NowMs, PaletteOpen, SessionUser, SseConnected};
 use crate::data::MEMBERS;
 use crate::icons::icon_svg;
+use crate::markdown::render_message_markdown;
 use crate::notifications::NotificationsBell;
 use crate::sync;
 // Phase 18: singlestage components, aliased so they never clash with
@@ -268,7 +269,7 @@ pub fn ConfirmModal(
     show: RwSignal<bool>,
     #[prop(into)] title: String,
     #[prop(into)] body: String,
-    #[prop(into, default = "Hapus".to_string())] confirm_label: String,
+    #[prop(into, default = "Delete".to_string())] confirm_label: String,
     on_confirm: Callback<()>,
 ) -> impl IntoView {
     // Focus management: remember the opener, focus Cancel (the
@@ -327,7 +328,7 @@ pub fn ConfirmModal(
                     <h2 class="panel-title">{title.clone()}</h2>
                     <p class="muted" style="margin-top: 8px;">{body.clone()}</p>
                     <div style="display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px;">
-                        <button class="btn confirm-modal-cancel" on:click=move |_| close_cancel()>"Batal"</button>
+                        <button class="btn confirm-modal-cancel" on:click=move |_| close_cancel()>"Cancel"</button>
                         <button class="btn btn-danger confirm-modal-confirm" on:click=move |_| {
                             close();
                             on_confirm.run(());
@@ -922,21 +923,22 @@ pub fn Topbar(drawer: RwSignal<bool>, load_state: RwSignal<&'static str>) -> imp
             </button>
             <div class="topbar-right">
                 <Show when=move || sse_connected.get()>
-                    <span class="live-dot" title="Connected in realtime (SSE)">"Live"</span>
+                    <span class="live-dot" role="status" aria-label="Connected in realtime" title="Connected in realtime (SSE)"><span class="live-dot-mark" aria-hidden="true"></span>"Live"</span>
                 </Show>
                 <Show when=ready fallback=|| ()>
                     <NotificationsBell/>
                 </Show>
                 <Show when=ready fallback=|| ()>
-                <span class="topbar-user">
-                    {move || {
-                        let (name, _, member_id) = identity();
-                        view! {
+                {move || {
+                    let (name, _, member_id) = identity();
+                    let label = format!("Settings, signed in as {name}");
+                    view! {
+                        <A href="/settings" attr:class="topbar-user" attr:aria-label=label attr:title="Settings">
                             <MemberAvatar id=member_id name=name.clone() size=28/>
-                            <span>{name}</span>
-                        }
-                    }}
-                </span>
+                            <span class="topbar-user-name">{name}</span>
+                        </A>
+                    }
+                }}
                 </Show>
                 <button
                     type="button"
@@ -1310,7 +1312,7 @@ pub fn PawsDialog(
     show: RwSignal<bool>,
     #[prop(into)] title: String,
     #[prop(into)] body: String,
-    #[prop(into, default = "Hapus".to_string())] confirm_label: String,
+    #[prop(into, default = "Delete".to_string())] confirm_label: String,
     #[prop(default = "Batal")] cancel_label: &'static str,
     on_confirm: Callback<()>,
 ) -> impl IntoView {
@@ -1511,7 +1513,7 @@ pub fn AgentLogo(
 ) -> impl IntoView {
     let src = agent_logo_src(&agent_id);
     let style = format!(
-        "width: {size}px; height: {size}px; border-radius: 6px; background: #FFFFFF; \
+        "width: {size}px; height: {size}px; border-radius: 8px; background: #FFFFFF; \
          display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; overflow: hidden;"
     );
     view! {
@@ -1570,18 +1572,18 @@ pub fn AgentCard(conn: AgentConnection, account: Option<UserAiAccount>) -> impl 
         | AgentConnectionStatus::Idle => conn
             .login_hint
             .clone()
-            .unwrap_or_else(|| "Tersambung · login VPS".to_string()),
+            .unwrap_or_else(|| "Connected · VPS login".to_string()),
         AgentConnectionStatus::NotLoggedIn => {
             if provider.is_some() {
-                "Belum tersambung · sambungkan akun AI kamu".to_string()
+                "Not connected · connect your AI account".to_string()
             } else {
-                "Belum login · butuh login di VPS".to_string()
+                "Not logged in · needs a VPS login".to_string()
             }
         }
         AgentConnectionStatus::Unknown => conn
             .login_hint
             .clone()
-            .unwrap_or_else(|| "Belum terverifikasi".to_string()),
+            .unwrap_or_else(|| "Not verified".to_string()),
     };
     let account_row = provider.map(|p| match &account {
         Some(acc) => {
@@ -1590,13 +1592,13 @@ pub fn AgentCard(conn: AgentConnection, account: Option<UserAiAccount>) -> impl 
                 .as_deref()
                 .map(|m| format!(" · {m}"))
                 .unwrap_or_default();
-            format!("Akun kamu: {}{model} · …{}", acc.label, acc.last4)
+            format!("Your account: {}{model} · …{}", acc.label, acc.last4)
         }
-        None => format!("Akun kamu: belum tersambung ({})", p.label()),
+        None => format!("Your account: not connected ({})", p.label()),
     });
     let model_row = match &conn.default_model {
         Some(model) => format!("Model: {model}"),
-        None => "Model: bawaan".to_string(),
+        None => "Model: default".to_string(),
     };
     let is_custom = conn.kind == paws_core::AgentConnectionKind::Custom;
     let test_result: RwSignal<Option<(bool, String)>> = RwSignal::new(None);
@@ -1669,7 +1671,7 @@ pub fn AgentCard(conn: AgentConnection, account: Option<UserAiAccount>) -> impl 
             </div>
             {move || test_result.get().map(|(ok, detail)| view! {
                 <p class=if ok { "slack-test-ok" } else { "slack-test-fail" }>
-                    {if ok { "Tersambung · " } else { "Gagal: " }}{detail}
+                    {if ok { "Connected · " } else { "Failed: " }}{detail}
                 </p>
             })}
             {move || delete_error.get().map(|error| view! {
@@ -1677,8 +1679,8 @@ pub fn AgentCard(conn: AgentConnection, account: Option<UserAiAccount>) -> impl 
             })}
             <div style="display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap;">
                 {move || match thread_href() {
-                    Some(href) => view! { <A href=href attr:class="btn btn-primary slack-card-btn">"Lihat thread"</A> }.into_any(),
-                    None => view! { <span class="btn slack-card-btn" aria-disabled="true">"Belum ada thread"</span> }.into_any(),
+                    Some(href) => view! { <A href=href attr:class="btn btn-primary slack-card-btn">"View thread"</A> }.into_any(),
+                    None => view! { <span class="btn slack-card-btn" aria-disabled="true">"No thread yet"</span> }.into_any(),
                 }}
                 {match (status, provider.is_some() && !has_account) {
                     // Connected AND (unmapped, or the user has an
@@ -1686,20 +1688,20 @@ pub fn AgentCard(conn: AgentConnection, account: Option<UserAiAccount>) -> impl 
                     (AgentConnectionStatus::Connected, false)
                     | (AgentConnectionStatus::Working, false)
                     | (AgentConnectionStatus::Idle, false) => view! {
-                        <button class="btn slack-card-btn" disabled=true>"Tersambung"</button>
+                        <button class="btn slack-card-btn" disabled=true>"Connected"</button>
                     }.into_any(),
                     // Not connected, or connected but the user
                     // still has no account for this provider:
                     // "Sambung" runs the test with their account.
                     _ => view! {
                         <button class="btn slack-card-btn" disabled=move || testing.get() on:click=on_test>
-                            {move || if testing.get() { "Menguji..." } else { "Sambung" }}
+                            {move || if testing.get() { "Testing..." } else { "Connect" }}
                         </button>
                     }.into_any(),
                 }}
                 {is_custom.then(|| view! {
                     <button class="btn slack-card-btn" on:click=on_delete>
-                        {move || if delete_armed.get() { "Yakin hapus?" } else { "Hapus" }}
+                        {move || if delete_armed.get() { "Delete for sure?" } else { "Delete" }}
                     </button>
                 })}
             </div>
@@ -1753,19 +1755,19 @@ pub fn ModePicker(
     let set_bypass = move |_| set_mode.run(ApprovalMode::Bypass);
     view! {
         <div class="slack-mode-picker">
-            <p class="slack-section-label">"MODE PERSETUJUAN"</p>
+            <p class="slack-section-label">"APPROVAL MODE"</p>
             <label class="slack-radio">
                 <input type="radio" name=format!("mode-{thread_id_name}") checked=move || mode.get() == ApprovalMode::AskFirst
                     disabled=move || busy.get() on:change=set_ask/>
-                <span><strong>"Tanya dulu"</strong><span class="slack-radio-sub">"Tiap aksi butuh Setujui"</span></span>
+                <span><strong>"Ask first"</strong><span class="slack-radio-sub">"Every action needs approval"</span></span>
             </label>
             <label class="slack-radio">
                 <input type="radio" name=format!("mode-{thread_id_name}") checked=move || mode.get() == ApprovalMode::Bypass
                     disabled=move || busy.get() on:change=set_bypass/>
-                <span><strong>"Bypass"</strong><span class="slack-radio-sub">"Agent jalan tanpa tanya tiap aksi"</span></span>
+                <span><strong>"Bypass"</strong><span class="slack-radio-sub">"The agent runs without asking each time"</span></span>
             </label>
             <Show when=move || mode.get() == ApprovalMode::Bypass fallback=|| ()>
-                <p class="slack-bypass-warning">"Bypass: agent commit, push, dan buka PR tanpa bertanya."</p>
+                <p class="slack-bypass-warning">"Bypass: the agent commits, pushes, and opens PRs without asking."</p>
             </Show>
             {move || error.get().map(|err| view! { <p class="slack-test-fail">{err}</p> })}
         </div>
@@ -1871,7 +1873,7 @@ pub fn DiffView(
             </Show>
             <Show when=move || has_files fallback=|| ()>
                 <div class="slack-diff-file">
-                    <p class="slack-diff-filehead">"File berubah (git status worktree)"</p>
+                    <p class="slack-diff-filehead">"Changed files (git status in the worktree)"</p>
                     <For
                         each=move || files.get()
                         key=|f| f.clone()
@@ -1882,7 +1884,7 @@ pub fn DiffView(
                 </div>
             </Show>
             <Show when=move || !has_diff && !has_files fallback=|| ()>
-                <p class="muted">"Belum ada perubahan."</p>
+                <p class="muted">"No changes yet."</p>
             </Show>
         </div>
     }
@@ -2026,7 +2028,7 @@ pub fn SlackShell(#[prop(default = false)] majelis: bool) -> impl IntoView {
             .with(|s| s.progress_for_room(&rid))
             .into_iter()
             .find(|c| c.state == paws_core::ProgressState::Running)
-            .map(|c| format!("{} sedang mengerjakan: {}", c.agent, c.title))
+            .map(|c| format!("Status: {} is working on: {}", c.agent, c.title))
     };
     let summary = move || {
         let Some(p) = project() else {
@@ -2050,13 +2052,13 @@ pub fn SlackShell(#[prop(default = false)] majelis: bool) -> impl IntoView {
 
     let create_thread = Callback::new(move |_| {
         let (Some(p), Some(rid)) = (project(), room_id.get()) else {
-            thread_error.set(Some("Buat proyek dan room dulu.".to_string()));
+            thread_error.set(Some("Create a project and a room first.".to_string()));
             return;
         };
         thread_error.set(None);
         let agent = picker_agent.get();
         leptos::task::spawn_local(async move {
-            match sync::post_thread(&rid, &p.id, &agent, "Thread baru").await {
+            match sync::post_thread(&rid, &p.id, &agent, "New thread").await {
                 Ok(value) => {
                     if let Some(id) = value.get("id").and_then(|v| v.as_str()) {
                         thread_id.set(Some(id.to_string()));
@@ -2128,7 +2130,7 @@ pub fn SlackShell(#[prop(default = false)] majelis: bool) -> impl IntoView {
                 .find(|c| c.agent_id.slug() == picker_agent.get())
                 .map(|c| c.name)
                 .unwrap_or_else(|| "Agent".to_string());
-            draft.set(format!("@{agent} Bagaimana progresnya?"));
+            draft.set(format!("@{agent} How is progress?"));
         }
     };
     // Callback (Copy): the closure moves `navigate`, so a plain
@@ -2149,28 +2151,28 @@ pub fn SlackShell(#[prop(default = false)] majelis: bool) -> impl IntoView {
                     <Icon name="menu" size=16/><span>"Channel"</span>
                 </button>
                 <button class="btn slack-mobile-btn" on:click=move |_| sheet_open.set(true)>
-                    <Icon name="users" size=16/><span>"Anggota"</span>
+                    <Icon name="users" size=16/><span>"Members"</span>
                 </button>
             </div>
             <div class="slack-backdrop" class:visible=move || drawer_open.get() || sheet_open.get()
                 on:click=move |_| { drawer_open.set(false); sheet_open.set(false); }/>
             <aside class="slack-col slack-left" class:open=move || drawer_open.get()>
                 <div class="slack-brand">
-                    <img src="/assets/paws-logo-c-dark-512.png" alt="" width=28 height=28/>
+                    <img src="/assets/paws-logo-c-512.png" alt="" width=28 height=28/>
                     <strong>"Paws"</strong>
-                    <button class="slack-close" aria-label="Tutup menu" on:click=move |_| drawer_open.set(false)>
+                    <button class="slack-close" aria-label="Close menu" on:click=move |_| drawer_open.set(false)>
                         <Icon name="x" size=16/>
                     </button>
                 </div>
                 <div class="slack-search">
                     <Icon name="search" size=14/>
-                    <input type="search" placeholder="Cari channel..." prop:value=move || filter.get()
+                    <input type="search" placeholder="Search channels..." aria-label="Search channels" prop:value=move || filter.get()
                         on:input=move |ev| filter.set(event_target_value(&ev))/>
                 </div>
                 {move || match project() {
                     Some(_p) => view! {
                         <div>
-                            <p class="slack-section-label">{if majelis { "KERJAAN" } else { "CHANNEL" }}" — " {rooms().len()}</p>
+                            <p class="slack-section-label">"CHANNELS · " {rooms().len()}</p>
                             <For each=rooms key=|r| r.id.clone()
                                 children=move |r| {
                                     let rid = r.id.clone();
@@ -2184,7 +2186,10 @@ pub fn SlackShell(#[prop(default = false)] majelis: bool) -> impl IntoView {
                                     }
                                 }
                             />
-                            <p class="slack-section-label">"THREAD — " {threads().len()}</p>
+                            <Show when=move || rooms().is_empty() fallback=|| ()>
+                                <p class="slack-note">"No channels match that search."</p>
+                            </Show>
+                            <p class="slack-section-label">"THREADS · " {threads().len()}</p>
                             <For each=threads key=|t| t.id.clone()
                                 children=move |t| {
                                     let tid = t.id.clone();
@@ -2200,42 +2205,38 @@ pub fn SlackShell(#[prop(default = false)] majelis: bool) -> impl IntoView {
                                     }
                                 }
                             />
-                            <button class="slack-add" on:click=move |_| create_thread.run(())>"+ Thread baru"</button>
+                            <Show when=move || threads().is_empty() fallback=|| ()>
+                                <p class="slack-note">"No threads in this channel yet."</p>
+                            </Show>
+                            <button class="slack-add" on:click=move |_| create_thread.run(())>"+ New thread"</button>
                             {move || thread_error.get().map(|err| view! { <p class="slack-test-fail">{err}</p> })}
-                            <p class="slack-section-label">"SAMBUNGAN AGENT — " {connections().len()}</p>
-                            <For each=connections key=|c| c.id.clone()
-                                children=move |c| {
-                                    let dot = match c.status {
-                                        AgentConnectionStatus::Connected => "slack-dot slack-dot-connected",
-                                        AgentConnectionStatus::Working => "slack-dot slack-dot-working",
-                                        _ => "slack-dot slack-dot-off",
-                                    };
-                                    view! {
-                                        <div class="slack-conn-row">
-                                            <AgentLogo agent_id=c.agent_id.slug() name=c.name.clone() size=20/>
-                                            <span>{c.name}</span>
-                                            <span class=dot/>
-                                        </div>
-                                    }
-                                }
-                            />
-                            <A href="/agents/connections/new" attr:class="slack-add">"Sambung agent"</A>
+                            // Agent connections live in the right
+                            // column with their status labels. The
+                            // left column only links to connecting
+                            // one, so the same list never shows
+                            // twice on one screen.
+                            <A href="/agents/connections/new" attr:class="slack-add">"Connect agent"</A>
                             <div class="slack-owner">
                                 {move || {
                                     let (name, _, member_id) = identity();
+                                    let presence = MEMBERS
+                                        .iter()
+                                        .find(|m| m.id == member_id)
+                                        .map(|m| m.presence.label())
+                                        .unwrap_or("Offline");
                                     view! {
                                         <MemberAvatar id=member_id name=name.clone() size=28/>
-                                        <span><strong>{name}</strong><span class="slack-owner-sub">"Pemilik · online"</span></span>
+                                        <span><strong>{name}</strong><span class="slack-owner-sub">{format!("Owner · {presence}")}</span></span>
                                     }
                                 }}
-                                <A href="/settings" attr:class="slack-owner-gear" attr:aria-label="Pengaturan"><Icon name="settings" size=16/></A>
+                                <A href="/settings" attr:class="slack-owner-gear" attr:aria-label="Settings"><Icon name="settings" size=16/></A>
                             </div>
                         </div>
                     }.into_any(),
                     None => view! {
                         <div>
-                            <p class="slack-note">"Belum ada proyek. Buat yang pertama dari Dashboard."</p>
-                            <A href="/dashboard" attr:class="btn btn-primary">"Buka Dashboard"</A>
+                            <p class="slack-note">"No project yet. Create the first one from the Dashboard."</p>
+                            <A href="/dashboard" attr:class="btn btn-primary">"Open Dashboard"</A>
                         </div>
                     }.into_any(),
                 }}
@@ -2248,26 +2249,26 @@ pub fn SlackShell(#[prop(default = false)] majelis: bool) -> impl IntoView {
                         let thread_count = threads().len();
                         let worktrees = threads().iter().filter(|t| t.worktree_path.is_some()).count();
                         view! {
-                            <div>
+                            <div class="slack-center-inner">
                                 <header class="slack-header">
                                     <h2>"# " {name}</h2>
                                     <span class="slack-header-meta">
-                                        {format!("3 anggota · {thread_count} thread aktif · {worktrees} worktree")}
+                                        {format!("{} members · {thread_count} active threads · {worktrees} worktrees", MEMBERS.len())}
                                     </span>
-                                    {(!majelis).then(|| view! { <span class="slack-pill slack-pill-default">"Layar default"</span> })}
+                                    
                                 </header>
                                 {if majelis {
                                     let (doing, done, first) = summary();
                                     view! {
                                         <div class="slack-summary">
                                             <div style="display: flex; gap: 8px; align-items: center;">
-                                                <strong>"Ringkasan Tugas"</strong>
-                                                <span class="slack-header-meta">{format!("{doing} sedang dikerjakan · {done} beres")}</span>
+                                                <strong>"Task summary"</strong>
+                                                <span class="slack-header-meta">{format!("{doing} in progress · {done} done")}</span>
                                             </div>
                                             {first.map(|title| view! {
                                                 <div class="slack-task-row">
                                                     <span>{title}</span>
-                                                    <span class="slack-pill slack-pill-amber">"Dikerjakan"</span>
+                                                    <span class="slack-pill slack-pill-amber">"In progress"</span>
                                                 </div>
                                             })}
                                         </div>
@@ -2288,21 +2289,21 @@ pub fn SlackShell(#[prop(default = false)] majelis: bool) -> impl IntoView {
                                                             <strong>{title}</strong>
                                                             <span class="slack-branch">{branch}</span>
                                                         </div>
-                                                        <select class="slack-select" aria-label="Agent thread"
+                                                        <select class="slack-select" aria-label="Thread agent"
                                                             prop:value=move || picker_agent.get()
                                                             on:change=move |ev| picker_agent.set(event_target_value(&ev))>
                                                             <For each=move || connections() key=|c| c.id.clone()
                                                                 children=move |c| {
                                                                     let v = c.agent_id.slug();
-                                                                    let label = format!("{} · Model: {}", c.name, c.default_model.clone().unwrap_or_else(|| "bawaan".to_string()));
+                                                                    let label = format!("{} · Model: {}", c.name, c.default_model.clone().unwrap_or_else(|| "default".to_string()));
                                                                     view! { <option value=v>{label}</option> }
                                                                 }
                                                             />
                                                         </select>
-                                                        <span class="slack-header-meta">{format!("Turn {turn_count} dari {max_turns}")}</span>
-                                                        {running_turn.map(|n| view! { <span class="slack-pill slack-pill-agent">{format!("Turn {n} berjalan")}</span> })}
-                                                        <button class="btn" on:click=move |_| do_handoff.run(())>"Ganti agent"</button>
-                                                        <A href=diff_href attr:class="btn">"Lihat diff"</A>
+                                                        <span class="slack-header-meta">{format!("Turn {turn_count} of {max_turns}")}</span>
+                                                        {running_turn.map(|n| view! { <span class="slack-pill slack-pill-agent">{format!("Turn {n} running")}</span> })}
+                                                        <button class="btn" on:click=move |_| do_handoff.run(())>"Switch agent"</button>
+                                                        <A href=diff_href attr:class="btn">"View diff"</A>
                                                     </div>
                                                 }
                                             })}
@@ -2334,18 +2335,18 @@ pub fn SlackShell(#[prop(default = false)] majelis: bool) -> impl IntoView {
                                                         {is_agent.then(|| view! { <span class="slack-pill slack-pill-agent">"AGENT"</span> })}
                                                         <span class="slack-header-meta">{move || paws_core::format_relative_time(msg_created_at, now.get())}</span>
                                                     </div>
-                                                    <p class="slack-message-text">{msg.text.clone()}</p>
+                                                    <div class="slack-message-text" inner_html=render_message_markdown(&msg.text)></div>
                                                 </article>
                                             }
                                         }
                                     />
                                     <Show when=move || messages().is_empty() fallback=|| ()>
-                                        <p class="slack-note">"Belum ada pesan di channel ini. Sapa agent-nya di bawah."</p>
+                                        <p class="slack-note">"No messages in this channel yet. Say hello to the agent below."</p>
                                     </Show>
                                     {move || thread().and_then(|t| {
                                         let agent = connections().into_iter().find(|c| c.agent_id == t.agent_id)?;
                                         let status = agent.status;
-                                        let model = agent.default_model.clone().unwrap_or_else(|| "bawaan".to_string());
+                                        let model = agent.default_model.clone().unwrap_or_else(|| "default".to_string());
                                         let name = agent.name.clone();
                                         Some(view! {
                                             <div class="slack-agent-strip">
@@ -2377,11 +2378,11 @@ pub fn SlackShell(#[prop(default = false)] majelis: bool) -> impl IntoView {
                                                 <div class="slack-diff-mini">
                                                     <div style="flex: 1; min-width: 0;">
                                                         <strong>{format!("Diff turn {turn_n}")}</strong>
-                                                        <span class="slack-header-meta">{format!("{files} file · +{added} -{removed} · {}", turn.status.label())}</span>
+                                                        <span class="slack-header-meta">{format!("{files} files · +{added} -{removed} · {}", turn.status.label())}</span>
                                                     </div>
-                                                    <button class="btn btn-primary" disabled=!pending on:click=decide_approve>"Setujui"</button>
-                                                    <button class="btn" disabled=!pending on:click=decide_reject>"Tolak"</button>
-                                                    <A href=diff_href attr:class="btn">"Lihat diff"</A>
+                                                    <button class="btn btn-primary" disabled=!pending on:click=decide_approve>"Approve"</button>
+                                                    <button class="btn" disabled=!pending on:click=decide_reject>"Reject"</button>
+                                                    <A href=diff_href attr:class="btn">"View diff"</A>
                                                 </div>
                                                 {move || decide_error.get().map(|err| view! { <p class="slack-test-fail">{err}</p> })}
                                             </div>
@@ -2391,29 +2392,29 @@ pub fn SlackShell(#[prop(default = false)] majelis: bool) -> impl IntoView {
                                     {move || {
                                         let pending = latest_turn().map(|t| t.status == TurnStatus::PendingReview).unwrap_or(false);
                                         pending.then(|| view! {
-                                            <p class="slack-note">"Turn terakhir menunggu persetujuan di kartu diff di atas."</p>
+                                            <p class="slack-note">"The last turn is waiting for approval on the diff card above."</p>
                                         })
                                     }}
                                 </div>
                                 <div class="slack-chips">
                                     <button class="slack-chip" on:click=chip_mention><Icon name="at-sign" size=14/><span>"@ Agent"</span></button>
-                                    <button class="slack-chip" on:click=chip_progress><Icon name="activity" size=14/><span>"Tanya Progres"</span></button>
-                                    <button class="slack-chip" on:click=move |_| chip_task.run(())><Icon name="check-square" size=14/><span>"Buat Task"</span></button>
+                                    <button class="slack-chip" on:click=chip_progress><Icon name="activity" size=14/><span>"Ask progress"</span></button>
+                                    <button class="slack-chip" on:click=move |_| chip_task.run(())><Icon name="check-square" size=14/><span>"Create task"</span></button>
                                 </div>
                                 <form class="slack-composer" on:submit=move |ev| { ev.prevent_default(); send_submit.run(()); }>
-                                    <input class="slack-composer-input" type="text" placeholder="Ketik pesan..."
+                                    <input class="slack-composer-input" type="text" placeholder="Type a message..." aria-label="Message"
                                         prop:value=move || draft.get()
                                         on:input=move |ev| draft.set(event_target_value(&ev))/>
-                                    <button class="slack-send" type="submit" aria-label="Kirim"><Icon name="send" size=16/></button>
+                                    <button class="slack-send" type="submit" aria-label="Send"><Icon name="send" size=16/></button>
                                 </form>
-                                <p class="slack-hint">"Enter kirim · @ untuk panggil anggota dan agent"</p>
+                                <p class="slack-hint">"Enter to send · @ to mention members and agents"</p>
                             </div>
                         }.into_any()
                     }
                     None => view! {
                         <div>
-                            <p class="slack-note">"Pilih channel di kiri, atau buat proyek dulu dari Dashboard."</p>
-                            <A href="/dashboard" attr:class="btn btn-primary">"Buka Dashboard"</A>
+                            <p class="slack-note">"Pick a channel on the left, or create a project first from the Dashboard."</p>
+                            <A href="/dashboard" attr:class="btn btn-primary">"Open Dashboard"</A>
                         </div>
                     }.into_any()
                 }}
@@ -2421,12 +2422,12 @@ pub fn SlackShell(#[prop(default = false)] majelis: bool) -> impl IntoView {
 
             <aside class="slack-col slack-right" class:open=move || sheet_open.get()>
                 <div class="slack-brand">
-                    <strong>"Anggota"</strong>
-                    <button class="slack-close" aria-label="Tutup anggota" on:click=move |_| sheet_open.set(false)>
+                    <strong>"Members"</strong>
+                    <button class="slack-close" aria-label="Close members" on:click=move |_| sheet_open.set(false)>
                         <Icon name="x" size=16/>
                     </button>
                 </div>
-                <p class="slack-section-label">"ANGGOTA — 3"</p>
+                <p class="slack-section-label">"MEMBERS · " {MEMBERS.len()}</p>
                 <For each=move || MEMBERS.to_vec() key=|m| m.id
                     children=move |member| {
                         view! {
@@ -2438,29 +2439,29 @@ pub fn SlackShell(#[prop(default = false)] majelis: bool) -> impl IntoView {
                         }
                     }
                 />
-                <p class="slack-section-label">"AGENT TERSAMBUNG — " {connected().len()}</p>
+                <p class="slack-section-label">"CONNECTED AGENTS · " {connected().len()}</p>
                 <For each=connected key=|c| c.id.clone()
                     children=move |c| {
                         view! {
                             <div class="slack-member-row">
                                 <AgentLogo agent_id=c.agent_id.slug() name=c.name.clone() size=26/>
                                 <span>{c.name}</span>
-                                <span class="slack-header-meta">{c.default_model.clone().unwrap_or_else(|| "bawaan".to_string())}</span>
+                                <span class="slack-header-meta">{c.default_model.clone().unwrap_or_else(|| "default".to_string())}</span>
                             </div>
                         }
                     }
                 />
                 <Show when=move || connected().is_empty() fallback=|| ()>
-                    <p class="slack-note">"Belum ada agent tersambung."</p>
+                    <p class="slack-note">"No connected agents yet."</p>
                 </Show>
-                <p class="slack-section-label">"BELUM LOGIN — " {not_logged_in().len()}</p>
+                <p class="slack-section-label">"NOT LOGGED IN · " {not_logged_in().len()}</p>
                 <For each=not_logged_in key=|c| c.id.clone()
                     children=move |c| {
                         view! {
                             <div class="slack-member-row">
                                 <AgentLogo agent_id=c.agent_id.slug() name=c.name.clone() size=26/>
                                 <span>{c.name}</span>
-                                <span class="slack-header-meta">"Belum login"</span>
+                                <span class="slack-header-meta">"Not logged in"</span>
                             </div>
                         }
                     }
@@ -2470,15 +2471,15 @@ pub fn SlackShell(#[prop(default = false)] majelis: bool) -> impl IntoView {
                     let diff_href = format!("/threads/{}/diff", t.id);
                     view! {
                         <div>
-                            <p class="slack-section-label">"MODE PERSETUJUAN"</p>
-                            <p><span class="slack-pill slack-pill-default">{format!("Mode aktif: {}", mode.label())}</span></p>
-                            <p class="slack-note">"Atur mode di Thread Diff."</p>
-                            <A href=diff_href attr:class="btn">"Buka Thread Diff"</A>
+                            <p class="slack-section-label">"APPROVAL MODE"</p>
+                            <p><span class="slack-pill slack-pill-default">{format!("Active mode: {}", mode.label())}</span></p>
+                            <p class="slack-note">"Set the mode in Thread Diff."</p>
+                            <A href=diff_href attr:class="btn">"Open Thread Diff"</A>
                         </div>
                     }
                 })}
-                <A href="/settings" attr:class="btn">"Ubah Anggota Grup"</A>
-                <A href="/agents/connections/new" attr:class="btn btn-primary">"+ Sambung agent"</A>
+                <A href="/settings" attr:class="btn">"Edit group members"</A>
+                <A href="/agents/connections/new" attr:class="btn btn-primary">"+ Connect agent"</A>
             </aside>
         </div>
     }

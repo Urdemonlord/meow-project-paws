@@ -37,8 +37,9 @@ pub fn ProjectsPage() -> impl IntoView {
     view! {
         <div class="page">
             <section class="panel project-panel">
-                <div class="panel-head" style="padding-top: 12px;">
-                    <h2>"Projects"</h2>
+                <div class="panel-head projects-head">
+                    <span class="muted">{move || { let n = projects().len(); if n == 0 { String::new() } else if n == 1 { "1 project".to_string() } else { format!("{n} projects") } }}</span>
+                    <button class="btn btn-primary new-project-btn" on:click=new_project>"New project"</button>
                 </div>
                 <For
                     each=projects
@@ -101,7 +102,6 @@ pub fn ProjectsPage() -> impl IntoView {
                     </div>
                 </Show>
             </section>
-            <button class="btn btn-primary new-project-btn" on:click=new_project>"New project"</button>
         </div>
     }
 }
@@ -143,9 +143,6 @@ pub fn DocumentsPage() -> impl IntoView {
     view! {
         <div class="page">
             <section class="panel project-panel">
-                <div class="panel-head" style="padding-top: 12px;">
-                    <h2>"Documents"</h2>
-                </div>
                 <For
                     each=documents
                     key=|(d, _)| d.id.clone()
@@ -233,8 +230,7 @@ pub fn NotificationsPage() -> impl IntoView {
     view! {
         <div class="page">
             <section class="panel project-panel">
-                <div class="panel-head" style="padding-top: 12px;">
-                    <h2>"Notifications"</h2>
+                <div class="panel-head" style="padding-top: 12px; justify-content: flex-end;">
                     <button
                         class="btn"
                         on:click=move |_| store.update(|s| s.mark_all_notifications_read())

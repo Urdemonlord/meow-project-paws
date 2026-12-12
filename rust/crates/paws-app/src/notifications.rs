@@ -152,6 +152,13 @@ pub fn NotificationsBell() -> impl IntoView {
     let store = use_context::<RwSignal<MemoryStore>>().expect("store context");
     let open = RwSignal::new(false);
     let notifications = move || store.with(|s| s.notifications());
+    // Same unread count as the drawer Notifications badge
+    // (store.unread_count), so the two signals never disagree.
+    let unread = move || store.with(|s| s.unread_count());
+    let bell_label = move || {
+        let n = unread();
+        if n == 0 { "Alerts".to_string() } else { format!("Alerts, {n} unread") }
+    };
     let has_today = move || notifications().iter().any(|n| n.group == "Hari ini");
     let has_yesterday = move || notifications().iter().any(|n| n.group == "Kemarin");
     let has_other = move || {
@@ -172,12 +179,15 @@ pub fn NotificationsBell() -> impl IntoView {
                 type="button"
                 id="notifications-bell-button"
                 class="icon-button bell"
-                aria-label="Alerts"
+                aria-label=bell_label
                 aria-haspopup="dialog"
                 aria-expanded=move || open.get().to_string()
                 on:click=move |_| open.update(|v| *v = !*v)
             >
                 <Icon name="bell" size=18/>
+                <Show when=move || { unread() > 0 }>
+                    <span class="nav-badge nav-badge-notifications bell-badge" aria-hidden="true">{move || unread().to_string()}</span>
+                </Show>
             </button>
             <Show when=move || open.get()>
                 <div
