@@ -1839,13 +1839,18 @@ button:disabled, .btn:disabled, .pill:disabled {
 .slack-center-inner .slack-messages { flex: 1; min-height: 0; }
 
 /* S6: 44px touch targets on every Slack, channel, and room
-   control, desktop included. Buttons and pills follow the
-   same canonical target everywhere. */
-.btn, .pill { min-height: 44px; }
-.page .btn, .slack-shell .btn {
+   control, desktop included. Scoped to those surfaces (the
+   room and channel pages carry .chat-surface) instead of every
+   .btn/.pill in the app: legacy desktop screens keep their
+   pre-PR button heights, while mobile already gets 44px from
+   the max-width 768px block above. Nit review PR #40. */
+.slack-shell .btn, .slack-shell .pill,
+.chat-surface .btn, .chat-surface .pill { min-height: 44px; }
+.chat-surface .btn, .slack-shell .btn {
   display: inline-flex; align-items: center; justify-content: center;
 }
-.singlestage-btn-sm { min-height: 44px; }
+.slack-shell .singlestage-btn-sm,
+.chat-surface .singlestage-btn-sm { min-height: 44px; }
 .slack-search { min-height: 44px; padding: 0 8px; }
 .slack-search input { min-height: 44px; }
 .slack-select { min-height: 44px; }

@@ -8,7 +8,7 @@ use paws_core::Document;
 pub fn render_markdown_simple(md: &str) -> String {
     let parser = Parser::new(md);
     let mut html = String::new();
-    pulldown_cmark::html::push_html(&mut html, sanitize_events(parser, false));
+    pulldown_cmark::html::push_html(&mut html, sanitize_events(parser, false, &[]));
     html
 }
 
@@ -19,10 +19,95 @@ pub fn render_markdown_simple(md: &str) -> String {
 /// the browser fetch a sender-chosen URL (tracking pixel, IP leak).
 /// Same-origin relative and `data:image` sources still render.
 pub fn render_message_markdown(md: &str) -> String {
+    render_message_markdown_with_mentions(md, &[])
+}
+
+/// `render_message_markdown` plus @mention highlighting: a known
+/// `@Name` in plain message text renders in that member or agent
+/// identity color, the way the room rendered messages before they
+/// moved to Markdown. `mentions` is (name, identity color) pairs.
+/// Only `Event::Text` outside links, images, and code is split, so
+/// a mention inside a code fence, inline code, link text, or image
+/// alt stays literal, and raw HTML from the sender still arrives
+/// as escaped text, never markup.
+pub fn render_message_markdown_with_mentions(
+    md: &str,
+    mentions: &[(String, String)],
+) -> String {
     let parser = Parser::new(md);
     let mut html = String::new();
-    pulldown_cmark::html::push_html(&mut html, sanitize_events(parser, true));
+    pulldown_cmark::html::push_html(&mut html, sanitize_events(parser, true, mentions));
     html
+}
+
+/// Whether a color is a plain hex color (`#rgb` to `#rrggbbaa`).
+/// Identity colors come from the store, and the mention span puts
+/// the color into a `style` attribute, so anything else is not
+/// emitted at all: the mention stays plain text.
+fn is_hex_color(color: &str) -> bool {
+    let Some(hex) = color.strip_prefix('#') else {
+        return false;
+    };
+    matches!(hex.len(), 3 | 4 | 6 | 8) && hex.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Split one plain-text run into text and colored @mention spans.
+/// Longest names match first, so `@Task Agent` wins over `@Task`.
+/// Matching is case-insensitive and the typed casing is kept. A
+/// name immediately followed by a letter or digit is not a
+/// mention (`@Aryax` is not `@Arya`), and an unknown name or a
+/// non-hex color stays plain text.
+fn split_mention_text<'a>(text: &str, mentions: &[(String, String)]) -> Vec<Event<'a>> {
+    let mut sorted: Vec<&(String, String)> = mentions
+        .iter()
+        .filter(|(name, color)| !name.is_empty() && is_hex_color(color))
+        .collect();
+    sorted.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
+    if sorted.is_empty() || !text.contains('@') {
+        return vec![Event::Text(text.to_string().into())];
+    }
+    let mut out = Vec::new();
+    let mut plain_start = 0usize;
+    let mut pos = 0usize;
+    while pos < text.len() {
+        if text.as_bytes()[pos] == b'@' {
+            let after = &text[pos + 1..];
+            // Longest name that prefixes the text after `@`.
+            let matched = sorted.iter().find(|(name, _)| {
+                after
+                    .get(..name.len())
+                    .is_some_and(|head| head.eq_ignore_ascii_case(name))
+            });
+            if let Some((name, color)) = matched {
+                let end = pos + 1 + name.len();
+                let boundary_ok = text[end..]
+                    .chars()
+                    .next()
+                    .is_none_or(|c| !c.is_alphanumeric() && c != '_');
+                if boundary_ok {
+                    if plain_start < pos {
+                        out.push(Event::Text(text[plain_start..pos].to_string().into()));
+                    }
+                    out.push(Event::InlineHtml(
+                        format!(
+                            "<span class=\"mention\" style=\"color: {color}; font-weight: 600\">"
+                        )
+                        .into(),
+                    ));
+                    out.push(Event::Text(text[pos..end].to_string().into()));
+                    out.push(Event::InlineHtml("</span>".into()));
+                    pos = end;
+                    plain_start = pos;
+                    continue;
+                }
+            }
+        }
+        pos += text[pos..].chars().next().map_or(1, |c| c.len_utf8());
+    }
+    if plain_start < text.len() {
+        out.push(Event::Text(text[plain_start..].to_string().into()));
+    }
+    out
 }
 
 /// Whether an image destination points off this origin and would be
@@ -114,9 +199,15 @@ fn is_dead_link_open(tag: &str) -> bool {
 fn sanitize_events<'a>(
     events: impl Iterator<Item = Event<'a>>,
     block_external_images: bool,
+    mentions: &[(String, String)],
 ) -> std::vec::IntoIter<Event<'a>> {
     let mut out = Vec::new();
     let mut allowed: Vec<&'static str> = Vec::new();
+    // Mentions split only plain text: not inside a fenced code
+    // block (its content arrives as Text) and not inside image
+    // alt text. Inline code is Event::Code, never split.
+    let mut code_block_depth = 0usize;
+    let mut image_depth = 0usize;
     // Message context only: an external image currently rewritten as
     // a link. `image_link_needs_text` stays true until alt text
     // arrives, so an empty alt still leaves a visible link label.
@@ -172,12 +263,21 @@ fn sanitize_events<'a>(
                 link_depth = link_depth.saturating_sub(1);
                 out.push(event);
             }
+            Event::Start(Tag::CodeBlock(_)) => {
+                code_block_depth += 1;
+                out.push(event);
+            }
+            Event::End(TagEnd::CodeBlock) => {
+                code_block_depth = code_block_depth.saturating_sub(1);
+                out.push(event);
+            }
             Event::Start(Tag::Image {
                 link_type,
                 dest_url,
                 title,
                 id,
             }) => {
+                image_depth += 1;
                 if block_external_images && image_is_external(&dest_url) {
                     if link_depth > 0 {
                         image_dropped_in_link = true;
@@ -206,6 +306,7 @@ fn sanitize_events<'a>(
                 }
             }
             Event::End(TagEnd::Image) => {
+                image_depth = image_depth.saturating_sub(1);
                 if image_dropped_in_link {
                     image_dropped_in_link = false;
                 } else if image_as_link {
@@ -219,7 +320,21 @@ fn sanitize_events<'a>(
                     out.push(event);
                 }
             }
-            Event::Text(_) | Event::Code(_) => {
+            Event::Text(text) => {
+                if image_as_link {
+                    image_link_needs_text = false;
+                }
+                if !mentions.is_empty()
+                    && link_depth == 0
+                    && image_depth == 0
+                    && code_block_depth == 0
+                {
+                    out.extend(split_mention_text(&text, mentions));
+                } else {
+                    out.push(Event::Text(text));
+                }
+            }
+            Event::Code(_) => {
                 if image_as_link {
                     image_link_needs_text = false;
                 }
@@ -371,7 +486,7 @@ pub fn render_markdown_with_links(body: &str, docs: &[Document]) -> (String, Vec
     let with_links = replace_wiki_links(body, docs);
     let parser = Parser::new(&with_links);
     let mut html = String::new();
-    pulldown_cmark::html::push_html(&mut html, sanitize_events(parser, false));
+    pulldown_cmark::html::push_html(&mut html, sanitize_events(parser, false, &[]));
     let mut cursor = 0;
     for (i, (level, _)) in headings.iter().enumerate() {
         let needle = format!("<h{level}>");
@@ -540,5 +655,101 @@ Dan `[[Arsitektur Paws]]` inline.
         let (html, _) = render_markdown_with_links(body, &docs);
         assert!(html.contains("(belum ada)"), "{html}");
         assert!(!html.contains("&lt;span"), "{html}");
+    }
+
+    fn mentions() -> Vec<(String, String)> {
+        vec![
+            ("Arya".to_string(), "#B45309".to_string()),
+            ("Task".to_string(), "#15803D".to_string()),
+            ("Task Agent".to_string(), "#1D4ED8".to_string()),
+        ]
+    }
+
+    #[test]
+    fn known_mention_gets_identity_color_span() {
+        // Nit review PR #40: the Markdown move dropped the room
+        // @mention highlight. Known names render colored again,
+        // longest name first, typed casing kept; unknown names and
+        // a name glued to more letters stay plain.
+        let html = render_message_markdown_with_mentions(
+            "Halo @Arya dan @task agent, cc @Unknown dan @Aryax. **@Arya**",
+            &mentions(),
+        );
+        assert!(
+            html.contains(
+                "<span class=\"mention\" style=\"color: #B45309; font-weight: 600\">@Arya</span>"
+            ),
+            "{html}"
+        );
+        assert!(
+            html.contains("color: #1D4ED8; font-weight: 600\">@task agent</span>"),
+            "{html}"
+        );
+        assert!(!html.contains("color: #15803D"), "{html}");
+        assert!(html.contains("@Unknown"), "{html}");
+        assert!(html.contains("@Aryax"), "{html}");
+        assert_eq!(html.matches("class=\"mention\"").count(), 3, "{html}");
+        // Bold mention still highlights inside the strong tag.
+        assert!(html.contains("<strong><span class=\"mention\""), "{html}");
+    }
+
+    #[test]
+    fn mention_highlight_keeps_raw_html_as_text() {
+        let html = render_message_markdown_with_mentions(
+            "<b>@Arya</b> <script>alert(1)</script>",
+            &mentions(),
+        );
+        assert!(!html.contains("<b>"), "{html}");
+        assert!(!html.contains("<script"), "{html}");
+        assert!(html.contains("&lt;b&gt;"), "{html}");
+        assert_eq!(html.matches("class=\"mention\"").count(), 1, "{html}");
+    }
+
+    #[test]
+    fn mention_highlight_keeps_external_image_as_link() {
+        // No regression of the tracking-pixel fix: the external
+        // image still becomes a link, and a mention in its alt
+        // text stays literal inside that link.
+        let html = render_message_markdown_with_mentions(
+            "![@Arya tracker](https://evil.example/pixel.png) halo @Arya",
+            &mentions(),
+        );
+        assert!(!html.contains("<img"), "{html}");
+        assert!(
+            html.contains("<a href=\"https://evil.example/pixel.png\">@Arya tracker</a>"),
+            "{html}"
+        );
+        assert_eq!(html.matches("class=\"mention\"").count(), 1, "{html}");
+    }
+
+    #[test]
+    fn mention_in_code_stays_literal() {
+        let html = render_message_markdown_with_mentions(
+            "Halo @Arya.\n\n```\n@Arya di blok kode\n```\n\nDan `@Arya` inline.",
+            &mentions(),
+        );
+        assert_eq!(html.matches("class=\"mention\"").count(), 1, "{html}");
+        assert!(html.contains("@Arya di blok kode"), "{html}");
+        assert!(html.contains("<code>@Arya</code>"), "{html}");
+    }
+
+    #[test]
+    fn mention_in_link_text_and_bad_color_stay_plain() {
+        let html = render_message_markdown_with_mentions(
+            "[@Arya](https://example.com) [@Arya](javascript:alert(1))",
+            &mentions(),
+        );
+        assert!(!html.contains("class=\"mention\""), "{html}");
+        assert!(!html.contains("javascript:"), "{html}");
+        // A color that is not plain hex never reaches the style
+        // attribute; the mention renders as plain text.
+        let bad = vec![(
+            "Arya".to_string(),
+            "red\"><script>alert(1)</script>".to_string(),
+        )];
+        let html = render_message_markdown_with_mentions("Halo @Arya", &bad);
+        assert!(!html.contains("<span"), "{html}");
+        assert!(!html.contains("<script"), "{html}");
+        assert!(html.contains("Halo @Arya"), "{html}");
     }
 }

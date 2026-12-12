@@ -101,7 +101,7 @@ pub fn ChannelPage() -> impl IntoView {
     let send_submit = send.clone();
 
     view! {
-        <div class="page">
+        <div class="page chat-surface">
             {move || {
                 let Some(agent) = agent() else {
                     return view! {

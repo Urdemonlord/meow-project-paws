@@ -1298,7 +1298,7 @@ pub fn PawsBadge(
 /// (same `show` / `title` / `body` / `confirm_label` contract).
 /// The confirm button is red ("danger") instead of `ConfirmModal`'s
 /// cyan primary: a delete confirm should read as destructive.
-/// "Batal" closes without running `on_confirm`.
+/// "Cancel" closes without running `on_confirm`.
 ///
 /// Known upstream gap (singlestage 0.4.1): closing the native
 /// `<dialog>` with Esc or a backdrop click does NOT reset `show`,
@@ -1313,7 +1313,7 @@ pub fn PawsDialog(
     #[prop(into)] title: String,
     #[prop(into)] body: String,
     #[prop(into, default = "Delete".to_string())] confirm_label: String,
-    #[prop(default = "Batal")] cancel_label: &'static str,
+    #[prop(default = "Cancel")] cancel_label: &'static str,
     on_confirm: Callback<()>,
 ) -> impl IntoView {
     // Typed explicitly: `Signal::from(show)` alone is ambiguous

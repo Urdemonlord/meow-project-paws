@@ -7,7 +7,7 @@ use paws_core::{Agent, HandoffOutcome, MemoryStore, Presence, ProgressState, Wor
 
 use crate::app::NowMs;
 use crate::components::{Avatar, Badge, ConfirmModal, PageHeader, PawsButton, PawsCard, PawsInput};
-use crate::markdown::render_message_markdown;
+use crate::markdown::render_message_markdown_with_mentions;
 
 /// Names that can be mentioned in this room: the three members first,
 /// then the six specialist agents. Each entry is (name, identity color).
@@ -205,7 +205,7 @@ pub fn RoomPage() -> impl IntoView {
     });
 
     view! {
-        <div class="page">
+        <div class="page chat-surface">
             <PageHeader title=format!("#{}", room_name()) subtitle=format!("Room in {}.", project_name())/>
 
             {move || task_notice.get().map(|notice| {
@@ -299,6 +299,11 @@ pub fn RoomPage() -> impl IntoView {
                                         let is_editing_text = move || {
                                             editing_msg.get().as_deref() == Some(msg_id_text.as_str())
                                         };
+                                        // Known @names render in their
+                                        // identity color inside the
+                                        // Markdown HTML.
+                                        let mention_names =
+                                            store.with(|s| mentionables(&s));
                                         view! {
                                             <div>
                                                 <div style=move || if is_editing() { "" } else { "display: none" }>
@@ -323,7 +328,7 @@ pub fn RoomPage() -> impl IntoView {
                                                         </div>
                                                     </div>
                                                 </div>
-                                                <div class="slack-message-text" style=move || if is_editing_text() { "display: none" } else { "" } inner_html=render_message_markdown(&msg.text)></div>
+                                                <div class="slack-message-text" style=move || if is_editing_text() { "display: none" } else { "" } inner_html=render_message_markdown_with_mentions(&msg.text, &mention_names)></div>
                                             </div>
                                         }
                                     }}
