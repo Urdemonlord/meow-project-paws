@@ -224,7 +224,7 @@ pub fn ChannelPage() -> impl IntoView {
                                         <Badge text="AGENT" tone="info"/>
                                         <Badge text="Sedang bekerja" tone="warning"/>
                                     </div>
-                                    <p class="message-text">{format!("{n} sedang bekerja...")}</p>
+                                    <p class="message-text">{format!("{n} is working...")}</p>
                                 </article>
                             })}
                         }}
@@ -288,10 +288,10 @@ pub fn ChannelPage() -> impl IntoView {
                             }
                         >
                             <div style="display: flex; gap: 8px">
-                                <PawsInput value=draft placeholder=format!("Ketik pesan untuk {name}...")/>
+                                <PawsInput value=draft placeholder=format!("Message {name}...")/>
                                 <PawsButton variant="primary" on_click=send>"Kirim"</PawsButton>
                             </div>
-                            <span class="composer-hint">"Enter kirim, Shift+Enter baris baru · ketik \"buatkan task ...\" dan bot buatkan tasknya"</span>
+                            <span class="composer-hint">"Enter to send, Shift+Enter for a new line"</span>
                         </form>
                     </div>
                 }

@@ -27,7 +27,8 @@
   --blue-800: #193CB8;
   --blue-900: #1C398E;
   --blue-950: #162456;
-  --gradient-primary: linear-gradient(180deg, #155DFC, #1447E6);
+  /* Flat accent, no gradient (audit p38 M7): one blue, quiet. */
+  --gradient-primary: #155DFC;
   --mus: #0B7285;
   --meow: #C84870;
   --arya: #B45309;
@@ -53,10 +54,12 @@
   --font-ui: "Inter", "Geist Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-editorial: Georgia, "Times New Roman", serif;
   --font-code: "JetBrains Mono", "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  /* One radius scale (audit p38 M6): 8px for surfaces and
+     controls, pill only for pills, badges, and avatars. */
   --radius-card: 8px;
-  --radius-chip: 6px;
-  --radius-control: 10px;
-  --radius-panel: 20px;
+  --radius-chip: 8px;
+  --radius-control: 8px;
+  --radius-panel: 8px;
   --radius-pill: 999px;
   --radius-badge: 999px;
   --sidebar-width: 248px;
@@ -1592,4 +1595,233 @@ button:disabled, .btn:disabled, .pill:disabled {
 @media (max-width: 768px) {
   .quick-action { min-height: 44px; }
   .undo-button { min-height: 44px; }
+}
+
+/* Audit p38 fixes (12 December 2026, 24 findings). This section is
+   last on purpose: equal-specificity rules here win over the older
+   sections above, the same pattern as the v54 fixes. */
+
+/* H1: the 1-column tasks rule must come after the base 3-column
+   definition. Before, the media rule sat earlier in the file and
+   never applied, so groups stayed 3 narrow columns on phones. */
+@media (max-width: 1024px) {
+  .tasks-grid { grid-template-columns: 1fr; }
+}
+.tasks-grid .card { min-width: 0; overflow: hidden; }
+
+/* H2: task rows wrap instead of overlapping. The action keeps its
+   width, the text keeps a readable minimum, and on narrow cards
+   the action moves below the text. */
+.task-row { align-items: flex-start; flex-wrap: wrap; }
+.task-row-main { flex: 1 1 160px; min-width: 0; overflow-wrap: break-word; }
+.task-row-action {
+  flex: 0 0 auto; white-space: nowrap; margin-left: auto;
+  display: inline-flex; align-items: center;
+}
+
+/* H6 + L4: agent pills never shrink or wrap their contents, and
+   every blob sits in the same tile at the same size. The asset
+   itself is unchanged, only its frame is uniform. */
+.agent-pills { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.agent-pill {
+  flex: none; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 8px;
+}
+.agent-blob-tile {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 36px; height: 36px; flex-shrink: 0;
+  background: var(--surface-warm); border-radius: var(--radius-card);
+}
+.agent-blob-tile img { width: 28px; height: 28px; object-fit: contain; display: block; }
+.agent-blob-tile-sm { width: 28px; height: 28px; }
+.agent-blob-tile-sm img { width: 20px; height: 20px; }
+.agent-blob-tile-lg { width: 40px; height: 40px; }
+.agent-blob-tile-lg img { width: 32px; height: 32px; }
+
+/* M8: visible label above the Tasks delegate input. */
+.tasks-input-label { display: block; font-weight: 600; margin-bottom: 8px; }
+
+/* H5 + M10: drawer rows align left like the More section, and the
+   badge sticks to the right edge of its row. */
+@media (max-width: 768px) {
+  .sidebar .nav-item { justify-content: flex-start; }
+  .sidebar .nav-item a { flex: 1; justify-content: flex-start; min-width: 0; }
+  .sidebar .nav-item.active {
+    width: auto; margin: 0; border-radius: var(--radius-card);
+  }
+  .sidebar .nav-badge { margin-left: auto; }
+}
+
+/* M5: navbar hover only where hover is real. On touch, hover
+   sticks after a tap and reads as a second active slot. */
+@media (max-width: 768px) {
+  .bottom-nav-item:hover { background: transparent; }
+  .bottom-nav-item.active:hover { background: #EFF6FF; }
+  [data-theme="dark"] .bottom-nav-item:hover { background: transparent; }
+  [data-theme="dark"] .bottom-nav-item.active:hover { background: #5865F2; }
+}
+@media (max-width: 768px) and (hover: hover) and (pointer: fine) {
+  .bottom-nav-item:hover { background: var(--surface-warm); }
+  .bottom-nav-item.active:hover { background: #EFF6FF; }
+  [data-theme="dark"] .bottom-nav-item:hover { background: #2B2D31; }
+  [data-theme="dark"] .bottom-nav-item.active:hover { background: #5865F2; }
+}
+
+/* M4: Live is a passive status, not a button. Dot plus text, no
+   box. The bell carries the same unread count as the drawer. */
+.live-dot {
+  display: inline-flex; align-items: center; gap: 6px;
+  border: none; padding: 0; cursor: default;
+  color: var(--success); font-size: 12px; font-weight: 600;
+}
+.live-dot-mark {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--success); flex-shrink: 0;
+}
+.bell { position: relative; }
+.bell-badge {
+  position: absolute; top: -2px; right: -4px;
+  margin-left: 0; padding: 0 5px; line-height: 1.5;
+  pointer-events: none;
+}
+
+/* L5: the topbar user is a real link to Settings, with the name
+   visible on phones too. */
+.topbar-user {
+  color: var(--ink); border-radius: var(--radius-card);
+  padding: 4px 6px; min-height: 44px;
+}
+.topbar-user:hover { background: var(--surface-warm); text-decoration: none; }
+.topbar-user-name {
+  max-width: 96px; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+@media (max-width: 768px) {
+  .topbar-user span:last-child { display: inline; }
+  .topbar-right { gap: 4px; }
+}
+
+/* L3 + M3: New project sits in the panel head, right aligned,
+   full width on phones. The head shows the real project count,
+   not a second copy of the topbar title. */
+.projects-head { padding-top: 12px; flex-wrap: wrap; }
+.new-project-btn { align-self: center; }
+@media (max-width: 768px) {
+  .projects-head .new-project-btn { flex: 1 1 100%; }
+}
+
+/* M2 + L1: the slogan footer is gone. Content keeps only the
+   bottom-nav reserve, so short pages end at their content. */
+@media (max-width: 768px) {
+  .content {
+    padding-bottom: calc(16px + var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px));
+  }
+}
+.shell-footer { display: none; }
+
+/* M1 + H7 + H8: Workspace follows the light shell, one accent.
+   The slack scope keeps its class names, but its tokens now map
+   to the shell paper, surface, and blue. Contrast measured:
+   ink/white 18.73, ink-2/white 7.81, ink-2/warm 6.81,
+   muted/white 5.41, white/accent 5.25, accent/white 5.25,
+   working text #92400E on #FEF3C7 6.37, success text on soft
+   6.42, danger text on soft 6.80. */
+[data-shell="slack"] {
+  --slack-chat: var(--surface);
+  --slack-sidebar: var(--surface-warm);
+  --slack-edge: var(--border);
+  --slack-card: var(--surface-warm);
+  --slack-chip: var(--surface);
+  --slack-working: var(--warning-soft);
+  --slack-working-text: #92400E;
+  --slack-pill: #F59E0B;
+  --slack-blurple: var(--accent-text);
+  --slack-white: var(--ink);
+  --slack-secondary: var(--ink-2);
+  --slack-muted: var(--muted);
+  --slack-mention: var(--accent-text);
+  --slack-add: var(--success-soft);
+  --slack-add-text: var(--success);
+  --slack-del: var(--danger-soft);
+  --slack-del-text: var(--danger-text);
+  --slack-green: #15803D;
+  --slack-amber: #B45309;
+  --slack-meow: #9A3050;
+  background: var(--surface);
+  color: var(--ink);
+}
+[data-shell="slack"] .btn-primary { color: #FFFFFF; }
+[data-shell="slack"] .slack-pill-agent { color: #FFFFFF; }
+[data-shell="slack"] .slack-pill-amber { color: #1C1917; }
+.slack-shell {
+  border-color: var(--border);
+  border-radius: var(--radius-card);
+  height: calc(100dvh - 104px);
+  min-height: 560px;
+}
+.slack-search { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); }
+.slack-channel, .slack-thread, .slack-add { border-radius: var(--radius-card); min-height: 44px; }
+.slack-channel:hover, .slack-thread:hover { background: var(--surface); color: var(--ink); }
+.slack-channel.active, .slack-thread.active {
+  background: var(--accent-soft); color: var(--accent-text); font-weight: 600;
+}
+.slack-add:hover { color: var(--ink); }
+.slack-thread-strip, .slack-summary, .slack-agent-strip,
+.slack-handoff, .slack-diff-mini, .slack-agent-card,
+.slack-form-side, .slack-diff-file { border-radius: var(--radius-card); }
+.slack-select, .slack-composer-input, .slack-turn-prompt,
+.slack-workingbar, .slack-test-ok, .slack-test-fail,
+.slack-bypass-warning { border-radius: var(--radius-card); }
+.slack-pill { border-radius: var(--radius-pill); }
+.slack-handoff { border-left-color: var(--accent-text); }
+.slack-tab.active { border-bottom-color: var(--accent-text); }
+.slack-radio input { accent-color: var(--accent-text); }
+.slack-add-card { border-radius: var(--radius-card); }
+.slack-add-card:hover { border-color: var(--ink-2); }
+.slack-composer-input:focus, .slack-turn-prompt:focus {
+  border-color: var(--accent-text);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+/* H7: 44px touch targets for chips and the send button. */
+.slack-chip {
+  min-height: 44px; padding: 8px 14px;
+  border-radius: var(--radius-pill); border-color: var(--border-control);
+  white-space: nowrap;
+}
+.slack-chip:hover { background: var(--surface-warm); }
+.slack-send { width: 44px; height: 44px; background: var(--accent-text); color: #FFFFFF; }
+.slack-mobile-btn { min-height: 44px; }
+.slack-close { min-width: 44px; min-height: 44px; align-items: center; justify-content: center; }
+/* H8: rendered Markdown inside a message. */
+.slack-message-text { overflow-wrap: break-word; min-width: 0; }
+.slack-message-text p { margin: 0 0 8px; }
+.slack-message-text p:last-child { margin-bottom: 0; }
+.slack-message-text ul, .slack-message-text ol { margin: 0 0 8px; padding-left: 20px; }
+.slack-message-text code {
+  font-family: var(--font-code); font-size: 12px;
+  background: var(--surface-warm); border-radius: 4px; padding: 0 4px;
+}
+.slack-message-text pre {
+  background: var(--surface-warm); border-radius: var(--radius-card);
+  padding: 10px 12px; overflow-x: auto; margin: 0 0 8px;
+}
+.slack-message-text pre code { background: transparent; padding: 0; }
+.slack-message-text a { color: var(--accent-text); text-decoration: underline; }
+.slack-message-text blockquote {
+  margin: 0 0 8px; padding-left: 12px;
+  border-left: 3px solid var(--border); color: var(--ink-2);
+}
+@media (max-width: 768px) {
+  .slack-shell {
+    height: auto;
+    min-height: calc(100dvh - var(--topbar-height) - var(--bottom-nav-height) - 32px);
+  }
+  .slack-right { border-radius: var(--radius-card) var(--radius-card) 0 0; }
+  .slack-left, .slack-right { background: var(--surface); }
+}
+[data-theme="dark"] [data-shell="slack"] { --slack-blurple: #155DFC; }
+/* Workspace side column actions stack full width, never overflow. */
+.slack-right a.btn {
+  display: flex; align-items: center; justify-content: center;
+  margin-top: 8px; text-align: center;
 }

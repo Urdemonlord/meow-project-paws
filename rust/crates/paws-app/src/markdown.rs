@@ -391,6 +391,18 @@ Dan `[[Arsitektur Paws]]` inline.
     }
 
     #[test]
+    fn message_markdown_renders_and_raw_html_stays_text() {
+        // Audit p38 H8: agent messages showed literal ** markers
+        // because the room rendered plain text. The room now uses
+        // this renderer, so bold must render and raw HTML must
+        // stay escaped text.
+        let html = render_markdown_simple("**Never-list** and <b>raw</b>");
+        assert!(html.contains("<strong>Never-list</strong>"), "{html}");
+        assert!(!html.contains("<b>raw</b>"), "{html}");
+        assert!(html.contains("&lt;b&gt;"), "{html}");
+    }
+
+    #[test]
     fn wiki_link_survives_sanitizer_and_script_does_not() {
         let docs = vec![doc("Arsitektur Paws")];
         let body = "Lihat [[Arsitektur Paws]] dan <script>alert(1)</script>.";

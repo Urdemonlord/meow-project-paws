@@ -447,7 +447,7 @@ pub fn RoomPage() -> impl IntoView {
                                 <Badge text="AGENT" tone="info"/>
                                 <Badge text="Sedang bekerja" tone="warning"/>
                             </div>
-                            <p class="message-text">{format!("{agent} sedang bekerja...")}</p>
+                            <p class="message-text">{format!("{agent} is working...")}</p>
                         </article>
                     })}
 
@@ -565,7 +565,7 @@ pub fn RoomPage() -> impl IntoView {
                             <PawsInput value=draft placeholder="Tulis pesan..."/>
                             <PawsButton variant="primary" on_click=send>"Kirim"</PawsButton>
                         </div>
-                        <span class="composer-hint">"Enter kirim, Shift+Enter baris baru, @ untuk panggil anggota dan agent"</span>
+                        <span class="composer-hint">"Enter to send, Shift+Enter for a new line, @ to mention members and agents"</span>
                     </form>
                 </section>
 
