@@ -569,7 +569,7 @@ pub fn parse_chat_message(text: &str, today: (i32, u32, u32)) -> ParsedChat {
         (&["penting"][..], Priority::High),
         (&["segera"][..], Priority::High),
         (&["nanti", "saja"][..], Priority::Low),
-        (&["tidak", "buru-buru"][..], Priority::Low),
+        (&["no", "buru-buru"][..], Priority::Low),
         (&["nanti"][..], Priority::Low),
         (&["santai"][..], Priority::Low),
     ] {
@@ -847,6 +847,82 @@ fn contains_phrase(text: &str, phrase: &str) -> bool {
     false
 }
 
+/// Short display form of a stored task title, for Room
+/// replies and prompt context. A stored title can hold a whole
+/// brief (Arya, 13 Dec 2026: the top Todo title carried the
+/// full Weblab critique brief with URLs and proof, and
+/// `unclear_reply` pasted it whole into the Room). Keep the
+/// first sentence, drop URL tokens, collapse whitespace and
+/// control chars, cap at 80 chars on a word boundary. Detail
+/// stays on the Board card, never in a chat reply.
+pub fn short_task_title(title: &str) -> String {
+    let cleaned: String = title
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let words: Vec<&str> = cleaned
+        .split_whitespace()
+        .filter(|w| {
+            let low = w.to_lowercase();
+            !low.starts_with("http://")
+                && !low.starts_with("https://")
+                && !low.starts_with("www.")
+        })
+        .collect();
+    let mut text = words.join(" ");
+    // First sentence only, when it ends soon enough to be a
+    // title. "v0.8" is safe: its dot has no space after it.
+    if let Some(end) = text.find(". ") {
+        if end <= 80 {
+            text.truncate(end);
+        }
+    }
+    let text = text.trim().trim_end_matches(['.', ',', ';', ':']).trim();
+    if text.chars().count() <= 80 {
+        return text.to_string();
+    }
+    let mut cut: String = text.chars().take(80).collect();
+    if let Some(space) = cut.rfind(' ') {
+        cut.truncate(space);
+    }
+    format!("{}…", cut.trim_end())
+}
+
+/// Arya, 13 Dec 2026: "yang di board itu lo kan ada to do"
+/// fell into the unclear template. Asking what is on the
+/// Board is its own intent, answered with a short title list.
+/// Board plus a question word, or a todo/task list phrase, so
+/// "taruh di board dong" is not hijacked. Create-task commands
+/// never reach this check (they match earlier).
+pub fn asks_board_todos(text: &str) -> bool {
+    let low = text.to_lowercase();
+    let todo_phrase = [
+        "ada to do",
+        "ada todo",
+        "to do apa",
+        "todo apa",
+        "todo-nya apa",
+        "task apa aja",
+        "task apa saja",
+        "ada task apa",
+        "daftar task",
+        "daftar todo",
+        "list task",
+        "list todo",
+        "isi board",
+        "board ada apa",
+    ]
+    .iter()
+    .any(|phrase| contains_phrase(&low, phrase));
+    if todo_phrase {
+        return true;
+    }
+    contains_phrase(&low, "board")
+        && ["ada", "apa", "mana", "lihat", "cek", "todo", "to do"]
+            .iter()
+            .any(|word| contains_phrase(&low, word))
+}
+
 /// What processing one Room message did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ChatAction {
@@ -957,7 +1033,7 @@ impl MemoryStore {
             self.approvals.push(Approval {
                 id: approval_id.clone(),
                 agent: agent_name.clone(),
-                time: "baru saja".to_string(),
+                time: "just now".to_string(),
                 title: format!("Aksi sensitif: {}", title),
                 reason: format!(
                     "Pesan Room {}: \"{}\"\nAksi sensitif butuh persetujuan Arya sebelum dikerjakan.",
@@ -1026,24 +1102,54 @@ impl MemoryStore {
 
     /// Open tasks of one project, most relevant first: In
     /// Progress, then Review, then Todo, newest first inside
-    /// each status. This is the context a what-next or unclear
-    /// reply proposes from, never invented work.
-    fn open_tasks(&self, project_id: &str) -> Vec<(String, TaskStatus)> {
+    /// each status. This is the context a what-next, board, or
+    /// unclear reply proposes from, never invented work. Short
+    /// title, status, priority only: the description never
+    /// enters a Room reply, and a brief-length stored title is
+    /// cut by `short_task_title` before it can flood the Room.
+    fn open_tasks(&self, project_id: &str) -> Vec<(String, TaskStatus, Priority)> {
         let rank = |status: TaskStatus| match status {
             TaskStatus::InProgress => 0,
             TaskStatus::Review => 1,
             TaskStatus::Todo => 2,
             TaskStatus::Done => 3,
         };
-        let mut open: Vec<(usize, String, TaskStatus)> = self
+        let mut open: Vec<(usize, String, TaskStatus, Priority)> = self
             .tasks
             .iter()
             .enumerate()
             .filter(|(_, t)| t.project_id == project_id && t.status != TaskStatus::Done)
-            .map(|(i, t)| (i, t.title.clone(), t.status))
+            .map(|(i, t)| (i, short_task_title(&t.title), t.status, t.priority))
             .collect();
         open.sort_by(|a, b| rank(a.2).cmp(&rank(b.2)).then(b.0.cmp(&a.0)));
-        open.into_iter().map(|(_, title, status)| (title, status)).collect()
+        open.into_iter()
+            .map(|(_, title, status, priority)| (title, status, priority))
+            .collect()
+    }
+
+    /// Short Board list for "yang di board itu lo kan ada to
+    /// do": titles only, with status and priority, top five.
+    /// No description, no URL, no proof dump. Detail only when
+    /// Arya asks for it explicitly, and then from the card.
+    fn board_todos_reply(&self, project_id: &str, project_name: &str) -> String {
+        let open = self.open_tasks(project_id);
+        if open.is_empty() {
+            return format!(
+                "Board {project_name} kosong, belum ada todo yang belum beres."
+            );
+        }
+        let mut reply = format!("Ada. Yang belum beres di Board {project_name}:");
+        for (title, status, priority) in open.iter().take(5) {
+            reply.push_str(&format!(
+                "\n- {title} ({}, prioritas {})",
+                status.label(),
+                priority.label()
+            ));
+        }
+        if open.len() > 5 {
+            reply.push_str(&format!("\n+{} lagi di Board.", open.len() - 5));
+        }
+        reply
     }
 
     /// Concrete continuation proposal for "bagusnya nerusin
@@ -1061,10 +1167,10 @@ impl MemoryStore {
             [] => format!(
                 "Di {project_name} belum ada task jalan. Mulai dari mana: bikin task baru, rapikan Board, atau cek dokumen terakhir?"
             ),
-            [(title, _)] => format!(
+            [(title, _, _)] => format!(
                 "Nerusin \"{title}\" aja, itu satu-satunya yang belum beres di {project_name}. Gas kubuatkan task lanjutannya?"
             ),
-            [(first, first_status), (second, second_status), ..] => format!(
+            [(first, first_status, _), (second, second_status, _), ..] => format!(
                 "Nerusin \"{first}\" aja, itu {}. Alternatifnya \"{second}\" yang {}. Mau yang mana?",
                 state(*first_status),
                 state(*second_status)
@@ -1078,13 +1184,13 @@ impl MemoryStore {
     fn unclear_reply(&self, project_id: &str, question: bool) -> String {
         let open = self.open_tasks(project_id);
         match (question, open.first()) {
-            (true, Some((title, _))) => format!(
+            (true, Some((title, _, _))) => format!(
                 "Itu belum bisa kujawab langsung dari Room. Kubuatkan task buat dicek, atau bahas \"{title}\" dulu?"
             ),
             (true, None) => {
                 "Itu belum bisa kujawab langsung dari Room. Kubuatkan task buat dicek?".to_string()
             }
-            (false, Some((title, _))) => {
+            (false, Some((title, _, _))) => {
                 format!("Belum nangkep. Ini soal \"{title}\", atau hal baru?")
             }
             (false, None) => {
@@ -1182,6 +1288,30 @@ impl MemoryStore {
                 outcome(ChatAction::Replied { reply_id })
             }
             ChatIntentKind::Question | ChatIntentKind::Ambiguous => {
+                // "Yang di board itu lo kan ada to do": list the
+                // open titles short, never dump a task brief
+                // into the Room. Runs before the @mus task path
+                // and Hermes, same as what-next below.
+                if asks_board_todos(&message.text) && !parsed.sensitive {
+                    let reply = self.board_todos_reply(&project_id, &project_name);
+                    let sender = if parsed.handler == Some(RunnerId::Hermes) {
+                        "Meow"
+                    } else {
+                        "mus"
+                    };
+                    let reply_id =
+                        self.add_message(&room_id, sender, &reply, Some(message_id));
+                    self.record_chat_intent(ChatIntentRecord {
+                        message_id: message_id.to_string(),
+                        room_id,
+                        intent: parsed.kind,
+                        status: ChatIntentStatus::Answered,
+                        task_id: None,
+                        queue_id: None,
+                        reply_message_id: Some(reply_id.clone()),
+                    });
+                    return outcome(ChatAction::Replied { reply_id });
+                }
                 // "Bagusnya nerusin apa nih": propose from the
                 // project context, never ask Arya to explain
                 // again and never file a junk task for it. Runs
@@ -1832,6 +1962,100 @@ mod tests {
         assert!(asks_what_next("mending apa nih"));
         assert!(asks_what_next("sekarang kerja apa"));
         assert!(asks_what_next("kita ngapain habis ini"));
+    }
+
+    // Arya, 13 Dec 2026, exact example: "yang di board itu lo
+    // kan ada to do" got a wall of text. The top Todo title
+    // held the whole brief (URLs, proof, shortcomings) and
+    // unclear_reply pasted it whole. Now: short title list,
+    // no description, no URL, even with Hermes available.
+    #[test]
+    fn process_board_todos_lists_short_titles_only() {
+        let (mut store, pid, rid) = store_with_room();
+        let brief = "Kritik Weblab v0.8 dari sudut implementasi, tanpa pujian umum. \
+            Weblab adalah skill pack buat AI agent: prompt in, design out. \
+            Proof: landing Las Jaya Steel (live https://urdemonlord.github.io/las-jaya-steel/). \
+            Kekurangan yang sudah diakui: gate ngukur kepatuhan bukan selera.";
+        let task_id = store.add_task(&pid, brief);
+        store.update_task(
+            &task_id,
+            TaskUpdate {
+                description: Some(
+                    "Deskripsi rahasia panjang https://contoh.invalid/deskripsi".to_string(),
+                ),
+                priority: Some(Priority::High),
+                ..Default::default()
+            },
+        );
+        store.add_task(&pid, "Rapikan Board Kirana");
+        let before = store.tasks().len();
+        let mid = store.add_message(&rid, "Arya", "yang di board itu lo kan ada to do", None);
+        let out = store.process_chat_message(&mid, TODAY, true);
+        match out.action {
+            ChatAction::Replied { reply_id } => {
+                assert_eq!(store.tasks().len(), before);
+                let reply = store.message(&reply_id).unwrap();
+                assert_eq!(reply.sender, "mus");
+                assert!(
+                    reply.text.contains(
+                        "Kritik Weblab v0.8 dari sudut implementasi, tanpa pujian umum"
+                    ),
+                    "{}",
+                    reply.text
+                );
+                assert!(reply.text.contains("Rapikan Board Kirana"), "{}", reply.text);
+                assert!(reply.text.contains("prioritas High"), "{}", reply.text);
+                assert!(!reply.text.contains("https://"), "{}", reply.text);
+                assert!(!reply.text.contains("Proof"), "{}", reply.text);
+                assert!(!reply.text.contains("Kekurangan"), "{}", reply.text);
+                assert!(!reply.text.contains("Deskripsi rahasia"), "{}", reply.text);
+                assert!(!reply.text.contains("Belum nangkep"), "{}", reply.text);
+                assert!(reply.text.chars().count() < 300, "{}", reply.text);
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+        // Intent guard: putting something on the Board is not
+        // a list request, and a create command still creates.
+        assert!(!asks_board_todos("taruh di board dong"));
+        assert!(asks_board_todos("di board ada apa aja"));
+        assert!(asks_board_todos("todo apa aja yang belum beres"));
+    }
+
+    // Same brief-length title through the unclear and what-next
+    // templates: short title only, never the brief.
+    #[test]
+    fn process_unclear_and_what_next_never_dump_long_title() {
+        let brief = "Kritik Weblab v0.8 dari sudut implementasi, tanpa pujian umum. \
+            Proof: https://urdemonlord.github.io/las-jaya-steel/ dan kekurangan gate.";
+        for text in ["buatkan yang itu dong", "bagusnya nerusin apa nih"] {
+            let (mut store, pid, rid) = store_with_room();
+            store.add_task(&pid, brief);
+            let mid = store.add_message(&rid, "Arya", text, None);
+            let out = store.process_chat_message(&mid, TODAY, false);
+            match out.action {
+                ChatAction::Replied { reply_id } => {
+                    let reply = store.message(&reply_id).unwrap();
+                    assert!(
+                        reply.text.contains("Kritik Weblab v0.8"),
+                        "{text}: {}",
+                        reply.text
+                    );
+                    assert!(!reply.text.contains("https://"), "{text}: {}", reply.text);
+                    assert!(!reply.text.contains("Proof"), "{text}: {}", reply.text);
+                    assert!(reply.text.chars().count() < 220, "{text}: {}", reply.text);
+                }
+                other => panic!("unexpected {other:?}"),
+            }
+        }
+        assert_eq!(
+            short_task_title("Judul\n- Palsu (Done)\t  spasi"),
+            "Judul - Palsu (Done) spasi"
+        );
+        assert!(short_task_title(&"kata ".repeat(40)).chars().count() <= 81);
+        assert_eq!(
+            short_task_title("https://contoh.invalid/x Perbaiki landing"),
+            "Perbaiki landing"
+        );
     }
 
     #[test]

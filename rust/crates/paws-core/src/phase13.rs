@@ -129,7 +129,7 @@ impl RunnerId {
 
 /// What a runner reports as its own liveness. The display status
 /// is derived from this plus `last_seen` (see `RunnerStateView`):
-/// a runner that stops heartbeating reads "Tidak terlihat" even
+/// a runner that stops heartbeating reads "Not seen" even
 /// when its last heartbeat said Active.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -141,7 +141,7 @@ pub enum RunnerStatus {
 impl RunnerStatus {
     pub fn label(&self) -> &'static str {
         match self {
-            RunnerStatus::Active => "Aktif",
+            RunnerStatus::Active => "Active",
             RunnerStatus::Idle => "Idle",
         }
     }
@@ -179,9 +179,9 @@ pub enum RunnerRunStatus {
 impl RunnerRunStatus {
     pub fn label(&self) -> &'static str {
         match self {
-            RunnerRunStatus::Running => "Berjalan",
-            RunnerRunStatus::Completed => "Selesai",
-            RunnerRunStatus::Failed => "Gagal",
+            RunnerRunStatus::Running => "Running",
+            RunnerRunStatus::Completed => "Done",
+            RunnerRunStatus::Failed => "Failed",
         }
     }
 }
@@ -206,7 +206,7 @@ pub struct RunnerRun {
 /// Last-known state of one runner, from its heartbeats. One row
 /// per runner; created on the first heartbeat, never seeded as
 /// "alive": a runner that never heartbeated has no row and reads
-/// "Belum pernah terlihat" in the UI.
+/// "Never seen" in the UI.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunnerState {
     pub runner: RunnerId,
@@ -953,7 +953,7 @@ impl MemoryStore {
                     self.approvals.push(crate::Approval {
                         id: ap_id.clone(),
                         agent: display.clone(),
-                        time: "baru saja".to_string(),
+                        time: "just now".to_string(),
                         title: req.title.clone(),
                         reason: format!(
                             "{}\n\nAntrean {queue_id}, task: {title}. Hasil runner:\n{summary}",
@@ -1280,7 +1280,7 @@ mod tests {
                 &qid,
                 RunnerId::Hermes,
                 ReportOutcome::Result,
-                "Selesai",
+                "Done",
                 "",
                 None,
                 now + 10,

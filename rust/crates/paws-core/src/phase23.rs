@@ -156,9 +156,9 @@ pub enum AiAccountStatus {
 impl AiAccountStatus {
     pub fn label(&self) -> &'static str {
         match self {
-            Self::Unknown => "Belum terverifikasi",
-            Self::Connected => "Tersambung",
-            Self::Failed => "Gagal",
+            Self::Unknown => "Not verified",
+            Self::Connected => "Connected",
+            Self::Failed => "Failed",
         }
     }
 

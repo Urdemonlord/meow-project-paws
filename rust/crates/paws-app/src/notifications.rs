@@ -159,12 +159,12 @@ pub fn NotificationsBell() -> impl IntoView {
         let n = unread();
         if n == 0 { "Alerts".to_string() } else { format!("Alerts, {n} unread") }
     };
-    let has_today = move || notifications().iter().any(|n| n.group == "Hari ini");
-    let has_yesterday = move || notifications().iter().any(|n| n.group == "Kemarin");
+    let has_today = move || notifications().iter().any(|n| n.group == "Today");
+    let has_yesterday = move || notifications().iter().any(|n| n.group == "Yesterday");
     let has_other = move || {
         notifications()
             .iter()
-            .any(|n| n.group != "Hari ini" && n.group != "Kemarin")
+            .any(|n| n.group != "Today" && n.group != "Yesterday")
     };
 
     Effect::new(move |_| {
@@ -238,7 +238,7 @@ pub fn NotificationsBell() -> impl IntoView {
                                         each=move || {
                                             notifications()
                                                 .into_iter()
-                                                .filter(|n| n.group == "Hari ini")
+                                                .filter(|n| n.group == "Today")
                                                 .collect::<Vec<_>>()
                                         }
                                         key=|n| n.id.clone()
@@ -253,7 +253,7 @@ pub fn NotificationsBell() -> impl IntoView {
                                         each=move || {
                                             notifications()
                                                 .into_iter()
-                                                .filter(|n| n.group == "Kemarin")
+                                                .filter(|n| n.group == "Yesterday")
                                                 .collect::<Vec<_>>()
                                         }
                                         key=|n| n.id.clone()
@@ -269,7 +269,7 @@ pub fn NotificationsBell() -> impl IntoView {
                                             notifications()
                                                 .into_iter()
                                                 .filter(|n| {
-                                                    n.group != "Hari ini" && n.group != "Kemarin"
+                                                    n.group != "Today" && n.group != "Yesterday"
                                                 })
                                                 .collect::<Vec<_>>()
                                         }

@@ -7,8 +7,8 @@ use crate::sync;
 
 const FOLDERS: [(&str, &str); 4] = [
     ("inbox", "Inbox"),
-    ("sent", "Terkirim"),
-    ("drafts", "Draf"),
+    ("sent", "Sent"),
+    ("drafts", "Draft"),
     ("trash", "Sampah"),
 ];
 
@@ -105,7 +105,7 @@ pub fn MailPage() -> impl IntoView {
                 }
             } else {
                 list_error.set(Some(
-                    "Tidak bisa membaca status IRIS dari server.".to_string(),
+                    "Could not read IRIS status from the server.".to_string(),
                 ));
             }
         });
@@ -132,7 +132,7 @@ pub fn MailPage() -> impl IntoView {
                     match parsed {
                         Some(d) => detail.set(Some(d)),
                         None => detail_error.set(Some(
-                            "IRIS menjawab isi pesan yang tidak bisa dibaca.".to_string(),
+                            "IRIS returned a message body that could not be read.".to_string(),
                         )),
                     }
                 }
@@ -200,27 +200,27 @@ pub fn MailPage() -> impl IntoView {
 
     view! {
         <div class="page">
-            <PageHeader title="Mail" subtitle="Inbox IRIS di Paws · baca, kirim, dan jadikan task."/>
+            <PageHeader title="Mail" subtitle="IRIS inbox in Paws: read, send, and turn mail into tasks."/>
             <p class="muted">"Mail goes through IRIS. Agent sends always wait in Approvals."</p>
 
             <Show
                 when=move || status.get().is_some()
-                fallback=move || view! { <p class="muted">"Memeriksa status IRIS..."</p> }
+                fallback=move || view! { <p class="muted">"Checking IRIS status..."</p> }
             >
                 <Show
                     when=move || status.get().map(|s| status_bool(&s, "configured")).unwrap_or(false)
                     fallback=move || view! {
                         <section class="card">
-                            <h2 class="panel-title">"IRIS belum dikonfigurasi"</h2>
+                            <h2 class="panel-title">"IRIS is not configured"</h2>
                             <p>"No IRIS credentials yet, so the inbox is empty."</p>
-                            <p>"Yang dibutuhkan di env server (lalu restart): "</p>
+                            <p>"Needed in the server env (then restart): "</p>
                             <ul>
                                 <li><code>"IRIS_MAILBOX_ID"</code>" — id mailbox IRIS"</li>
                                 <li><code>"IRIS_EMAIL"</code>" — alamat login mailbox"</li>
-                                <li><code>"IRIS_MAILBOX_PASSWORD"</code>" — kata sandi mailbox (tidak pernah ditulis di kode atau repo)"</li>
+                                <li><code>"IRIS_MAILBOX_PASSWORD"</code>" mailbox password (never written in code or the repo)"</li>
                             </ul>
                             <p class="muted">"No Turnstile needed. Fill in credentials and restart the server."</p>
-                            <button class="btn btn-primary" on:click=move |_| compose_open.update(|v| *v = !*v)>"Tulis email"</button>
+                            <button class="btn btn-primary" on:click=move |_| compose_open.update(|v| *v = !*v)>"Write email"</button>
                         </section>
                     }
                 >
@@ -232,9 +232,9 @@ pub fn MailPage() -> impl IntoView {
                             </span>
                             <Show
                                 when=move || status.get().map(|s| status_bool(&s, "reachable")).unwrap_or(false)
-                                fallback=move || view! { <Badge text="Tidak terjangkau" tone="warning"/> }
+                                fallback=move || view! { <Badge text="Unreachable" tone="warning"/> }
                             >
-                                <Badge text="Terhubung" tone="success"/>
+                                <Badge text="Connected" tone="success"/>
                             </Show>
                         </div>
                         <Show when=move || !status.get().map(|s| status_str(&s, "last_error")).unwrap_or_default().is_empty()>
@@ -258,7 +258,7 @@ pub fn MailPage() -> impl IntoView {
                             }
                         />
                         <button class="btn btn-primary" on:click=move |_| compose_open.update(|v| *v = !*v)>
-                            "Tulis email"
+                            "Write email"
                         </button>
                     </div>
 
@@ -271,7 +271,7 @@ pub fn MailPage() -> impl IntoView {
                             <h2 class="panel-title">"Inbox"</h2>
                             <Show
                                 when=move || !messages.get().is_empty()
-                                fallback=move || view! { <p class="muted">"Tidak ada pesan di folder ini."</p> }
+                                fallback=move || view! { <p class="muted">"No messages in this folder."</p> }
                             >
                                 <For
                                     each=move || messages.get()
@@ -294,7 +294,7 @@ pub fn MailPage() -> impl IntoView {
                                                     <div class="muted">{msg.received_at.clone()}</div>
                                                 </div>
                                                 <Show when=move || unread>
-                                                    <Badge text="Belum dibaca" tone="info"/>
+                                                    <Badge text="Unread" tone="info"/>
                                                 </Show>
                                             </div>
                                         }
@@ -304,15 +304,15 @@ pub fn MailPage() -> impl IntoView {
                         </section>
 
                         <section class="card">
-                            <h2 class="panel-title">"Pesan"</h2>
+                            <h2 class="panel-title">"Messages"</h2>
                             <Show
                                 when=move || selected.get().is_some()
-                                fallback=move || view! { <p class="muted">"Pilih satu pesan dari daftar."</p> }
+                                fallback=move || view! { <p class="muted">"Choose a message from the list."</p> }
                             >
                                 <div>
                                     <h3>{move || selected.get().map(|m| m.subject).unwrap_or_default()}</h3>
                                     <p class="muted">
-                                        "Dari: "
+                                        "From: "
                                         {move || selected.get().map(|m| m.from).unwrap_or_default()}
                                         " · "
                                         {move || selected.get().map(|m| m.received_at).unwrap_or_default()}
@@ -322,7 +322,7 @@ pub fn MailPage() -> impl IntoView {
                                     </Show>
                                     <Show
                                         when=move || detail.get().is_some()
-                                        fallback=move || view! { <p class="muted">"Memuat isi pesan..."</p> }
+                                        fallback=move || view! { <p class="muted">"Loading message..."</p> }
                                     >
                                         <div>
                                             <pre style="white-space: pre-wrap; font-family: var(--font-ui); font-size: 13px;">{move || detail.get().and_then(|d| d.text_body).unwrap_or_default()}</pre>
@@ -332,7 +332,7 @@ pub fn MailPage() -> impl IntoView {
                                             <Show when=move || detail.get().map(|d| !d.attachments.is_empty()).unwrap_or(false)>
                                                 <p class="muted">
                                                     {move || detail.get().map(|d| d.attachments.len()).unwrap_or(0)}
-                                                    " lampiran (unduh dari IRIS, Paws tidak menyimpan lampiran)."
+                                                    " attachments (download from IRIS, Paws does not store attachments)."
                                                 </p>
                                             </Show>
                                         </div>
@@ -341,14 +341,14 @@ pub fn MailPage() -> impl IntoView {
                                         <button class="btn btn-primary" on:click=move |_| convert_to_task()>"Jadikan task"</button>
                                         {move || {
                                             let href = store.with(|st| st.projects().into_iter().next().map(|p| format!("/project/{}/board", p.id)).unwrap_or_else(|| "/".to_string()));
-                                            view! { <A href=href attr:class="btn">"Lihat Board"</A> }
+                                            view! { <A href=href attr:class="btn">"View Board"</A> }
                                         }}
                                     </div>
                                     <Show when=move || converted.get().is_some()>
                                         <p style="color: var(--success); margin-top: 8px;">
                                             {move || {
                                                 let (task_id, title) = converted.get().unwrap_or_default();
-                                                format!("Task dibuat di Board: {title} (id {task_id})")
+                                                format!("Task created on Board: {title} (id {task_id})")
                                             }}
                                         </p>
                                     </Show>
@@ -362,7 +362,7 @@ pub fn MailPage() -> impl IntoView {
 
             <Show when=move || compose_open.get()>
                 <section class="card" style="margin-top: 16px;">
-                    <h2 class="panel-title">"Tulis email"</h2>
+                    <h2 class="panel-title">"Write email"</h2>
                     <p class="muted">{move || match status.get() { Some(s) if !status_bool(&s, "configured") => "IRIS is not configured. Sending will be rejected. Nothing was sent.".to_string(), _ => "Sends via IRIS after a 10 second undo window.".to_string() }}</p>
                     <div style="display: flex; flex-direction: column; gap: 8px;">
                         <input
@@ -379,7 +379,7 @@ pub fn MailPage() -> impl IntoView {
                         />
                         <textarea
                             rows=6
-                            placeholder="Isi email (teks polos)"
+                            placeholder="Email body (plain text)"
                             prop:value=move || body.get()
                             on:input=move |ev| body.set(event_target_value(&ev))
                         />
@@ -392,8 +392,8 @@ pub fn MailPage() -> impl IntoView {
                                         confirm_send.set(true);
                                     }
                                 }
-                            >"Kirim"</button>
-                            <button class="btn" on:click=move |_| compose_open.set(false)>"Tutup"</button>
+                            >"Send"</button>
+                            <button class="btn" on:click=move |_| compose_open.set(false)>"Close"</button>
                         </div>
                         <Show when=move || send_result.get().is_some()>
                             <p style="color: var(--success);">{move || send_result.get().unwrap_or_default()}</p>
@@ -410,9 +410,9 @@ pub fn MailPage() -> impl IntoView {
                 view! {
                     <ConfirmModal
                         show=confirm_send
-                        title="Kirim email ini?"
+                        title="Send this email?"
                         body=body
-                        confirm_label="Ya, kirim"
+                        confirm_label="Yes, send"
                         on_confirm=Callback::new(move |_| send_mail())
                     />
                 }

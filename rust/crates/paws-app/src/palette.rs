@@ -56,11 +56,11 @@ impl CreateKind {
 
     fn hint(self) -> &'static str {
         match self {
-            CreateKind::Project => "Buat proyek baru",
-            CreateKind::Room => "Buat room di proyek pertama",
-            CreateKind::Document => "Buat dokumen di proyek pertama",
-            CreateKind::Task => "Buat task di proyek pertama",
-            CreateKind::AskAgent => "Buka panel delegasi",
+            CreateKind::Project => "Create new project",
+            CreateKind::Room => "Create a room in the first project",
+            CreateKind::Document => "Create a document in the first project",
+            CreateKind::Task => "Create a task in the first project",
+            CreateKind::AskAgent => "Open delegate panel",
         }
     }
 }
@@ -90,12 +90,12 @@ enum EntryItem {
 
 fn kind_section(kind: SearchKind) -> &'static str {
     match kind {
-        SearchKind::Task => "Tugas",
-        SearchKind::Document => "Dokumen",
+        SearchKind::Task => "Task",
+        SearchKind::Document => "Documents",
         SearchKind::Room => "Room",
-        SearchKind::Message => "Pesan",
+        SearchKind::Message => "Messages",
         SearchKind::Agent => "Agent",
-        SearchKind::Member => "Anggota",
+        SearchKind::Member => "Members",
     }
 }
 
@@ -134,13 +134,13 @@ const PAGES: [(&str, &str, &str); 19] = [
     ("Slack", "/", "home"),
     ("Dashboard", "/dashboard", "layout-dashboard"),
     ("Majelis", "/majelis", "message-square"),
-    ("Sambungan Agent", "/agents/connections", "plug"),
+    ("Agent Connections", "/agents/connections", "plug"),
     ("Agent Directory", "/agents", "users"),
     ("Tasks", "/tasks", "check-square"),
-    ("Persetujuan", "/approvals", "square-check-big"),
+    ("Approvals", "/approvals", "square-check-big"),
     ("Routines", "/routines", "clock"),
     ("Skills & Memory", "/skills", "book-open"),
-    ("Delegasikan tugas", "/delegate", "bot"),
+    ("Delegate a task", "/delegate", "bot"),
     ("Mail", "/mail", "mail"),
     ("Sosial", "/social", "share-2"),
     ("Transfer", "/transfers", "send"),
@@ -162,7 +162,7 @@ fn project_pages(store: RwSignal<MemoryStore>) -> Vec<Entry> {
         let pid = project.id;
         let name = project.name;
         out.push(Entry {
-            section: "HALAMAN",
+            section: "PAGES",
             item: EntryItem::Page {
                 label: format!("Board · {name}"),
                 href: format!("/project/{pid}/board"),
@@ -170,7 +170,7 @@ fn project_pages(store: RwSignal<MemoryStore>) -> Vec<Entry> {
             },
         });
         out.push(Entry {
-            section: "HALAMAN",
+            section: "PAGES",
             item: EntryItem::Page {
                 label: format!("Notes · {name}"),
                 href: format!("/project/{pid}/notes"),
@@ -179,7 +179,7 @@ fn project_pages(store: RwSignal<MemoryStore>) -> Vec<Entry> {
         });
         for room in store.with(|s| s.rooms_for_project(&pid)) {
             out.push(Entry {
-                section: "HALAMAN",
+                section: "PAGES",
                 item: EntryItem::Page {
                     label: format!("Room {} · {name}", room.name),
                     href: format!("/project/{pid}/room/{}", room.id),
@@ -267,7 +267,7 @@ pub fn CommandPalette() -> impl IntoView {
                         .unwrap_or_default()
                 });
                 list.push(Entry {
-                    section: "TERAKHIR",
+                    section: "RECENT",
                     item: EntryItem::Hit(SearchHit {
                         kind: SearchKind::Room,
                         id: room.id.clone(),
@@ -278,12 +278,12 @@ pub fn CommandPalette() -> impl IntoView {
             }
             for doc in store.with(|s| s.documents()).iter().take(3) {
                 list.push(Entry {
-                    section: "TERAKHIR",
+                    section: "RECENT",
                     item: EntryItem::Hit(SearchHit {
                         kind: SearchKind::Document,
                         id: doc.id.clone(),
                         title: doc.title.clone(),
-                        subtitle: format!("Dokumen, {}", doc.tag),
+                        subtitle: format!("Document, {}", doc.tag),
                     }),
                 });
             }
@@ -296,7 +296,7 @@ pub fn CommandPalette() -> impl IntoView {
             list.extend(project_pages(store));
             for (label, href, icon) in PAGES {
                 list.push(Entry {
-                    section: "HALAMAN",
+                    section: "PAGES",
                     item: EntryItem::Page {
                         label: label.to_string(),
                         href: href.to_string(),
@@ -321,7 +321,7 @@ pub fn CommandPalette() -> impl IntoView {
             for (label, href, icon) in PAGES {
                 if fuzzy_match(trimmed, label) {
                     list.push(Entry {
-                        section: "HALAMAN",
+                        section: "PAGES",
                         item: EntryItem::Page {
                             label: label.to_string(),
                             href: href.to_string(),
@@ -423,7 +423,7 @@ pub fn CommandPalette() -> impl IntoView {
                 let href = match kind {
                     CreateKind::Task => {
                         let name = if title.is_empty() {
-                            "Task baru".to_string()
+                            "New task".to_string()
                         } else {
                             title
                         };
@@ -435,7 +435,7 @@ pub fn CommandPalette() -> impl IntoView {
                     }
                     CreateKind::Document => {
                         let name = if title.is_empty() {
-                            "Dokumen baru".to_string()
+                            "New document".to_string()
                         } else {
                             title
                         };
@@ -447,7 +447,7 @@ pub fn CommandPalette() -> impl IntoView {
                     }
                     CreateKind::Project => {
                         let name = if title.is_empty() {
-                            "Proyek baru".to_string()
+                            "New project".to_string()
                         } else {
                             title
                         };
@@ -457,7 +457,7 @@ pub fn CommandPalette() -> impl IntoView {
                     }
                     CreateKind::Room => {
                         let name = if title.is_empty() {
-                            "Room baru".to_string()
+                            "New room".to_string()
                         } else {
                             title
                         };
@@ -591,7 +591,7 @@ pub fn CommandPalette() -> impl IntoView {
             let q = query.get();
             out.push(
                 view! {
-                    <p role="presentation" style="margin: 12px; color: var(--muted);">{format!("Tidak ada hasil untuk '{}'.", q.trim())}</p>
+                    <p role="presentation" style="margin: 12px; color: var(--muted);">{format!("No results for '{}'.", q.trim())}</p>
                 }
                 .into_any(),
             );
@@ -645,7 +645,7 @@ pub fn CommandPalette() -> impl IntoView {
                                     ))
                                 }
                             }
-                            placeholder="Cari halaman, perintah, atau anggota..."
+                            placeholder="Search pages, commands, or members..."
                             prop:value=move || query.get()
                             on:input=move |ev| {
                                 query.set(event_target_value(&ev));
@@ -680,9 +680,9 @@ pub fn CommandPalette() -> impl IntoView {
                         {rows}
                     </div>
                     <div style="display: flex; gap: 16px; padding: 8px 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted);">
-                        <span>"↑↓ pilih"</span>
-                        <span>"Enter jalankan"</span>
-                        <span>"Esc tutup"</span>
+                        <span>"↑↓ choose"</span>
+                        <span>"Enter to run"</span>
+                        <span>"Esc close"</span>
                     </div>
                 </div>
             </div>

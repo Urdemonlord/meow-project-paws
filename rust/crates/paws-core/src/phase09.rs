@@ -57,9 +57,9 @@ pub enum ActorKind {
 impl ActorKind {
     pub fn label(&self) -> &'static str {
         match self {
-            ActorKind::Human => "Manusia",
+            ActorKind::Human => "Human",
             ActorKind::Agent => "Agent",
-            ActorKind::External => "Eksternal",
+            ActorKind::External => "External",
         }
     }
 }
@@ -109,9 +109,9 @@ pub enum HandoffOutcome {
 impl HandoffOutcome {
     pub fn label(&self) -> &'static str {
         match self {
-            HandoffOutcome::Delivered => "Diserahkan",
-            HandoffOutcome::Held => "Ditahan, target sibuk",
-            HandoffOutcome::BlockedHopLimit => "Diblokir, hop maks 20",
+            HandoffOutcome::Delivered => "Delivered",
+            HandoffOutcome::Held => "Held, target busy",
+            HandoffOutcome::BlockedHopLimit => "Blocked, max 20 hops",
         }
     }
 }
@@ -129,7 +129,7 @@ pub enum InitiatorKind {
 impl InitiatorKind {
     pub fn label(&self) -> &'static str {
         match self {
-            InitiatorKind::Person => "Orang",
+            InitiatorKind::Person => "Person",
             InitiatorKind::Routine => "Routine",
             InitiatorKind::Agent => "Agent",
         }
@@ -154,9 +154,9 @@ pub enum PolicyDecision {
 impl PolicyDecision {
     pub fn label(&self) -> &'static str {
         match self {
-            PolicyDecision::Permitted => "Diizinkan",
-            PolicyDecision::Refused => "Ditolak",
-            PolicyDecision::Failed => "Gagal (aturan rusak)",
+            PolicyDecision::Permitted => "Allowed",
+            PolicyDecision::Refused => "Rejected",
+            PolicyDecision::Failed => "Failed (broken rule)",
         }
     }
 }
@@ -287,11 +287,11 @@ pub enum QueueStatus {
 impl QueueStatus {
     pub fn label(&self) -> &'static str {
         match self {
-            QueueStatus::Queued => "Menunggu",
-            QueueStatus::Running => "Berjalan",
-            QueueStatus::Paused => "Dijeda",
-            QueueStatus::Canceled => "Dibatalkan",
-            QueueStatus::Done => "Selesai",
+            QueueStatus::Queued => "Pending",
+            QueueStatus::Running => "Running",
+            QueueStatus::Paused => "Paused",
+            QueueStatus::Canceled => "Canceled",
+            QueueStatus::Done => "Done",
         }
     }
 }
@@ -333,9 +333,9 @@ pub enum OwnerState {
 impl OwnerState {
     pub fn label(&self) -> &'static str {
         match self {
-            OwnerState::Active => "Aktif",
-            OwnerState::Paused => "Dijeda",
-            OwnerState::Archived => "Diarsipkan",
+            OwnerState::Active => "Active",
+            OwnerState::Paused => "Paused",
+            OwnerState::Archived => "Archived",
         }
     }
 }
@@ -575,12 +575,12 @@ pub enum ActivityKind {
 impl ActivityKind {
     pub fn label(&self) -> &'static str {
         match self {
-            ActivityKind::Delivery => "Terkirim",
-            ActivityKind::Queueing => "Diantrekan",
-            ActivityKind::Pickup => "Diambil",
-            ActivityKind::RunStatus => "Status run",
-            ActivityKind::Settlement => "Selesai",
-            ActivityKind::Handoff => "Serah terima",
+            ActivityKind::Delivery => "Sent",
+            ActivityKind::Queueing => "Queued",
+            ActivityKind::Pickup => "Picked up",
+            ActivityKind::RunStatus => "Run status",
+            ActivityKind::Settlement => "Done",
+            ActivityKind::Handoff => "Handoff",
         }
     }
 }

@@ -416,7 +416,7 @@ fn replace_wiki_links_plain(body: &str, docs: &[Document]) -> String {
                     None => {
                         out.push_str(&format!(
                             "<span style=\"color: var(--muted);\">{}</span>",
-                            escape_html(&format!("{title} (belum ada)"))
+                            escape_html(&format!("{title} (missing)"))
                         ));
                     }
                 }
@@ -539,9 +539,9 @@ mod tests {
             title: title.to_string(),
             owner: "Arya".to_string(),
             body: String::new(),
-            status: "Draf".to_string(),
+            status: "Draft".to_string(),
             tag: "Catatan".to_string(),
-            updated: "baru saja".to_string(),
+            updated: "just now".to_string(),
         }
     }
 
@@ -678,7 +678,7 @@ Dan `[[Arsitektur Paws]]` inline.
         let docs = vec![doc("Arsitektur Paws")];
         let body = "Lihat [[Dokumen Hilang]].";
         let (html, _) = render_markdown_with_links(body, &docs);
-        assert!(html.contains("(belum ada)"), "{html}");
+        assert!(html.contains("(missing)"), "{html}");
         assert!(!html.contains("&lt;span"), "{html}");
     }
 

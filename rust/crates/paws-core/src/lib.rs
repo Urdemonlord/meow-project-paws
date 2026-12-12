@@ -428,7 +428,7 @@ pub enum NotificationTarget {
 
 /// One notification in the topbar bell list.
 ///
-/// `group` is a display bucket such as `"Hari ini"` or `"Kemarin"`.
+/// `group` is a display bucket such as `"Today"` or `"Yesterday"`.
 /// Seed notifications have an empty `body`; generated ones carry the
 /// message text (Mention) or the task title (TaskCompleted) in `body`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -479,9 +479,9 @@ pub enum RiskLevel {
 impl RiskLevel {
     pub fn label(&self) -> &'static str {
         match self {
-            RiskLevel::Low => "Rendah",
-            RiskLevel::Medium => "Sedang",
-            RiskLevel::High => "Tinggi",
+            RiskLevel::Low => "Low",
+            RiskLevel::Medium => "Medium",
+            RiskLevel::High => "High",
         }
     }
 }
@@ -497,9 +497,9 @@ pub enum ApprovalStatus {
 impl ApprovalStatus {
     pub fn label(&self) -> &'static str {
         match self {
-            ApprovalStatus::Pending => "Menunggu",
-            ApprovalStatus::Approved => "Disetujui",
-            ApprovalStatus::Rejected => "Ditolak",
+            ApprovalStatus::Pending => "Pending",
+            ApprovalStatus::Approved => "Approved",
+            ApprovalStatus::Rejected => "Rejected",
         }
     }
 }
@@ -572,8 +572,8 @@ pub enum SkillStatus {
 impl SkillStatus {
     pub fn label(&self) -> &'static str {
         match self {
-            SkillStatus::Tested => "Teruji",
-            SkillStatus::New => "Baru",
+            SkillStatus::Tested => "Tested",
+            SkillStatus::New => "New",
         }
     }
 }
@@ -633,7 +633,7 @@ pub enum PermissionKey {
 }
 
 /// One delegation, for the execution log (FigCraft v3, panel
-/// "Delegasikan tugas" + Log eksekusi). Assignment and working
+/// "Delegate a task" + Log eksekusi). Assignment and working
 /// status only: no agent reply text is ever fabricated.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Delegation {
@@ -791,14 +791,14 @@ pub enum SocialPostStatus {
 impl SocialPostStatus {
     pub fn label(&self) -> &'static str {
         match self {
-            SocialPostStatus::Draft => "Menunggu persetujuan",
-            SocialPostStatus::Approved => "Disetujui",
-            SocialPostStatus::Scheduled => "Terjadwal",
-            SocialPostStatus::Published => "Terbit",
-            SocialPostStatus::Partial => "Sebagian terbit",
-            SocialPostStatus::Failed => "Gagal",
-            SocialPostStatus::Canceled => "Dibatalkan",
-            SocialPostStatus::Rejected => "Ditolak",
+            SocialPostStatus::Draft => "Pending approval",
+            SocialPostStatus::Approved => "Approved",
+            SocialPostStatus::Scheduled => "Scheduled",
+            SocialPostStatus::Published => "Published",
+            SocialPostStatus::Partial => "Partly published",
+            SocialPostStatus::Failed => "Failed",
+            SocialPostStatus::Canceled => "Canceled",
+            SocialPostStatus::Rejected => "Rejected",
         }
     }
 
@@ -900,8 +900,8 @@ pub enum TransferDirection {
 impl TransferDirection {
     pub fn label(&self) -> &'static str {
         match self {
-            TransferDirection::Send => "Kirim",
-            TransferDirection::Receive => "Terima",
+            TransferDirection::Send => "Send",
+            TransferDirection::Receive => "Receive",
         }
     }
 }
@@ -929,13 +929,13 @@ pub enum TransferStatus {
 impl TransferStatus {
     pub fn label(&self) -> &'static str {
         match self {
-            TransferStatus::Draft => "Menunggu persetujuan",
-            TransferStatus::Approved => "Disetujui",
-            TransferStatus::Sent => "Terkirim",
-            TransferStatus::Failed => "Gagal",
-            TransferStatus::Canceled => "Dibatalkan",
-            TransferStatus::Rejected => "Ditolak",
-            TransferStatus::Received => "Diterima",
+            TransferStatus::Draft => "Pending approval",
+            TransferStatus::Approved => "Approved",
+            TransferStatus::Sent => "Sent",
+            TransferStatus::Failed => "Failed",
+            TransferStatus::Canceled => "Canceled",
+            TransferStatus::Rejected => "Rejected",
+            TransferStatus::Received => "Received",
         }
     }
 
@@ -1733,7 +1733,7 @@ pub trait WorkspaceStore {
     fn delete_document(&mut self, id: &str) -> bool;
 
     // Project and room creation (Phase 03 quick create).
-    /// Creates a project owned by `"Arya"`, status `"Aktif"`, with
+    /// Creates a project owned by `"Arya"`, status `"Active"`, with
     /// zero progress, todo, done, and rooms. Returns the new project
     /// id (`p4`, `p5`, ...).
     fn add_project(&mut self, name: &str) -> String;
@@ -2722,7 +2722,7 @@ impl MemoryStore {
             body,
             target,
             read: false,
-            group: "Hari ini",
+            group: "Today",
         });
     }
 
@@ -3251,7 +3251,7 @@ impl MemoryStore {
         self.next_audit_num = next;
         self.policy_audit.push(PolicyAudit {
             id,
-            time: "baru saja".to_string(),
+            time: "just now".to_string(),
             tool: "policy_rule".to_string(),
             intent: String::new(),
             agent: "Arya".to_string(),
@@ -3650,7 +3650,7 @@ impl WorkspaceStore for MemoryStore {
             project_id: project_id.to_string(),
             title: title.to_string(),
             owner: "Arya".to_string(),
-            updated: "baru saja".to_string(),
+            updated: "just now".to_string(),
             status: "Draf".to_string(),
             tag: "Catatan".to_string(),
             body: String::new(),
@@ -3662,7 +3662,7 @@ impl WorkspaceStore for MemoryStore {
         match self.documents.iter_mut().find(|d| d.id == id) {
             Some(doc) => {
                 doc.body = body.to_string();
-                doc.updated = "baru saja".to_string();
+                doc.updated = "just now".to_string();
                 true
             }
             None => false,
@@ -3687,7 +3687,7 @@ impl WorkspaceStore for MemoryStore {
                 if let Some(tag) = tag {
                     doc.tag = tag;
                 }
-                doc.updated = "baru saja".to_string();
+                doc.updated = "just now".to_string();
                 true
             }
             None => false,
@@ -3715,7 +3715,7 @@ impl WorkspaceStore for MemoryStore {
             id: id.clone(),
             name: name.to_string(),
             owner: "Arya".to_string(),
-            status: "Aktif".to_string(),
+            status: "Active".to_string(),
             progress: 0,
             todo: 0,
             done: 0,
@@ -4273,7 +4273,7 @@ impl WorkspaceStore for MemoryStore {
             id,
             agent: agent_name.to_string(),
             task_title: title.clone(),
-            time: "baru saja".to_string(),
+            time: "just now".to_string(),
             result: "Ditugaskan, menunggu agent bekerja".to_string(),
         });
         self.push_notification(
@@ -4391,14 +4391,14 @@ impl WorkspaceStore for MemoryStore {
         let preview: String = content.chars().take(120).collect();
         let when = scheduled_at.clone().unwrap_or_else(|| "segera".to_string());
         let targets = if platforms.is_empty() {
-            "akun belum dipilih".to_string()
+            "no account chosen".to_string()
         } else {
             platforms.join(", ")
         };
         self.approvals.push(Approval {
             id: approval_id.clone(),
             agent: "Sebarin".to_string(),
-            time: "baru saja".to_string(),
+            time: "just now".to_string(),
             title: format!("Publikasikan ke {targets}"),
             reason: format!("{preview}\nJadwal: {when}\nSumber: {source}"),
             risk: RiskLevel::Medium,
@@ -4416,7 +4416,7 @@ impl WorkspaceStore for MemoryStore {
             status: SocialPostStatus::Draft,
             error: None,
             approval_id,
-            created_at: "baru saja".to_string(),
+            created_at: "just now".to_string(),
         });
         id
     }
@@ -4434,7 +4434,7 @@ impl WorkspaceStore for MemoryStore {
                 // Keep the linked approval title in sync: it names
                 // the targets, and the approver reads it.
                 let targets = if platforms.is_empty() {
-                    "akun belum dipilih".to_string()
+                    "no account chosen".to_string()
                 } else {
                     platforms.join(", ")
                 };
@@ -4590,11 +4590,11 @@ impl WorkspaceStore for MemoryStore {
         let approval_id = format!("ap-zapsend-{id}");
         let size_text = size_bytes
             .map(|n| format!("{n} byte"))
-            .unwrap_or_else(|| "ukuran tidak diketahui".to_string());
+            .unwrap_or_else(|| "unknown size".to_string());
         self.approvals.push(Approval {
             id: approval_id.clone(),
             agent: "Zapsend".to_string(),
-            time: "baru saja".to_string(),
+            time: "just now".to_string(),
             title: format!("Kirim {file_name} ke {target_host}"),
             reason: format!(
                 "File: {file_name} ({size_text})\nTujuan: {target_host}\nSumber: {source}\n\nFile akan dikirim lewat Zapsend ke perangkat itu dan tidak bisa ditarik kembali sesudah terkirim."
@@ -4613,7 +4613,7 @@ impl WorkspaceStore for MemoryStore {
             status: TransferStatus::Draft,
             error: None,
             approval_id,
-            created_at: "baru saja".to_string(),
+            created_at: "just now".to_string(),
             received_at: None,
             manifest: None,
             pull_filter: None,
@@ -4719,8 +4719,8 @@ impl WorkspaceStore for MemoryStore {
                 status: TransferStatus::Received,
                 error: None,
                 approval_id: String::new(),
-                created_at: "baru saja".to_string(),
-                received_at: Some("baru saja".to_string()),
+                created_at: "just now".to_string(),
+                received_at: Some("just now".to_string()),
                 manifest: None,
                 pull_filter: None,
             });
@@ -4753,7 +4753,7 @@ impl WorkspaceStore for MemoryStore {
         self.approvals.push(Approval {
             id: approval_id.clone(),
             agent: "Zapsend".to_string(),
-            time: "baru saja".to_string(),
+            time: "just now".to_string(),
             title: format!("Pull dari {host}"),
             reason: format!(
                 "Sumber: {host}\nTarik: {what}\n\nFile ditarik dari folder share perangkat itu ke inbox Paws lewat Zapsend dan dicatat sebagai transfer Diterima dengan manifest SHA-256."
@@ -4776,7 +4776,7 @@ impl WorkspaceStore for MemoryStore {
             status: TransferStatus::Draft,
             error: None,
             approval_id,
-            created_at: "baru saja".to_string(),
+            created_at: "just now".to_string(),
             received_at: None,
             manifest: None,
             pull_filter: if filter.is_empty() {
@@ -4805,7 +4805,7 @@ impl WorkspaceStore for MemoryStore {
         let host = transfer.target_host.clone().unwrap_or_default();
         transfer.status = TransferStatus::Received;
         transfer.size_bytes = Some(total);
-        transfer.received_at = Some("baru saja".to_string());
+        transfer.received_at = Some("just now".to_string());
         transfer.error = None;
         if files.len() == 1 {
             let only = &files[0];
@@ -5103,7 +5103,7 @@ impl WorkspaceStore for MemoryStore {
             always_allow: false,
         };
         self.policy_rules.push(rule.clone());
-        self.audit_policy_change("Tambah", &rule);
+        self.audit_policy_change("Add", &rule);
         Ok(id)
     }
 
@@ -5149,7 +5149,7 @@ impl WorkspaceStore for MemoryStore {
             .filter(|v| !v.is_empty());
         rule.effect = effect;
         let rule = rule.clone();
-        self.audit_policy_change("Ubah", &rule);
+        self.audit_policy_change("Edit", &rule);
         Ok(())
     }
 
@@ -5158,7 +5158,7 @@ impl WorkspaceStore for MemoryStore {
             return false;
         };
         self.policy_rules.retain(|r| r.id != id);
-        self.audit_policy_change("Hapus", &rule);
+        self.audit_policy_change("Delete", &rule);
         true
     }
 
@@ -5214,7 +5214,7 @@ impl WorkspaceStore for MemoryStore {
             self.next_audit_num = next;
             self.policy_audit.push(PolicyAudit {
                 id,
-                time: "baru saja".to_string(),
+                time: "just now".to_string(),
                 tool: tool.to_string(),
                 intent: intent.unwrap_or("").to_string(),
                 agent: agent.to_string(),
@@ -5247,7 +5247,7 @@ impl WorkspaceStore for MemoryStore {
         // caller acts on the decision.
         self.policy_audit.push(PolicyAudit {
             id,
-            time: "baru saja".to_string(),
+            time: "just now".to_string(),
             tool: tool.to_string(),
             intent: intent.unwrap_or("").to_string(),
             agent: agent.to_string(),
@@ -5319,7 +5319,7 @@ impl WorkspaceStore for MemoryStore {
             agent: agent.to_string(),
             title: title.to_string(),
             status: QueueStatus::Queued,
-            created_at: "baru saja".to_string(),
+            created_at: "just now".to_string(),
             runner,
             task_id,
             remote_agent: None,
@@ -5588,7 +5588,7 @@ impl WorkspaceStore for MemoryStore {
                 // problem it described.
                 routine.last_failure = None;
                 routine.diagnosis = None;
-                routine.last_run = "baru saja".to_string();
+                routine.last_run = "just now".to_string();
                 true
             }
             None => false,
@@ -6118,7 +6118,7 @@ impl WorkspaceStore for MemoryStore {
             actor: actor.to_string(),
             kind,
             text: text.to_string(),
-            time: "baru saja".to_string(),
+            time: "just now".to_string(),
             run_id,
         });
         id
@@ -6791,12 +6791,12 @@ impl WorkspaceStore for MemoryStore {
         self.approvals.push(Approval {
             id: id.clone(),
             agent: "Arya (manual)".to_string(),
-            time: "baru saja".to_string(),
+            time: "just now".to_string(),
             title: format!("Kirim email ke {to}"),
             reason: format!("Subjek: {subject}. Dikirim manual oleh Arya sesudah konfirmasi; tercatat di sini sebagai riwayat, bukan antrean."),
             risk: RiskLevel::Medium,
             status: ApprovalStatus::Approved,
-            decided: "baru saja".to_string(),
+            decided: "just now".to_string(),
             command: format!("kirim email ke {to}: {subject}"),
         });
         id
@@ -7091,7 +7091,7 @@ mod tests {
         let project = store.project(&pid).unwrap();
         assert_eq!(project.name, "Proyek Baru");
         assert_eq!(project.owner, "Arya");
-        assert_eq!(project.status, "Aktif");
+        assert_eq!(project.status, "Active");
         assert_eq!(project.progress, 0);
         assert_eq!(project.todo, 0);
         assert_eq!(project.done, 0);
@@ -7237,7 +7237,7 @@ mod tests {
         assert_eq!(notes[0].kind, NotificationKind::Mention);
         assert_eq!(notes[0].title, "mus menyebut Anda di #room-1");
         assert_eq!(notes[0].target, NotificationTarget::Room(rid));
-        assert_eq!(notes[0].group, "Hari ini");
+        assert_eq!(notes[0].group, "Today");
         assert!(!notes[0].read);
         assert!(store.mark_notification_read("n4"));
         assert_eq!(store.unread_count(), 0);
@@ -7259,7 +7259,7 @@ mod tests {
         assert_eq!(last.kind, NotificationKind::Mention);
         assert_eq!(last.title, "mus menyebut Anda di #room-1");
         assert_eq!(last.target, NotificationTarget::Room(rid.clone()));
-        assert_eq!(last.group, "Hari ini");
+        assert_eq!(last.group, "Today");
         assert!(!last.read);
         // A message without @Arya creates no notification.
         store.add_message(&rid, "mus", "Halo semua", None);
@@ -7285,7 +7285,7 @@ mod tests {
         assert_eq!(last.id, "n4");
         assert_eq!(last.kind, NotificationKind::TaskCompleted);
         assert_eq!(last.target, NotificationTarget::Task(agent_task.clone()));
-        assert_eq!(last.group, "Hari ini");
+        assert_eq!(last.group, "Today");
         // Moving a task owned by a human (mus) to Done creates none.
         let human_task = store.add_task(&pid, "Tugas mus");
         store.update_task(
@@ -7382,7 +7382,7 @@ mod tests {
         let (pid, _) = fresh_project_room(&mut store);
         let arch = store.add_document(&pid, "Arsitektur Paws");
         assert_eq!(arch, "d7");
-        let id = store.add_document(&pid, "Dokumen baru");
+        let id = store.add_document(&pid, "New document");
         assert_eq!(id, "d8");
         let doc = store.document(&id).unwrap();
         assert_eq!(doc.status, "Draf");
@@ -7392,7 +7392,7 @@ mod tests {
         assert!(store.update_document(&id, "Isi baru [[Arsitektur Paws]]."));
         let doc = store.document(&id).unwrap();
         assert_eq!(doc.body, "Isi baru [[Arsitektur Paws]].");
-        assert_eq!(doc.updated, "baru saja");
+        assert_eq!(doc.updated, "just now");
         // The new document now links to the architecture doc, so
         // that doc gains a backlink.
         assert_eq!(store.document_backlinks(&arch).len(), 1);
@@ -7411,12 +7411,12 @@ mod tests {
         assert!(store.update_document_meta(
             &did,
             Some("Judul baru".to_string()),
-            Some("Selesai".to_string()),
+            Some("Done".to_string()),
             Some("Rilis".to_string())
         ));
         let doc = store.document(&did).unwrap();
         assert_eq!(doc.title, "Judul baru");
-        assert_eq!(doc.status, "Selesai");
+        assert_eq!(doc.status, "Done");
         assert_eq!(doc.tag, "Rilis");
         assert!(store.delete_message(&mid));
         assert!(store.message(&mid).is_none());
@@ -7437,7 +7437,7 @@ mod tests {
             id: "paws-rewrite".to_string(),
             name: "Paws Rewrite".to_string(),
             owner: "Arya".to_string(),
-            status: "Aktif".to_string(),
+            status: "Active".to_string(),
             progress: 68,
             todo: 0,
             done: 0,

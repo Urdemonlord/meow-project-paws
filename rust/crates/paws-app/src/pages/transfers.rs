@@ -151,7 +151,7 @@ fn status_tone(status: &TransferStatus) -> &'static str {
 /// leaves Paws.
 ///
 /// Live status is honest, not demo: while the `zapsend` binary
-/// is missing the server answers "Belum dikonfigurasi", and a
+/// is missing the server answers "Not configured", and a
 /// live send is still untested even after configuration, because
 /// no receive daemon is running yet and no peer is trusted from
 /// the machine that runs Paws (see the server `zapsend.rs` docs).
@@ -219,11 +219,11 @@ pub fn TransfersPage() -> impl IntoView {
         let file = selected_file.get();
         let host = selected_host.get();
         if file.is_empty() {
-            create_error.set(Some("Pilih dulu file dari outbox.".to_string()));
+            create_error.set(Some("Choose a file from the outbox first.".to_string()));
             return;
         }
         if host.is_empty() {
-            create_error.set(Some("Pilih dulu perangkat tujuan.".to_string()));
+            create_error.set(Some("Choose a destination device first.".to_string()));
             return;
         }
         let size = outbox
@@ -237,12 +237,12 @@ pub fn TransfersPage() -> impl IntoView {
         });
         if created.is_empty() {
             create_error.set(Some(
-                "Draft gagal dibuat: nama file atau tujuan tidak valid.".to_string(),
+                "Draft failed: invalid file name or destination.".to_string(),
             ));
             return;
         }
         create_notice.set(Some(format!(
-            "Draft {created} dibuat, menunggu persetujuan di Persetujuan."
+            "Draft {created} created, waiting in Approvals."
         )));
         create_error.set(None);
         selected_file.set(String::new());
@@ -267,7 +267,7 @@ pub fn TransfersPage() -> impl IntoView {
     let create_pull_draft = move |_| {
         let host = pull_host.get();
         if host.is_empty() {
-            pull_error.set(Some("Pilih dulu perangkat sumber.".to_string()));
+            pull_error.set(Some("Choose a source device first.".to_string()));
             return;
         }
         let filter = pull_filter.get();
@@ -276,11 +276,11 @@ pub fn TransfersPage() -> impl IntoView {
             created = s.add_pull_transfer(&host, &filter);
         });
         if created.is_empty() {
-            pull_error.set(Some("Draft pull gagal dibuat.".to_string()));
+            pull_error.set(Some("Pull draft failed.".to_string()));
             return;
         }
         pull_notice.set(Some(format!(
-            "Draft pull {created} dibuat, menunggu persetujuan di Persetujuan."
+            "Pull draft {created} created, waiting in Approvals."
         )));
         pull_error.set(None);
         pull_host.set(String::new());
@@ -289,20 +289,20 @@ pub fn TransfersPage() -> impl IntoView {
 
     view! {
         <div class="page">
-            <PageHeader title="Transfer" subtitle="Kirim dan terima file lewat Zapsend, setelah persetujuan."/>
+            <PageHeader title="Transfer" subtitle="Send and receive files through Zapsend, after approval."/>
             <p class="muted">"Send and pull drafts wait in Approvals first. After approval, the server transfers the file via Zapsend."</p>
             {move || {
                 let st = zapsend_status.get();
                 match st {
-                    None => view! { <p class="muted">"Memeriksa status Zapsend..."</p> }.into_any(),
+                    None => view! { <p class="muted">"Checking Zapsend status..."</p> }.into_any(),
                     Some(st) => {
                         let configured = st.get("configured").and_then(|v| v.as_bool()).unwrap_or(false);
                         let receiver = st.get("receiver").and_then(|v| v.as_bool()).unwrap_or(false);
                         let err = st.get("last_error").and_then(|v| v.as_str()).unwrap_or("").to_string();
                         if configured && receiver {
-                            view! { <p class="muted">"Zapsend terhubung, receiver jalan."</p> }.into_any()
+                            view! { <p class="muted">"Zapsend connected, receiver running."</p> }.into_any()
                         } else if configured {
-                            view! { <p class="auth-error">{format!("Zapsend terkonfigurasi tapi receiver belum jalan. {}", err)}</p> }.into_any()
+                            view! { <p class="auth-error">{format!("Zapsend is configured but the receiver is not running. {}", err)}</p> }.into_any()
                         } else {
                             view! { <p class="muted">"Zapsend is not configured. Drafts will not send yet."</p> }.into_any()
                         }
@@ -319,18 +319,18 @@ pub fn TransfersPage() -> impl IntoView {
                         <span class="list-row-title">"Status"</span>
                         <Show
                             when=move || zapsend_status.get().is_some()
-                            fallback=move || view! { <PawsBadge text="Memeriksa..." tone="info"/> }
+                            fallback=move || view! { <PawsBadge text="Checking..." tone="info"/> }
                         >
                             {move || {
                                 let st = zapsend_status.get().unwrap_or_default();
                                 let configured = st.get("configured").and_then(|v| v.as_bool()).unwrap_or(false);
                                 let receiver = st.get("receiver").and_then(|v| v.as_bool()).unwrap_or(false);
                                 if configured && receiver {
-                                    view! { <PawsBadge text="Terhubung" tone="success"/> }
+                                    view! { <PawsBadge text="Connected" tone="success"/> }
                                 } else if configured {
-                                    view! { <PawsBadge text="Receiver belum jalan" tone="warning"/> }
+                                    view! { <PawsBadge text="Receiver not running" tone="warning"/> }
                                 } else {
-                                    view! { <PawsBadge text="Belum dikonfigurasi" tone="warning"/> }
+                                    view! { <PawsBadge text="Not configured" tone="warning"/> }
                                 }
                             }}
                         </Show>
@@ -348,7 +348,7 @@ pub fn TransfersPage() -> impl IntoView {
                     }>
                         <p class="muted">{move || {
                             let n = zapsend_status.get().and_then(|st| st.get("host_count").and_then(|v| v.as_u64())).unwrap_or(0);
-                            format!("{n} perangkat terpercaya di hosts Zapsend")
+                            format!("{n} trusted devices in Zapsend hosts")
                         }}</p>
                     </Show>
                     <Show when=move || {
@@ -379,7 +379,7 @@ pub fn TransfersPage() -> impl IntoView {
 
             <PawsCard>
                 <PawsCardHeader>
-                    <PawsCardTitle>"Buat draft kirim"</PawsCardTitle>
+                    <PawsCardTitle>"Create send draft"</PawsCardTitle>
                 </PawsCardHeader>
                 <PawsCardContent>
                     <div class="composer">
@@ -387,12 +387,12 @@ pub fn TransfersPage() -> impl IntoView {
                             <p class="muted">"Outbox is empty. Put files in ZAPSEND_OUTBOX_DIR, then reload."</p>
                         }>
                             <label class="muted">
-                                "File dari outbox"
+                                "File from outbox"
                                 <PawsSelect
                                     value=selected_file
-                                    aria_label="File dari outbox".to_string()
+                                    aria_label="File from outbox".to_string()
                                     options=Signal::derive(move || {
-                                        let mut opts = vec![("".to_string(), "-- pilih file --".to_string())];
+                                        let mut opts = vec![("".to_string(), "-- choose a file --".to_string())];
                                         opts.extend(outbox.get().into_iter().map(|f| {
                                             let label = format!("{} ({})", f.name, format_bytes(f.size_bytes));
                                             (f.name.clone(), label)
@@ -406,12 +406,12 @@ pub fn TransfersPage() -> impl IntoView {
                             <p class="muted">"No trusted device yet. Register one with `zapsend trust <name> --ip <address>`."</p>
                         }>
                             <label class="muted">
-                                "Perangkat tujuan"
+                                "Destination device"
                                 <PawsSelect
                                     value=selected_host
-                                    aria_label="Perangkat tujuan".to_string()
+                                    aria_label="Destination device".to_string()
                                     options=Signal::derive(move || {
-                                        let mut opts = vec![("".to_string(), "-- pilih perangkat --".to_string())];
+                                        let mut opts = vec![("".to_string(), "-- choose a device --".to_string())];
                                         opts.extend(hosts.get().into_iter().map(|h| {
                                             let pin = if h.pin_set { " · PIN tersimpan" } else { "" };
                                             let label = format!("{} ({}:{}){pin}", h.name, h.ip, h.port);
@@ -426,8 +426,8 @@ pub fn TransfersPage() -> impl IntoView {
                             <p class="auth-error">{move || outbox_error.get().unwrap_or_default()}</p>
                         </Show>
                         <div class="quick-actions">
-                            <PawsButton variant="primary" on_click=Callback::new(create_draft)>"Buat draft kirim"</PawsButton>
-                            <PawsButton disabled=move || discovering.get() on_click=Callback::new(discover)>"Cari perangkat"</PawsButton>
+                            <PawsButton variant="primary" on_click=Callback::new(create_draft)>"Create send draft"</PawsButton>
+                            <PawsButton disabled=move || discovering.get() on_click=Callback::new(discover)>"Find devices"</PawsButton>
                         </div>
                         <Show when=move || create_notice.get().is_some()>
                             <p class="text-success">{move || create_notice.get().unwrap_or_default()}</p>
@@ -458,7 +458,7 @@ pub fn TransfersPage() -> impl IntoView {
 
             <PawsCard>
                 <PawsCardHeader>
-                    <PawsCardTitle>"Buat draft pull"</PawsCardTitle>
+                    <PawsCardTitle>"Create pull draft"</PawsCardTitle>
                     <PawsCardDescription>"Pulls files from a trusted device share. Waits in Approvals first."</PawsCardDescription>
                 </PawsCardHeader>
                 <PawsCardContent>
@@ -467,12 +467,12 @@ pub fn TransfersPage() -> impl IntoView {
                             <p class="muted">"No trusted device yet. Register one with `zapsend trust <name> --ip <address>`."</p>
                         }>
                             <label class="muted">
-                                "Perangkat sumber"
+                                "Source device"
                                 <PawsSelect
                                     value=pull_host
-                                    aria_label="Perangkat sumber".to_string()
+                                    aria_label="Source device".to_string()
                                     options=Signal::derive(move || {
-                                        let mut opts = vec![("".to_string(), "-- pilih perangkat --".to_string())];
+                                        let mut opts = vec![("".to_string(), "-- choose a device --".to_string())];
                                         opts.extend(hosts.get().into_iter().map(|h| {
                                             let pin = if h.pin_set { " · PIN tersimpan" } else { "" };
                                             let label = format!("{} ({}:{}){pin}", h.name, h.ip, h.port);
@@ -484,11 +484,11 @@ pub fn TransfersPage() -> impl IntoView {
                             </label>
                         </Show>
                         <label class="muted">
-                            "Filter file (opsional, kosong berarti semua)"
-                            <PawsInput value=pull_filter placeholder="mis. laporan (hanya file yang namanya mengandung ini)"/>
+                            "File filter (optional, empty means all)"
+                            <PawsInput value=pull_filter placeholder="e.g. report (only files whose name contains this)"/>
                         </label>
                         <div class="quick-actions">
-                            <PawsButton variant="primary" on_click=Callback::new(create_pull_draft)>"Buat draft pull"</PawsButton>
+                            <PawsButton variant="primary" on_click=Callback::new(create_pull_draft)>"Create pull draft"</PawsButton>
                         </div>
                         <Show when=move || pull_notice.get().is_some()>
                             <p class="text-success">{move || pull_notice.get().unwrap_or_default()}</p>
@@ -502,7 +502,7 @@ pub fn TransfersPage() -> impl IntoView {
 
             <PawsCard>
                 <PawsCardHeader>
-                    <PawsCardTitle>"Inbox saat ini"</PawsCardTitle>
+                    <PawsCardTitle>"Current inbox"</PawsCardTitle>
                 </PawsCardHeader>
                 <PawsCardContent>
                     <Show when=move || !inbox.get().is_empty() fallback=move || view! {
@@ -556,8 +556,8 @@ pub fn TransfersPage() -> impl IntoView {
                         let file_text = if is_pull {
                             let host = transfer.target_host.clone().unwrap_or_default();
                             match &transfer.pull_filter {
-                                Some(f) => format!("Pull dari {host} (filter: {f})"),
-                                None => format!("Pull dari {host} (semua file)"),
+                                Some(f) => format!("Pull from {host} (filter: {f})"),
+                                None => format!("Pull from {host} (all files)"),
                             }
                         } else {
                             transfer.file_name.clone()
@@ -572,7 +572,7 @@ pub fn TransfersPage() -> impl IntoView {
                         let size_text = transfer
                             .size_bytes
                             .map(format_bytes)
-                            .unwrap_or_else(|| "ukuran tidak diketahui".to_string());
+                            .unwrap_or_else(|| "unknown size".to_string());
                         let error_present = transfer.error.is_some();
                         let error_text = transfer.error.clone().unwrap_or_default();
                         let approval_text = transfer.approval_id.clone();
@@ -584,7 +584,7 @@ pub fn TransfersPage() -> impl IntoView {
                         // migration audit, so reopening always
                         // goes through the button).
                         let cancel_show = RwSignal::new(false);
-                        let cancel_title = format!("Batalkan draft {}?", transfer.id);
+                        let cancel_title = format!("Cancel draft {}?", transfer.id);
                         let cancel_body = format!(
                             "Transfer {file_text} will be cancelled, with its pending approval."
                         );
@@ -606,7 +606,7 @@ pub fn TransfersPage() -> impl IntoView {
                                                 <PawsCardTitle>"Manifest transfer"</PawsCardTitle>
                                             </PawsCardHeader>
                                             <PawsCardContent>
-                                                <p class="panel-foot">{format!("Pemilik: {}", m.owner)}</p>
+                                                <p class="panel-foot">{format!("Owner: {}", m.owner)}</p>
                                                 <p class="panel-foot">{format!("Penerima: {}", m.recipients.join(", "))}</p>
                                                 <p class="panel-foot">{format!("Ukuran: {} byte", m.size_bytes)}</p>
                                                 <p class="panel-foot">{format!("SHA-256: {}", m.sha256)}</p>
@@ -626,17 +626,17 @@ pub fn TransfersPage() -> impl IntoView {
                                     })}
                                     <div class="quick-actions">
                                         {is_draft.then(|| view! {
-                                            <A href="/approvals" attr:class="btn btn-primary">"Lihat di Persetujuan"</A>
+                                            <A href="/approvals" attr:class="btn btn-primary">"View in Approvals"</A>
                                         })}
                                         {can_cancel_local.then(|| view! {
-                                            <PawsButton variant="outline" on_click=Callback::new(move |_| cancel_show.set(true))>"Batalkan draft"</PawsButton>
+                                            <PawsButton variant="outline" on_click=Callback::new(move |_| cancel_show.set(true))>"Cancel draft"</PawsButton>
                                         })}
                                     </div>
                                     <PawsDialog
                                         show=cancel_show
                                         title=cancel_title
                                         body=cancel_body
-                                        confirm_label="Batalkan draft"
+                                        confirm_label="Cancel draft"
                                         on_confirm=Callback::new(move |_| {
                                             store.update(|s| {
                                                 s.cancel_transfer_draft(&transfer_id_cancel);
@@ -645,9 +645,9 @@ pub fn TransfersPage() -> impl IntoView {
                                     />
                                     <p class="panel-foot">
                                         {if approval_text.is_empty() {
-                                            "Diterima dari inbox, tanpa persetujuan.".to_string()
+                                            "Received from inbox, no approval.".to_string()
                                         } else {
-                                            format!("Persetujuan: {approval_text}")
+                                            format!("Approvals: {approval_text}")
                                         }}
                                     </p>
                                 </PawsCardContent>

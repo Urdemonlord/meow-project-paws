@@ -24,7 +24,7 @@ const RUNNERS: [(Option<RunnerId>, &str); 3] = [
 ];
 
 /// Delegate panel: "Ask an agent" from the command palette and
-/// "Beri tugas" from an agent profile both land here. Pick a task
+/// "Assign a task" from an agent profile both land here. Pick a task
 /// title, an agent, and a priority; Delegasikan creates the task in
 /// Paws Rewrite and assigns it to the agent. Assignment and working
 /// status only: no agent reply text is ever fabricated, and the
@@ -215,14 +215,14 @@ pub fn DelegatePage() -> impl IntoView {
 
     view! {
         <div class="page">
-            <PageHeader title="Delegasikan tugas" subtitle="Tanya agent · pilih agent, tulis tugasnya, delegasikan."/>
+            <PageHeader title="Delegate a task" subtitle="Ask an agent: choose an agent, write the task, delegate."/>
             <p class="muted">"Assigns the task to an agent queue. One run per agent, not instant. No reply appears here."</p>
 
             <section class="card">
-                <h2 class="panel-title">"Tugas"</h2>
+                <h2 class="panel-title">"Task"</h2>
                 <input
                     type="text"
-                    placeholder="Tulis tugasnya..."
+                    placeholder="Write the task..."
                     prop:value=move || title.get()
                     on:input=move |ev| {
                         title.set(event_target_value(&ev));
@@ -239,7 +239,7 @@ pub fn DelegatePage() -> impl IntoView {
                     style="width: 100%; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); font-size: 13px;"
                 />
 
-                <h2 class="panel-title panel-title-spaced">"Pilih agent"</h2>
+                <h2 class="panel-title panel-title-spaced">"Choose agent"</h2>
                 <div class="grid-3">
                     <For
                         each=move || store.with(|s| s.agents())
@@ -302,7 +302,7 @@ pub fn DelegatePage() -> impl IntoView {
                 <Show
                     when=move || !a2a_remotes.get().is_empty()
                     fallback=move || view! {
-                        <p class="muted">{if a2a_loading.get() { "Memuat agent luar…" } else { "No external agent yet. Add one in Settings." }}</p>
+                        <p class="muted">{if a2a_loading.get() { "Loading external agents…" } else { "No external agent yet. Add one in Settings." }}</p>
                     }
                 >
                     <div style="display: flex; gap: 8px; flex-wrap: wrap;">
@@ -356,7 +356,7 @@ pub fn DelegatePage() -> impl IntoView {
                 <Show
                     when=move || !ext_agents.get().is_empty()
                     fallback=move || view! {
-                        <p class="muted">{if ext_loading.get() { "Memuat agent luar…" } else { "No external agent yet. Invite one in Settings." }}</p>
+                        <p class="muted">{if ext_loading.get() { "Loading external agents…" } else { "No external agent yet. Invite one in Settings." }}</p>
                     }
                 >
                     <div style="display: flex; gap: 8px; flex-wrap: wrap;">
@@ -379,7 +379,7 @@ pub fn DelegatePage() -> impl IntoView {
                                             a2a_selected.set(None);
                                             ext_selected.set(Some((id.clone(), name.clone())));
                                         }
-                                    >{format!("{name_for_class}{}", if revoked { " (dicabut)" } else { "" })}</button>
+                                    >{format!("{name_for_class}{}", if revoked { " (revoked)" } else { "" })}</button>
                                 }
                             }
                         />
@@ -400,12 +400,12 @@ pub fn DelegatePage() -> impl IntoView {
                             .unwrap_or(true);
                         format!(
                             "Sends to {name} via relay. The Runner choice above does not apply. {}",
-                            if require_approval { "Hasilnya masuk Persetujuan dulu." } else { "Hasilnya langsung Done." }
+                            if require_approval { "The result goes to Approvals first." } else { "Hasilnya langsung Done." }
                         )
                     }}</p>
                 </Show>
 
-                <h2 class="panel-title panel-title-spaced">"Prioritas"</h2>
+                <h2 class="panel-title panel-title-spaced">"Priority"</h2>
                 <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                     <For
                         each=move || PRIORITIES.to_vec()
@@ -423,8 +423,8 @@ pub fn DelegatePage() -> impl IntoView {
                 </div>
 
                 <div style="display: flex; gap: 8px; margin-top: 16px;">
-                    <button class="btn btn-primary" disabled=move || done.get().is_some() on:click=move |_| delegate()>"Delegasikan"</button>
-                    <A href="/agents" attr:class="btn">"Batal"</A>
+                    <button class="btn btn-primary" disabled=move || done.get().is_some() on:click=move |_| delegate()>"Delegate"</button>
+                    <A href="/agents" attr:class="btn">"Cancel"</A>
                 </div>
                 <Show
                     when=move || delegate_error.get().is_some()
@@ -440,14 +440,14 @@ pub fn DelegatePage() -> impl IntoView {
                         let (_task_id, agent_name, project_id) = done.get().unwrap_or_default();
                         view! {
                             <div>
-                                <h2 class="panel-title">"Tugas didelegasikan"</h2>
+                                <h2 class="panel-title">"Task delegated"</h2>
                                 <p>
-                                    {format!("\"{}\" ditugaskan ke {}. ", title.get(), agent_name)}
-                                    <Badge text="Agent sedang bekerja" tone="info"/>
+                                    {format!("\"{}\" assigned to {}. ", title.get(), agent_name)}
+                                    <Badge text="Agent working" tone="info"/>
                                 </p>
                                 <p class="muted">"Task lands on the Board and in the agent queue. Not instant, no reply is created."</p>
                                 <div style="display: flex; gap: 8px;">
-                                    <A href=format!("/project/{}/board", project_id.clone()) attr:class="btn btn-primary">"Lihat di Board"</A>
+                                    <A href=format!("/project/{}/board", project_id.clone()) attr:class="btn btn-primary">"View on Board"</A>
                                     <A href="/agents" attr:class="btn">"Agent Directory"</A>
                                 </div>
                             </div>
@@ -457,7 +457,7 @@ pub fn DelegatePage() -> impl IntoView {
             </Show>
 
             <section class="card">
-                <h2 class="panel-title">"Pemilik tugas (satu pemilik per tugas)"</h2>
+                <h2 class="panel-title">"Task owners (one owner per task)"</h2>
                 <p class="muted">"One task, one owner. Reassigning is logged."</p>
                 {move || {
                     store.with(|s| s.task_owners())
@@ -470,13 +470,13 @@ pub fn DelegatePage() -> impl IntoView {
                         let is_paused = own.state == OwnerState::Paused;
                         let is_archived = own.state == OwnerState::Archived;
                         view! {
-                            <div class="list-row" style="align-items: flex-start;">
-                                <div style="flex: 1; min-width: 0;">
-                                    <span class="list-row-title">{format!("{} · pemilik {}", own.task_id, own.owner)}</span>
+                            <div class="list-row owner-row" style="align-items: flex-start;">
+                                <div class="owner-main">
+                                    <span class="list-row-title">{format!("{} · owner {}", own.task_id, own.owner)}</span>
                                     <br/>
                                     <Badge text=own.state.label().to_string() tone=if is_archived { "" } else if is_paused { "warning" } else { "info" }/>
                                 </div>
-                                <span style="display: flex; gap: 6px; flex-wrap: wrap;">
+                                <span class="owner-actions">
                                     {(!is_paused && !is_archived).then(|| view! {
                                         <button class="btn" on:click=move |_| { let id = tid_stop.clone(); store.update(|s| { s.stop_task(&id); }); }>"Stop"</button>
                                     })}
@@ -488,7 +488,7 @@ pub fn DelegatePage() -> impl IntoView {
                                         let agents = store.with(|s| s.agents());
                                         let next = agents.into_iter().find(|a| a.name != own.owner).map(|a| a.name.to_string()).unwrap_or_else(|| "Task Agent".to_string());
                                         store.update(|s| { s.reassign_task(&id, &next); });
-                                    }>"Reassign ke agent lain"</button>
+                                    }>"Reassign to another agent"</button>
                                     {(!is_archived).then(|| view! {
                                         <button class="btn" on:click=move |_| { let id = tid_archive.clone(); store.update(|s| { s.archive_task(&id); }); }>"Archive"</button>
                                     })}
@@ -501,7 +501,7 @@ pub fn DelegatePage() -> impl IntoView {
             </section>
 
             <section class="card">
-                <h2 class="panel-title">"Log delegasi sesi ini"</h2>
+                <h2 class="panel-title">"Delegation log this session"</h2>
                 <For
                     each=move || store.with(|s| s.delegations())
                     key=|d| d.id.clone()
@@ -515,7 +515,7 @@ pub fn DelegatePage() -> impl IntoView {
                     }
                 />
                 <Show when=move || store.with(|s| s.delegations()).is_empty() fallback=|| ()>
-                    <p class="muted">"Belum ada delegasi di sesi ini."</p>
+                    <p class="muted">"No delegations in this session yet."</p>
                 </Show>
             </section>
         </div>

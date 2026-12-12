@@ -10,12 +10,12 @@ use crate::sync;
 
 /// Sambungan Agent (`/agents/connections`, DESIGN.md v22-v24,
 /// Phase 23): grid 3x4: 11 kartu agent builtin + kartu
-/// "+ Sambung agent" di sel 12; kartu custom yang tersambung
+/// "+ Connect agent" di sel 12; kartu custom yang tersambung
 /// jadi kartu ke-13 (dirender sesudah kartu tambah), kartu
 /// tambah tetap ada. Semua status dan model dibaca dari store
 /// snapshot (server probe), bukan dikarang.
 ///
-/// Phase 23: di atas grid ada seksi "Akun AI kamu": akun AI
+/// Phase 23: di atas grid ada seksi "Your AI account": akun AI
 /// yang disambungkan pengguna ini sendiri (BYO, ala 9Router),
 /// dibaca dari `GET /api/ai-accounts`, BUKAN dari snapshot
 /// (kredensial tidak pernah masuk snapshot). Tiap kartu
@@ -59,7 +59,7 @@ pub fn ConnectionsPage() -> impl IntoView {
     view! {
         <div class="page" data-shell="slack">
             <PageHeader
-                title="Sambungan Agent"
+                title="Agent Connections"
                 subtitle="Your own AI account runs the agents. Paws provides no AI."
             />
             <AiAccountsSection accounts=accounts error=accounts_error reload=reload/>
@@ -95,8 +95,8 @@ pub fn ConnectionsPage() -> impl IntoView {
                 />
                 <A href="/agents/connections/new" attr:class="slack-add-card">
                     <span class="slack-add-card-icon"><Icon name="plus" size=20/></span>
-                    <strong>"+ Sambung agent"</strong>
-                    <span class="slack-card-sub">"Agent ACP sendiri atau custom · tanpa brand"</span>
+                    <strong>"+ Connect agent"</strong>
+                    <span class="slack-card-sub">"Your own or custom ACP agent, no brand"</span>
                 </A>
                 <For
                     each=custom
@@ -131,11 +131,11 @@ fn provider_hints(provider: AiProvider) -> (&'static str, &'static str) {
     match provider {
         AiProvider::ClaudeCode => (
             "Empty means api.anthropic.com. Custom gateway without /v1.",
-            "Mis. kr/claude-sonnet-4.5 (gateway 9Router) atau claude-sonnet-4-5.",
+            "E.g. kr/claude-sonnet-4.5 (9Router gateway) or claude-sonnet-4-5.",
         ),
         AiProvider::Codex => (
             "Empty means api.openai.com. Custom gateway needs /v1.",
-            "Mis. gpt-5.",
+            "E.g. gpt-5.",
         ),
         AiProvider::Opencode => (
             "OpenCode ignores base URL here. Use opencode.json on the server.",
@@ -144,7 +144,7 @@ fn provider_hints(provider: AiProvider) -> (&'static str, &'static str) {
     }
 }
 
-/// Phase 23: seksi "Akun AI kamu": daftar akun milik pengguna
+/// Phase 23: seksi "Your AI account": daftar akun milik pengguna
 /// ini (satu per provider) + form tambah. Kunci API tidak
 /// pernah ditampilkan lagi setelah disimpan; yang tampil hanya
 /// 4 karakter terakhirnya.
@@ -273,7 +273,7 @@ fn AiAccountsSection(
                             }
                             if n >= max_polls {
                                 oauth_error.set(Some(
-                                    "Kode device kedaluwarsa, mulai lagi dari awal.".to_string(),
+                                    "Device code expired, start again.".to_string(),
                                 ));
                                 oauth_step.set("error");
                                 break;
@@ -369,7 +369,7 @@ fn AiAccountsSection(
     };
     view! {
         <div class="slack-form" style="margin-bottom: 16px;">
-            <p><strong>"Akun AI kamu"</strong></p>
+            <p><strong>"Your AI account"</strong></p>
             <p class="muted">"One account per provider. API keys are encrypted and never shown again."</p>
             {move || error.get().map(|err| view! { <p class="slack-test-fail">{err}</p> })}
             <For
@@ -379,10 +379,10 @@ fn AiAccountsSection(
             />
             <div style="display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap;">
                 <button class="btn" disabled=move || oauth_busy.get() on:click=move |_| start_oauth_flow(AiProvider::ClaudeCode, "paste")>
-                    "Sambungkan lewat OAuth · Claude"
+                    "Connect with OAuth · Claude"
                 </button>
                 <button class="btn" disabled=move || oauth_busy.get() on:click=move |_| start_oauth_flow(AiProvider::Codex, "device")>
-                    "Sambungkan lewat OAuth · Codex"
+                    "Connect with OAuth · Codex"
                 </button>
             </div>
             {move || oauth_provider.get().map(|p| {
@@ -399,14 +399,14 @@ fn AiAccountsSection(
                                     <p style="font-size: 28px; letter-spacing: 4px;"><strong>{move || oauth_user_code.get()}</strong></p>
                                     <p class="muted">"Waiting for browser authorization..."</p>
                                     <button class="btn slack-card-btn" on:click=move |_| start_oauth_flow(p, "paste")>
-                                        "Pakai tempel callback URL saja"
+                                        "Use the pasted callback URL only"
                                     </button>
                                 </div>
                             }.into_any(),
                             "input" => view! {
                                 <div>
                                     <p class="muted">"Open the link, sign in, then paste the full callback URL below."</p>
-                                    <p><a href=move || oauth_auth_url.get() target="_blank">"Buka URL authorize"</a></p>
+                                    <p><a href=move || oauth_auth_url.get() target="_blank">"Open authorize URL"</a></p>
                                     <input class="auth-input" type="text" readonly prop:value=move || oauth_auth_url.get() style="width: 100%;"/>
                                     <label class="auth-label" for="ai-oauth-callback">"URL callback"</label>
                                     <input class="auth-input" id="ai-oauth-callback" type="text" placeholder="https://.../callback?code=...&state=..."
@@ -418,7 +418,7 @@ fn AiAccountsSection(
                                         {if p == AiProvider::Codex {
                                             view! {
                                                 <button class="btn slack-card-btn" on:click=move |_| start_oauth_flow(p, "device")>
-                                                    "Pakai kode device saja"
+                                                    "Use the device code only"
                                                 </button>
                                             }.into_any()
                                         } else {
@@ -433,15 +433,15 @@ fn AiAccountsSection(
                                         "Tersambung"
                                         {move || oauth_email.get().map(|e| format!(" · {e}"))}
                                     </p>
-                                    <button class="btn slack-card-btn" on:click=on_oauth_close>"Tutup"</button>
+                                    <button class="btn slack-card-btn" on:click=on_oauth_close>"Close"</button>
                                 </div>
                             }.into_any(),
                             _ => view! {
                                 <div>
-                                    <p class="slack-test-fail">{move || oauth_error.get().unwrap_or_else(|| "Gagal menyambungkan.".to_string())}</p>
+                                    <p class="slack-test-fail">{move || oauth_error.get().unwrap_or_else(|| "Connection failed.".to_string())}</p>
                                     <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                                        <button class="btn slack-card-btn" on:click=move |_| start_oauth_flow(p, oauth_method.get())>"Coba lagi"</button>
-                                        <button class="btn slack-card-btn" on:click=on_oauth_close>"Tutup"</button>
+                                        <button class="btn slack-card-btn" on:click=move |_| start_oauth_flow(p, oauth_method.get())>"Try again"</button>
+                                        <button class="btn slack-card-btn" on:click=on_oauth_close>"Close"</button>
                                     </div>
                                 </div>
                             }.into_any(),
@@ -456,22 +456,22 @@ fn AiAccountsSection(
                     <option value="codex">"Codex"</option>
                     <option value="opencode">"OpenCode"</option>
                 </select>
-                <label class="auth-label" for="ai-label">"Nama akun"</label>
-                <input class="auth-input" id="ai-label" type="text" placeholder="Mis. Akun pribadi"
+                <label class="auth-label" for="ai-label">"Account name"</label>
+                <input class="auth-input" id="ai-label" type="text" placeholder="E.g. Personal account"
                     prop:value=move || label.get() on:input=move |ev| label.set(event_target_value(&ev))/>
-                <label class="auth-label" for="ai-base-url">"Base URL (opsional)"</label>
-                <input class="auth-input" id="ai-base-url" type="text" placeholder="Kosong = endpoint bawaan provider"
+                <label class="auth-label" for="ai-base-url">"Base URL (optional)"</label>
+                <input class="auth-input" id="ai-base-url" type="text" placeholder="Empty = provider default endpoint"
                     prop:value=move || base_url.get() on:input=move |ev| base_url.set(event_target_value(&ev))/>
                 <p class="muted">{move || provider_hints(provider.get()).0}</p>
-                <label class="auth-label" for="ai-model">"Model (opsional)"</label>
-                <input class="auth-input" id="ai-model" type="text" placeholder="Mis. kr/claude-sonnet-4.5"
+                <label class="auth-label" for="ai-model">"Model (optional)"</label>
+                <input class="auth-input" id="ai-model" type="text" placeholder="E.g. kr/claude-sonnet-4.5"
                     prop:value=move || model.get() on:input=move |ev| model.set(event_target_value(&ev))/>
                 <p class="muted">{move || provider_hints(provider.get()).1}</p>
                 <label class="auth-label" for="ai-key">"API key"</label>
-                <input class="auth-input" id="ai-key" type="password" placeholder="Dikirim sekali, tidak pernah ditampilkan lagi" autocomplete="off"
+                <input class="auth-input" id="ai-key" type="password" placeholder="Sent once, never shown again" autocomplete="off"
                     prop:value=move || api_key.get() on:input=move |ev| api_key.set(event_target_value(&ev))/>
                 <button class="btn btn-primary" disabled=move || busy.get() on:click=on_save>
-                    {move || if busy.get() { "Menyimpan..." } else { "Sambungkan akun" }}
+                    {move || if busy.get() { "Menyimpan..." } else { "Connect account" }}
                 </button>
             </div>
             {move || form_error.get().map(|err| view! { <p class="slack-test-fail">{err}</p> })}
@@ -498,8 +498,8 @@ fn AiAccountRow(
     let refreshing = RwSignal::new(false);
     let status_label = match account.status {
         paws_core::phase23::AiAccountStatus::Connected => "Tersambung",
-        paws_core::phase23::AiAccountStatus::Failed => "Gagal",
-        paws_core::phase23::AiAccountStatus::Unknown => "Belum diuji",
+        paws_core::phase23::AiAccountStatus::Failed => "Failed",
+        paws_core::phase23::AiAccountStatus::Unknown => "Not tested",
     };
     let is_oauth = account.auth_type == AuthType::OAuth;
     let summary = {
@@ -592,7 +592,7 @@ fn AiAccountRow(
                         .and_then(|v| v.as_str())
                         .map(|e| format!(" · {e}"))
                         .unwrap_or_default();
-                    test_result.set(Some((true, format!("Token diperbarui{email}"))));
+                    test_result.set(Some((true, format!("Token updated{email}"))));
                 }
                 Err(err) => test_result.set(Some((false, err))),
             }
@@ -604,7 +604,7 @@ fn AiAccountRow(
         <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px;">
             <span>{summary}</span>
             <button class="btn slack-card-btn" disabled=move || testing.get() on:click=on_test>
-                {move || if testing.get() { "Menguji..." } else { "Uji" }}
+                {move || if testing.get() { "Testing..." } else { "Test" }}
             </button>
             {if is_oauth {
                 view! {
@@ -616,12 +616,12 @@ fn AiAccountRow(
                 view! { <span></span> }.into_any()
             }}
             <button class="btn slack-card-btn" on:click=on_delete>
-                {move || if delete_armed.get() { "Yakin?" } else if is_oauth { "Putuskan" } else { "Hapus" }}
+                {move || if delete_armed.get() { "Yakin?" } else if is_oauth { "Putuskan" } else { "Delete" }}
             </button>
         </div>
         {move || test_result.get().map(|(ok, detail)| view! {
             <p class=if ok { "slack-test-ok" } else { "slack-test-fail" }>
-                {if ok { "Tersambung · " } else { "Gagal: " }}{detail}
+                {if ok { "Tersambung · " } else { "Failed: " }}{detail}
             </p>
         })}
         {move || delete_error.get().map(|err| view! { <p class="slack-test-fail">{err}</p> })}
@@ -659,11 +659,11 @@ fn slugify(name: &str) -> String {
 
 /// Form sambung agent custom (`/agents/connections/new`,
 /// DESIGN.md v24): nama agent, perintah CLI atau endpoint ACP,
-/// model bawaan, tombol "Uji sambungan", Simpan/Batal. Validasi
+/// model bawaan, tombol "Test connection", Simpan/Batal. Validasi
 /// dari core dipakai ulang: pesan error server ditampilkan apa
 /// adanya, tanpa validasi tandingan di klien.
 ///
-/// "Uji sambungan" butuh id koneksi, jadi uji pertama menyimpan
+/// "Test connection" butuh id koneksi, jadi uji pertama menyimpan
 /// dulu (POST create) lalu menguji id itu; hasilnya (berhasil /
 /// gagal dari server) ditampilkan apa adanya. Simpan sesudah uji
 /// hanya kembali ke daftar, tanpa membuat duplikat.
@@ -769,7 +769,7 @@ pub fn NewConnectionPage() -> impl IntoView {
                 Ok(value) => {
                     let Some(id) = value.get("id").and_then(|v| v.as_str()).map(str::to_string)
                     else {
-                        error.set(Some("Server tidak mengembalikan id agent.".to_string()));
+                        error.set(Some("The server did not return an agent id.".to_string()));
                         busy.set(false);
                         return;
                     };
@@ -800,37 +800,37 @@ pub fn NewConnectionPage() -> impl IntoView {
     view! {
         <div class="page" data-shell="slack">
             <PageHeader
-                title="Sambung agent custom"
-                subtitle="Agent ACP sendiri atau custom · tanpa brand."
+                title="Connect custom agent"
+                subtitle="Your own or custom ACP agent, no brand."
             />
             <div class="slack-form-grid">
                 <div class="slack-form">
-                    <label class="auth-label" for="conn-name">"Nama agent"</label>
-                    <input class="auth-input" id="conn-name" type="text" placeholder="Nama agent, mis. Rakit"
+                    <label class="auth-label" for="conn-name">"Agent name"</label>
+                    <input class="auth-input" id="conn-name" type="text" placeholder="Agent name, e.g. Rakit"
                         prop:value=move || name.get() on:input=on_name_input/>
                     <label class="auth-label" for="conn-slug">"Slug"</label>
                     <input class="auth-input" id="conn-slug" type="text" placeholder="rakit"
                         prop:value=move || slug.get() on:input=on_slug_input/>
-                    <label class="auth-label" for="conn-cli">"Perintah CLI atau endpoint ACP"</label>
-                    <input class="auth-input" id="conn-cli" type="text" placeholder="rakit-agent --acp atau /usr/local/bin/rakit"
+                    <label class="auth-label" for="conn-cli">"CLI command or ACP endpoint"</label>
+                    <input class="auth-input" id="conn-cli" type="text" placeholder="rakit-agent --acp or /usr/local/bin/rakit"
                         prop:value=move || cli_command.get() on:input=move |ev| cli_command.set(event_target_value(&ev))/>
                     <p class="muted">"One CLI command token, or an http(s) ACP endpoint URL."</p>
-                    <input class="auth-input" id="conn-endpoint" type="text" placeholder="https://acp.contoh.com:8080/"
+                    <input class="auth-input" id="conn-endpoint" type="text" placeholder="https://acp.example.com:8080/"
                         prop:value=move || acp_endpoint.get() on:input=move |ev| acp_endpoint.set(event_target_value(&ev))/>
-                    <label class="auth-label" for="conn-model">"Model bawaan"</label>
-                    <input class="auth-input" id="conn-model" type="text" placeholder="Bawaan · ganti per thread"
+                    <label class="auth-label" for="conn-model">"Default model"</label>
+                    <input class="auth-input" id="conn-model" type="text" placeholder="Default, change per thread"
                         prop:value=move || default_model.get() on:input=move |ev| default_model.set(event_target_value(&ev))/>
                     <div style="display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap;">
                         <button class="btn" on:click=on_test>
                             <Icon name="flask-conical" size=14/>
-                            {move || if busy.get() { "Menguji..." } else { "Uji sambungan" }}
+                            {move || if busy.get() { "Testing..." } else { "Test connection" }}
                         </button>
-                        <button class="btn btn-primary" on:click=on_save>"Simpan"</button>
-                        <button class="btn" on:click=on_cancel>"Batal"</button>
+                        <button class="btn btn-primary" on:click=on_save>"Save"</button>
+                        <button class="btn" on:click=on_cancel>"Cancel"</button>
                     </div>
                     {move || test_result.get().map(|(ok, detail)| view! {
                         <p class=if ok { "slack-test-ok" } else { "slack-test-fail" }>
-                            {if ok { "Tersambung · " } else { "Gagal: " }}{detail}
+                            {if ok { "Tersambung · " } else { "Failed: " }}{detail}
                         </p>
                     })}
                     {move || error.get().map(|err| view! { <p class="slack-test-fail">{err}</p> })}
@@ -839,11 +839,11 @@ pub fn NewConnectionPage() -> impl IntoView {
                     })}
                 </div>
                 <div class="slack-form-side">
-                    <p><strong>"YANG DICEK SAAT UJI SAMBUNGAN"</strong></p>
+                    <p><strong>"CHECKED DURING THE CONNECTION TEST"</strong></p>
                     <ul>
-                        <li>"Perintah CLI ditemukan dan menjawab --version."</li>
-                        <li>"Handshake ACP initialize dijawab (protocolVersion 1)."</li>
-                        <li>"Session baru bisa dibuka (session/new)."</li>
+                        <li>"CLI command found and answered --version."</li>
+                        <li>"ACP initialize handshake answered (protocolVersion 1)."</li>
+                        <li>"A new session can open (session/new)."</li>
                     </ul>
                     <p class="muted">"The test never sends a real prompt."</p>
                 </div>

@@ -9,7 +9,7 @@ use crate::components::{agent_pose, Badge, PageHeader};
 /// tools come from the stored agent definition (editable on the
 /// profile page); queue and ownership are live. Poses are the
 /// locked FigCraft v15 crops from /assets/ (Code Agent is the
-/// wizard). There is no "Tambah" template: the team is the 6
+/// wizard). There is no "Add" template: the team is the 6
 /// system agents, and new agents are not created from the UI.
 #[component]
 pub fn AgentsPage() -> impl IntoView {
@@ -25,10 +25,10 @@ pub fn AgentsPage() -> impl IntoView {
 
     view! {
         <div class="page">
-            <PageHeader title="Agent Directory" subtitle="P.A.W.S., Project and Agent Workspace System, 6 agent spesialis."/>
+            <PageHeader title="Agent Directory" subtitle="P.A.W.S., Project and Agent Workspace System, 6 specialist agents."/>
             <p class="muted">"6 specialist agents. Open a card to edit capabilities, tools, and instructions."</p>
 
-            <p class="muted">{move || format!("6 agent, {} aktif", active())}</p>
+            <p class="muted">{move || format!("6 agents, {} active", active())}</p>
 
             <div class="agent-grid stagger">
                 <For
@@ -50,7 +50,7 @@ pub fn AgentsPage() -> impl IntoView {
                                         </div>
                                     </div>
                                     <p class="muted">{agent.specialty}</p>
-                                    <h3 class="panel-subtitle">"TANGGUNG JAWAB"</h3>
+                                    <h3 class="panel-subtitle">"RESPONSIBILITIES"</h3>
                                     <ul class="agent-list">
                                         <For
                                             each=move || {
@@ -72,7 +72,7 @@ pub fn AgentsPage() -> impl IntoView {
                                             children=move |tool| view! { <span class="chip">{tool}</span> }
                                         />
                                     </p>
-                                    <h3 class="panel-subtitle">"TUGAS SAAT INI"</h3>
+                                    <h3 class="panel-subtitle">"CURRENT TASK"</h3>
                                     <p>{agent.current_task}</p>
                                     {agent.progress.map(|p| view! {
                                         <span class="progress progress-wide">
@@ -96,11 +96,11 @@ pub fn AgentsPage() -> impl IntoView {
                                         view! {
                                             <div>
                                                 {if owned > 0 {
-                                                    view! { <p class="muted">{format!("{} tugas", owned)}</p> }.into_any()
+                                                    view! { <p class="muted">{format!("{} tasks", owned)}</p> }.into_any()
                                                 } else {
-                                                    view! { <p class="muted">"Belum memiliki tugas."</p> }.into_any()
+                                                    view! { <p class="muted">"No tasks yet."</p> }.into_any()
                                                 }}
-                                                <h3 class="panel-subtitle">"ANTREAN FIFO"</h3>
+                                                <h3 class="panel-subtitle">"FIFO QUEUE"</h3>
                                                 <p class="muted" style="font-size: 12px;">{format!("{} running · {} waiting · {} paused · {} unread", running, waiting, paused, inbox)}</p>
                                                 {first_action.map(|item| {
                                                     let show_pause = matches!(item.status, QueueStatus::Queued | QueueStatus::Running);
@@ -109,12 +109,12 @@ pub fn AgentsPage() -> impl IntoView {
                                                         <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
                                                             <span class="muted" style="font-size: 12px;">{format!("{} · {}", item.title, item.status.label())}</span>
                                                             {show_pause.then(|| view! {
-                                                                <button class="btn" on:click=move |ev| { ev.stop_propagation(); let id = qid_pause.clone().unwrap_or_default(); store.update(|s| { s.pause_queue_item(&id); }); }>"Jeda"</button>
+                                                                <button class="btn" on:click=move |ev| { ev.stop_propagation(); let id = qid_pause.clone().unwrap_or_default(); store.update(|s| { s.pause_queue_item(&id); }); }>"Pause"</button>
                                                             })}
                                                             {show_resume.then(|| view! {
-                                                                <button class="btn" on:click=move |ev| { ev.stop_propagation(); let id = qid_resume.clone().unwrap_or_default(); store.update(|s| { s.resume_queue_item(&id); }); }>"Lanjutkan"</button>
+                                                                <button class="btn" on:click=move |ev| { ev.stop_propagation(); let id = qid_resume.clone().unwrap_or_default(); store.update(|s| { s.resume_queue_item(&id); }); }>"Resume"</button>
                                                             })}
-                                                            <button class="btn" on:click=move |ev| { ev.stop_propagation(); let id = qid_cancel.clone().unwrap_or_default(); store.update(|s| { s.cancel_queue_item(&id); }); }>"Batalkan"</button>
+                                                            <button class="btn" on:click=move |ev| { ev.stop_propagation(); let id = qid_cancel.clone().unwrap_or_default(); store.update(|s| { s.cancel_queue_item(&id); }); }>"Cancel"</button>
                                                         </div>
                                                     }
                                                 })}

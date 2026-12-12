@@ -41,12 +41,12 @@ fn AuthForm(
     let submit = move || {
         let name = username.get().trim().to_string();
         if name.is_empty() {
-            local_error.set("Nama pengguna wajib diisi.".to_string());
+            local_error.set("Username is required.".to_string());
             return;
         }
         let pw = password.get();
         if pw.len() < 8 {
-            local_error.set("Kata sandi minimal 8 karakter.".to_string());
+            local_error.set("Password must be at least 8 characters.".to_string());
             return;
         }
         local_error.set(String::new());
@@ -66,11 +66,11 @@ fn AuthForm(
                 <h1 class="page-title">{title}</h1>
                 <p class="muted">{subtitle}</p>
                 <label class="auth-label">
-                    "Nama pengguna"
+                    "Username"
                     <input
                         class="auth-input"
                         type="text"
-                        placeholder="Nama pengguna"
+                        placeholder="Username"
                         prop:value=move || username.get()
                         on:input=move |ev| username.set(event_target_value(&ev))
                         on:keydown=move |ev| {
@@ -81,11 +81,11 @@ fn AuthForm(
                     />
                 </label>
                 <label class="auth-label">
-                    "Kata sandi"
+                    "Password"
                     <input
                         class="auth-input"
                         type="password"
-                        placeholder="Kata sandi"
+                        placeholder="Password"
                         prop:value=move || password.get()
                         on:input=move |ev| password.set(event_target_value(&ev))
                         on:keydown=move |ev| {
@@ -126,9 +126,9 @@ pub fn SetupPage() -> impl IntoView {
     });
     view! {
         <AuthForm
-            title="Siapkan Paws"
+            title="Set up Paws"
             subtitle="First run. Create the founder password. Setup closes after this."
-            button="Buat kata sandi founder"
+            button="Create founder password"
             server_error=server_error
             on_submit=on_submit
         />
@@ -149,9 +149,9 @@ pub fn LoginPage() -> impl IntoView {
     });
     view! {
         <AuthForm
-            title="Masuk ke Paws"
-            subtitle="Masuk sebagai Arya, founder workspace Meow Labs."
-            button="Masuk"
+            title="Log in to Paws"
+            subtitle="Log in as Arya, founder of the Meow Labs workspace."
+            button="Log in"
             server_error=server_error
             on_submit=on_submit
         />
