@@ -308,7 +308,11 @@ pub fn SwipeRow(
                         dragging.set(false);
                         active_pointer.set(None);
                         let current = offset.get_untracked();
-                        if current.abs() > 10.0 {
+                        // Swiped means this drag moved the row,
+                        // not that the row sits open: a tap on an
+                        // already open row must still reach the
+                        // checkbox and the title link.
+                        if (current - start_offset.get_untracked()).abs() > 10.0 {
                             swiped.set(true);
                         }
                         offset.set(if snap_open(current) { -88.0 } else { 0.0 });
