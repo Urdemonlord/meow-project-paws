@@ -250,12 +250,16 @@ pub fn SwipeRow(
         <div
             class="swipe-row"
             class:dragging=move || dragging.get()
-            on:click=move |ev| {
-                if swiped.get_untracked() {
+            on:click=move |ev: leptos::ev::MouseEvent| {
+                // Keyboard activation has detail 0 and no
+                // pointerdown to clear stale suppression; it
+                // always clicks. Pointer clicks right after a
+                // swipe are the ones suppressed.
+                if swiped.get_untracked() && ev.detail() > 0 {
                     ev.prevent_default();
                     ev.stop_propagation();
-                    swiped.set(false);
                 }
+                swiped.set(false);
             }
         >
             <button
@@ -277,6 +281,10 @@ pub fn SwipeRow(
                     if active_pointer.get_untracked().is_some() {
                         return;
                     }
+                    // A new press starts clean: swipe click
+                    // suppression only covers the click right
+                    // after a swipe, never the next tap.
+                    swiped.set(false);
                     // Capture the pointer on the original target,
                     // not the surface: a release outside the row
                     // still bubbles to the pointerup handler, so
@@ -308,7 +316,11 @@ pub fn SwipeRow(
                         dragging.set(false);
                         active_pointer.set(None);
                         let current = offset.get_untracked();
-                        if current.abs() > 10.0 {
+                        // Swiped means this drag moved the row,
+                        // not that the row sits open: a tap on an
+                        // already open row must still reach the
+                        // checkbox and the title link.
+                        if (current - start_offset.get_untracked()).abs() > 10.0 {
                             swiped.set(true);
                         }
                         offset.set(if snap_open(current) { -88.0 } else { 0.0 });

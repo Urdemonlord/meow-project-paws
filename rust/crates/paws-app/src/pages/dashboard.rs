@@ -2,6 +2,8 @@ use leptos::prelude::*;
 use leptos_router::components::A;
 use leptos_router::hooks::use_navigate;
 use paws_core::{ActorKind, AgentStatus, MemoryStore, TaskStatus, WorkspaceStore};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::app::{SessionUser, SseConnected};
@@ -401,33 +403,38 @@ pub fn Dashboard() -> impl IntoView {
                             // Unchecking during that beat cancels it:
                             // the generation moves on, so the delayed
                             // finish sees a stale generation and does
-                            // not move the task to Done.
+                            // not move the task to Done. The
+                            // generation lives in an Arc<AtomicU32>, not a
+                            // row signal, so it outlives the row:
+                            // uncheck, then navigate away inside the
+                            // beat, and the timer still sees the
+                            // cancel instead of reviving Done.
                             let completing = RwSignal::new(false);
-                            let complete_generation = RwSignal::new(0u32);
+                            let complete_generation = Arc::new(AtomicU32::new(0));
                             let complete = {
                                 let id = id.clone();
+                                let complete_generation = complete_generation.clone();
                                 move || {
                                     if completing.get_untracked() {
                                         return;
                                     }
                                     completing.set(true);
-                                    let generation = complete_generation.get_untracked() + 1;
-                                    complete_generation.set(generation);
+                                    let generation =
+                                        complete_generation.fetch_add(1, Ordering::SeqCst) + 1;
                                     let id = id.clone();
+                                    let complete_generation = complete_generation.clone();
                                     let finish = move || {
                                         // A stale generation means the
                                         // user unchecked during the
-                                        // beat. A disposed signal means
-                                        // they navigated away after
-                                        // checking: the completion
-                                        // still applies, only the undo
+                                        // beat, even if they then
+                                        // navigated away. No cancel
+                                        // plus navigation still
+                                        // completes, only the undo
                                         // bar is gone.
-                                        if let Some(current) =
-                                            complete_generation.try_get_untracked()
+                                        if complete_generation.load(Ordering::SeqCst)
+                                            != generation
                                         {
-                                            if current != generation {
-                                                return;
-                                            }
+                                            return;
                                         }
                                         let previous = store.with(|s| {
                                             s.tasks()
@@ -503,7 +510,7 @@ pub fn Dashboard() -> impl IntoView {
                                                     // status, InProgress and
                                                     // Review included.
                                                     complete_generation
-                                                        .update(|g| *g += 1);
+                                                        .fetch_add(1, Ordering::SeqCst);
                                                     completing.set(false);
                                                     let was_done = store.with(|s| {
                                                         s.tasks().into_iter().any(|t| {
