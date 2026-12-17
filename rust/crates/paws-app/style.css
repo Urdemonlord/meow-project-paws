@@ -2069,7 +2069,7 @@ input, select, textarea { max-width: 100%; }
   .check-mark, .kanban-card, .toast-stack-item { transition: none; }
   .kanban-card.collapsing, .toast-stack-item { animation: none; }
   .kanban-card.dragging { transform: none; }
-  .avatar-fanout.open .fan-item,
-  .avatar-fanout:focus-visible .fan-item,
-  .avatar-fanout:hover .fan-item { transform: none; }
+  .avatar-fanout.open .fan-item:nth-child(n),
+  .avatar-fanout:focus-visible .fan-item:nth-child(n),
+  .avatar-fanout:hover .fan-item:nth-child(n) { transform: none; }
 }

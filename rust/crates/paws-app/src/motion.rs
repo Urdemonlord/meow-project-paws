@@ -277,10 +277,13 @@ pub fn SwipeRow(
                     if active_pointer.get_untracked().is_some() {
                         return;
                     }
-                    // Capture the pointer on the surface, so a
-                    // release outside the row still reaches the
-                    // pointerup handler and dragging cannot stick.
-                    if let Some(target) = ev.current_target() {
+                    // Capture the pointer on the original target,
+                    // not the surface: a release outside the row
+                    // still bubbles to the pointerup handler, so
+                    // dragging cannot stick, and ordinary clicks
+                    // on the checkbox or task link keep their
+                    // target and still fire.
+                    if let Some(target) = ev.target() {
                         if let Ok(el) = target.dyn_into::<web_sys::Element>() {
                             let _ = el.set_pointer_capture(ev.pointer_id());
                         }
