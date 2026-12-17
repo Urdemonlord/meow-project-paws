@@ -2,8 +2,8 @@ use leptos::prelude::*;
 use leptos_router::hooks::use_navigate;
 use paws_core::{MemoryStore, Notification, NotificationTarget, WorkspaceStore};
 
-use crate::motion::OdometerNumber;
 use crate::components::{focus_selector, Icon};
+use crate::motion::OdometerNumber;
 
 /// Target route for a notification, per the Phase 03 scope. Task and
 /// Document navigate to their page only; the specific task or document
@@ -158,7 +158,11 @@ pub fn NotificationsBell() -> impl IntoView {
     let unread = move || store.with(|s| s.unread_count());
     let bell_label = move || {
         let n = unread();
-        if n == 0 { "Alerts".to_string() } else { format!("Alerts, {n} unread") }
+        if n == 0 {
+            "Alerts".to_string()
+        } else {
+            format!("Alerts, {n} unread")
+        }
     };
     let has_today = move || notifications().iter().any(|n| n.group == "Today");
     let has_yesterday = move || notifications().iter().any(|n| n.group == "Yesterday");
