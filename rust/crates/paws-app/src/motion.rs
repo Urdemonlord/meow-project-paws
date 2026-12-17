@@ -277,6 +277,10 @@ pub fn SwipeRow(
                     if active_pointer.get_untracked().is_some() {
                         return;
                     }
+                    // A new press starts clean: swipe click
+                    // suppression only covers the click right
+                    // after a swipe, never the next tap.
+                    swiped.set(false);
                     // Capture the pointer on the original target,
                     // not the surface: a release outside the row
                     // still bubbles to the pointerup handler, so
