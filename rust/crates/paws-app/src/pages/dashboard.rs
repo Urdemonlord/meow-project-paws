@@ -419,7 +419,8 @@ pub fn Dashboard() -> impl IntoView {
                                         return;
                                     }
                                     completing.set(true);
-                                    let generation = complete_generation.fetch_add(1, Ordering::SeqCst) + 1;
+                                    let generation =
+                                        complete_generation.fetch_add(1, Ordering::SeqCst) + 1;
                                     let id = id.clone();
                                     let complete_generation = complete_generation.clone();
                                     let finish = move || {
@@ -430,7 +431,9 @@ pub fn Dashboard() -> impl IntoView {
                                         // plus navigation still
                                         // completes, only the undo
                                         // bar is gone.
-                                        if complete_generation.load(Ordering::SeqCst) != generation {
+                                        if complete_generation.load(Ordering::SeqCst)
+                                            != generation
+                                        {
                                             return;
                                         }
                                         let previous = store.with(|s| {
