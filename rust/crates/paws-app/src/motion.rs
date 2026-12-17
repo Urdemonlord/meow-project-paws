@@ -250,12 +250,16 @@ pub fn SwipeRow(
         <div
             class="swipe-row"
             class:dragging=move || dragging.get()
-            on:click=move |ev| {
-                if swiped.get_untracked() {
+            on:click=move |ev: leptos::ev::MouseEvent| {
+                // Keyboard activation has detail 0 and no
+                // pointerdown to clear stale suppression; it
+                // always clicks. Pointer clicks right after a
+                // swipe are the ones suppressed.
+                if swiped.get_untracked() && ev.detail() > 0 {
                     ev.prevent_default();
                     ev.stop_propagation();
-                    swiped.set(false);
                 }
+                swiped.set(false);
             }
         >
             <button
