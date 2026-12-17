@@ -2,8 +2,8 @@ use leptos::prelude::*;
 use leptos_router::components::A;
 use leptos_router::hooks::use_navigate;
 use paws_core::{ActorKind, AgentStatus, MemoryStore, TaskStatus, WorkspaceStore};
-use std::cell::Cell;
-use std::rc::Rc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::app::{SessionUser, SseConnected};
@@ -404,13 +404,13 @@ pub fn Dashboard() -> impl IntoView {
                             // the generation moves on, so the delayed
                             // finish sees a stale generation and does
                             // not move the task to Done. The
-                            // generation lives in an Rc<Cell>, not a
+                            // generation lives in an Arc<AtomicU32>, not a
                             // row signal, so it outlives the row:
                             // uncheck, then navigate away inside the
                             // beat, and the timer still sees the
                             // cancel instead of reviving Done.
                             let completing = RwSignal::new(false);
-                            let complete_generation = Rc::new(Cell::new(0u32));
+                            let complete_generation = Arc::new(AtomicU32::new(0));
                             let complete = {
                                 let id = id.clone();
                                 let complete_generation = complete_generation.clone();
@@ -419,8 +419,7 @@ pub fn Dashboard() -> impl IntoView {
                                         return;
                                     }
                                     completing.set(true);
-                                    let generation = complete_generation.get() + 1;
-                                    complete_generation.set(generation);
+                                    let generation = complete_generation.fetch_add(1, Ordering::SeqCst) + 1;
                                     let id = id.clone();
                                     let complete_generation = complete_generation.clone();
                                     let finish = move || {
@@ -431,7 +430,7 @@ pub fn Dashboard() -> impl IntoView {
                                         // plus navigation still
                                         // completes, only the undo
                                         // bar is gone.
-                                        if complete_generation.get() != generation {
+                                        if complete_generation.load(Ordering::SeqCst) != generation {
                                             return;
                                         }
                                         let previous = store.with(|s| {
@@ -508,7 +507,7 @@ pub fn Dashboard() -> impl IntoView {
                                                     // status, InProgress and
                                                     // Review included.
                                                     complete_generation
-                                                        .set(complete_generation.get() + 1);
+                                                        .fetch_add(1, Ordering::SeqCst);
                                                     completing.set(false);
                                                     let was_done = store.with(|s| {
                                                         s.tasks().into_iter().any(|t| {
