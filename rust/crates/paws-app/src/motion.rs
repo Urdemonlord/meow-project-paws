@@ -2,15 +2,20 @@
 //! @theecommguy transition reel to real Paws surfaces: number
 //! odometer, avatar fan-out, swipe actions, text decode. Drag
 //! lift, toast stack, checkmark draw, and delete collapse live in
-//! `style.css` plus their owning pages. Every animation here is
-//! transform/opacity only and stops under prefers-reduced-motion:
-//! the CSS media query kills transitions, and the JS-driven pieces
-//! (decode, delete delay) check `reduced_motion()` first. Dark-mode
-//! wipe and carousel depth are deliberately skipped: light theme is
+//! `style.css` plus their owning pages. Most animation is
+//! transform/opacity. Two small surfaces animate layout on
+//! purpose: the avatar fan-out spread (margin and names width)
+//! and the delete collapse (height and spacing, so the column
+//! closes without a jump). The checkmark strokes paint. Every
+//! animation stops under prefers-reduced-motion: the CSS media
+//! query kills transitions, and the JS-driven pieces (decode,
+//! delete delay) check `reduced_motion()` first. Dark-mode wipe
+//! and carousel depth are deliberately skipped: light theme is
 //! forced (13 Dec decision) and Paws has no carousel surface.
 
 use leptos::prelude::*;
 use std::time::Duration;
+use wasm_bindgen::JsCast;
 
 use crate::components::MemberAvatar;
 
@@ -236,6 +241,8 @@ pub fn SwipeRow(
     let dragging = RwSignal::new(false);
     let start_x = RwSignal::new(0.0f64);
     let start_offset = RwSignal::new(0.0f64);
+    // Only the pointer that started the drag may move or end it.
+    let active_pointer = RwSignal::new(None::<i32>);
     // A real swipe must not fall through to the row link click.
     let swiped = RwSignal::new(false);
     let close = move || offset.set(0.0);
@@ -267,19 +274,39 @@ pub fn SwipeRow(
                 class="swipe-surface"
                 style=move || format!("transform: translateX({}px)", offset.get())
                 on:pointerdown=move |ev: leptos::ev::PointerEvent| {
+                    if active_pointer.get_untracked().is_some() {
+                        return;
+                    }
+                    // Capture the pointer on the original target,
+                    // not the surface: a release outside the row
+                    // still bubbles to the pointerup handler, so
+                    // dragging cannot stick, and ordinary clicks
+                    // on the checkbox or task link keep their
+                    // target and still fire.
+                    if let Some(target) = ev.target() {
+                        if let Ok(el) = target.dyn_into::<web_sys::Element>() {
+                            let _ = el.set_pointer_capture(ev.pointer_id());
+                        }
+                    }
+                    active_pointer.set(Some(ev.pointer_id()));
                     dragging.set(true);
                     start_x.set(ev.client_x() as f64);
                     start_offset.set(offset.get_untracked());
                 }
                 on:pointermove=move |ev: leptos::ev::PointerEvent| {
-                    if dragging.get_untracked() {
+                    if dragging.get_untracked()
+                        && active_pointer.get_untracked() == Some(ev.pointer_id())
+                    {
                         let dx = ev.client_x() as f64 - start_x.get_untracked();
                         offset.set(clamp_swipe(start_offset.get_untracked() + dx));
                     }
                 }
-                on:pointerup=move |_| {
-                    if dragging.get_untracked() {
+                on:pointerup=move |ev: leptos::ev::PointerEvent| {
+                    if dragging.get_untracked()
+                        && active_pointer.get_untracked() == Some(ev.pointer_id())
+                    {
                         dragging.set(false);
+                        active_pointer.set(None);
                         let current = offset.get_untracked();
                         if current.abs() > 10.0 {
                             swiped.set(true);
@@ -287,9 +314,26 @@ pub fn SwipeRow(
                         offset.set(if snap_open(current) { -88.0 } else { 0.0 });
                     }
                 }
-                on:pointercancel=move |_| {
-                    dragging.set(false);
-                    offset.set(0.0);
+                on:pointercancel=move |ev: leptos::ev::PointerEvent| {
+                    if active_pointer.get_untracked() == Some(ev.pointer_id()) {
+                        dragging.set(false);
+                        active_pointer.set(None);
+                        // A cancelled drag returns to where it
+                        // started, open stays open, closed stays
+                        // closed.
+                        offset.set(start_offset.get_untracked());
+                    }
+                }
+                on:lostpointercapture=move |ev: leptos::ev::PointerEvent| {
+                    // Capture can end without pointerup (browser
+                    // gesture takeover). Never leave dragging on.
+                    if dragging.get_untracked()
+                        && active_pointer.get_untracked() == Some(ev.pointer_id())
+                    {
+                        dragging.set(false);
+                        active_pointer.set(None);
+                        offset.set(start_offset.get_untracked());
+                    }
                 }
             >
                 {children()}

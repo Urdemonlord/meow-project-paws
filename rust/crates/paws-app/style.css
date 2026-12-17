@@ -1897,10 +1897,14 @@ input, select, textarea { max-width: 100%; }
 
 /* Motion reel (17 Dec 2026): odometer, avatar fan-out, swipe
    actions, checkmark draw, drag lift, delete collapse, toast
-   stack, hero text decode (JS in motion.rs). Transform/opacity
-   only, paper #FAF7F2, accent #155DFC, radius 8. Skipped on
-   purpose: dark-mode wipe (light theme is forced) and carousel
-   depth (no carousel surface in Paws). */
+   stack, hero text decode (JS in motion.rs). Mostly transform
+   and opacity. Two small surfaces animate layout on purpose:
+   the avatar fan-out spread (margin and names width) and the
+   delete collapse (height and spacing, so the column closes
+   without a jump). The checkmark strokes paint. Paper #FAF7F2,
+   accent #155DFC, radius 8. Skipped on purpose: dark-mode wipe
+   (light theme is forced) and carousel depth (no carousel
+   surface in Paws). */
 .sr-only {
   position: absolute; width: 1px; height: 1px;
   overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
@@ -2004,15 +2008,14 @@ input, select, textarea { max-width: 100%; }
 /* Drag lift: the picked-up card rises and tilts; the column
    under the pointer tints. */
 .kanban-card {
-  transition: transform 160ms var(--ease-out), box-shadow 160ms var(--ease-out),
-    opacity 160ms var(--ease-out);
+  transition: transform 160ms var(--ease-out), opacity 160ms var(--ease-out);
 }
 .kanban-card.dragging {
   transform: rotate(2deg) scale(1.03);
   box-shadow: 0 12px 24px rgba(18, 18, 18, 0.18);
   opacity: 0.92; cursor: grabbing;
 }
-.kanban-col { transition: background-color 160ms var(--ease-out); }
+/* Column tint is instant paint, no background transition. */
 .kanban-col.drag-over { background: var(--accent-soft); }
 
 /* Delete collapse: card shrinks out before the store delete. */
@@ -2030,13 +2033,13 @@ input, select, textarea { max-width: 100%; }
 }
 
 /* Toast stack: newest in front, older ones scale back; hover or
-   keyboard focus spreads the stack so every Undo stays reachable. */
+   keyboard focus unscales the stack so every Undo stays
+   reachable. Gap stays fixed, spread is transform only. */
 .toast-stack {
   position: fixed; left: 50%; bottom: 24px; z-index: 110;
   transform: translateX(-50%);
   display: flex; flex-direction: column; gap: 8px;
   width: min(560px, 92vw);
-  transition: gap 240ms var(--ease-out);
 }
 .toast-stack:empty { display: none; }
 .toast-stack-item {
@@ -2046,7 +2049,6 @@ input, select, textarea { max-width: 100%; }
 }
 .toast-stack-item:nth-last-child(2) { transform: scale(0.97); opacity: 0.88; }
 .toast-stack-item:nth-last-child(3) { transform: scale(0.94); opacity: 0.75; }
-.toast-stack:hover, .toast-stack:focus-within { gap: 12px; }
 .toast-stack:hover .toast-stack-item,
 .toast-stack:focus-within .toast-stack-item { transform: scale(1); opacity: 1; }
 @keyframes paws-toast-in {
@@ -2064,10 +2066,10 @@ input, select, textarea { max-width: 100%; }
    odometer value); only the movement is removed. */
 @media (prefers-reduced-motion: reduce) {
   .odo-strip, .fan-item, .fan-names, .swipe-surface, .check-ring,
-  .check-mark, .kanban-card, .kanban-col, .toast-stack,
-  .toast-stack-item { transition: none; }
+  .check-mark, .kanban-card, .toast-stack-item { transition: none; }
   .kanban-card.collapsing, .toast-stack-item { animation: none; }
   .kanban-card.dragging { transform: none; }
-  .avatar-fanout.open .fan-item,
-  .avatar-fanout:focus-visible .fan-item { transform: none; }
+  .avatar-fanout.open .fan-item:nth-child(n),
+  .avatar-fanout:focus-visible .fan-item:nth-child(n),
+  .avatar-fanout:hover .fan-item:nth-child(n) { transform: none; }
 }

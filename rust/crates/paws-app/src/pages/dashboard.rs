@@ -398,7 +398,12 @@ pub fn Dashboard() -> impl IntoView {
                             // before the row leaves My Focus: hold the
                             // store update 450ms while the mark strokes
                             // in. Reduced motion completes at once.
+                            // Unchecking during that beat cancels it:
+                            // the generation moves on, so the delayed
+                            // finish sees a stale generation and does
+                            // not move the task to Done.
                             let completing = RwSignal::new(false);
+                            let complete_generation = RwSignal::new(0u32);
                             let complete = {
                                 let id = id.clone();
                                 move || {
@@ -406,31 +411,59 @@ pub fn Dashboard() -> impl IntoView {
                                         return;
                                     }
                                     completing.set(true);
+                                    let generation = complete_generation.get_untracked() + 1;
+                                    complete_generation.set(generation);
                                     let id = id.clone();
                                     let finish = move || {
-                                    let previous = store.with(|s| {
-                                        s.tasks()
-                                            .into_iter()
-                                            .find(|t| t.id == id)
-                                            .map(|t| (t.title, t.status))
-                                    });
-                                    store.update(|s| {
-                                        s.move_task(&id, TaskStatus::Done);
-                                    });
-                                    completing.set(false);
-                                    if let Some((title, status)) = previous {
-                                        undo_task.set(Some((id.clone(), title, status)));
-                                        let generation = undo_generation.get_untracked() + 1;
-                                        undo_generation.set(generation);
-                                        set_timeout(
-                                            move || {
-                                                if undo_generation.get_untracked() == generation {
-                                                    undo_task.set(None);
-                                                }
-                                            },
-                                            Duration::from_secs(6),
-                                        );
-                                    }
+                                        // A stale generation means the
+                                        // user unchecked during the
+                                        // beat. A disposed signal means
+                                        // they navigated away after
+                                        // checking: the completion
+                                        // still applies, only the undo
+                                        // bar is gone.
+                                        if let Some(current) =
+                                            complete_generation.try_get_untracked()
+                                        {
+                                            if current != generation {
+                                                return;
+                                            }
+                                        }
+                                        let previous = store.with(|s| {
+                                            s.tasks()
+                                                .into_iter()
+                                                .find(|t| t.id == id)
+                                                .map(|t| (t.title, t.status))
+                                        });
+                                        store.update(|s| {
+                                            s.move_task(&id, TaskStatus::Done);
+                                        });
+                                        completing.try_set(false);
+                                        if let Some((title, status)) = previous {
+                                            // try_set returns the value
+                                            // back only when disposed.
+                                            if undo_task
+                                                .try_set(Some((id.clone(), title, status)))
+                                                .is_none()
+                                            {
+                                                let generation = undo_generation
+                                                    .try_get_untracked()
+                                                    .unwrap_or(0)
+                                                    + 1;
+                                                undo_generation.try_set(generation);
+                                                set_timeout(
+                                                    move || {
+                                                        if undo_generation
+                                                            .try_get_untracked()
+                                                            == Some(generation)
+                                                        {
+                                                            undo_task.try_set(None);
+                                                        }
+                                                    },
+                                                    Duration::from_secs(6),
+                                                );
+                                            }
+                                        }
                                     };
                                     if reduced_motion() {
                                         finish();
@@ -440,6 +473,10 @@ pub fn Dashboard() -> impl IntoView {
                                 }
                             };
                             let complete_check = complete.clone();
+                            let checked = {
+                                let done = done.clone();
+                                move || done() || completing.get()
+                            };
                             let uncomplete_id = id.clone();
                             view! {
                                 <SwipeRow
@@ -452,14 +489,37 @@ pub fn Dashboard() -> impl IntoView {
                                             class="dash-check"
                                             type="checkbox"
                                             aria-label=label
-                                            prop:checked=done
+                                            prop:checked=checked
                                             on:change=move |ev| {
                                                 if event_target_checked(&ev) {
                                                     complete_check();
                                                 } else {
-                                                    store.update(|s| {
-                                                        s.move_task(&uncomplete_id, TaskStatus::Todo);
+                                                    // Cancel a pending
+                                                    // checkmark finish. Only
+                                                    // an already done task
+                                                    // reopens to Todo; a
+                                                    // cancelled pending
+                                                    // completion keeps its
+                                                    // status, InProgress and
+                                                    // Review included.
+                                                    complete_generation
+                                                        .update(|g| *g += 1);
+                                                    completing.set(false);
+                                                    let was_done = store.with(|s| {
+                                                        s.tasks().into_iter().any(|t| {
+                                                            t.id == uncomplete_id
+                                                                && t.status
+                                                                    == TaskStatus::Done
+                                                        })
                                                     });
+                                                    if was_done {
+                                                        store.update(|s| {
+                                                            s.move_task(
+                                                                &uncomplete_id,
+                                                                TaskStatus::Todo,
+                                                            );
+                                                        });
+                                                    }
                                                     undo_task.set(None);
                                                 }
                                             }

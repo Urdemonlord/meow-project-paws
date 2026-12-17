@@ -2256,7 +2256,7 @@ pub fn SlackShell(#[prop(default = false)] majelis: bool) -> impl IntoView {
                                     <span class="slack-header-meta">
                                         {format!("{} members · {thread_count} active threads · {worktrees} worktrees", MEMBERS.len())}
                                     </span>
-                                    
+
                                 </header>
                                 {if majelis {
                                     let (doing, done, first) = summary();
@@ -2631,9 +2631,6 @@ mod tests {
             trap_wrap_target(None, 0, false),
             TrapAction::StayInContainer
         );
-        assert_eq!(
-            trap_wrap_target(None, 0, true),
-            TrapAction::StayInContainer
-        );
+        assert_eq!(trap_wrap_target(None, 0, true), TrapAction::StayInContainer);
     }
 }

@@ -6,8 +6,8 @@ mod icons;
 mod markdown;
 mod motion;
 mod notifications;
-mod palette;
 mod pages;
+mod palette;
 mod sync;
 mod theme;
 

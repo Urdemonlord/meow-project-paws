@@ -35,9 +35,7 @@ fn risk_tone(risk: RiskLevel) -> &'static str {
 /// approval, agent and routine mail always does.
 fn consequence(id: &str) -> String {
     if let Some(draft) = id.strip_prefix("ap-social-") {
-        return format!(
-            "Draft {draft} will be published via Sebarin. This cannot be undone."
-        );
+        return format!("Draft {draft} will be published via Sebarin. This cannot be undone.");
     }
     if let Some(transfer) = id.strip_prefix("ap-zapsend-") {
         return format!(
@@ -45,9 +43,7 @@ fn consequence(id: &str) -> String {
         );
     }
     if let Some(mail) = id.strip_prefix("ap-mail-") {
-        return format!(
-            "Email {mail} will be sent via IRIS. This cannot be undone."
-        );
+        return format!("Email {mail} will be sent via IRIS. This cannot be undone.");
     }
     "This action will run and cannot be undone.".to_string()
 }
