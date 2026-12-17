@@ -2,6 +2,7 @@ use leptos::prelude::*;
 use leptos_router::hooks::use_navigate;
 use paws_core::{MemoryStore, Notification, NotificationTarget, WorkspaceStore};
 
+use crate::motion::OdometerNumber;
 use crate::components::{focus_selector, Icon};
 
 /// Target route for a notification, per the Phase 03 scope. Task and
@@ -186,7 +187,7 @@ pub fn NotificationsBell() -> impl IntoView {
             >
                 <Icon name="bell" size=18/>
                 <Show when=move || { unread() > 0 }>
-                    <span class="nav-badge nav-badge-notifications bell-badge" aria-hidden="true">{move || unread().to_string()}</span>
+                    <span class="nav-badge nav-badge-notifications bell-badge" aria-hidden="true"><OdometerNumber value=Signal::derive(unread)/></span>
                 </Show>
             </button>
             <Show when=move || open.get()>

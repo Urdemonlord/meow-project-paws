@@ -1894,3 +1894,180 @@ input, select, textarea { max-width: 100%; }
   .dash-table tr { border-bottom: 1px solid var(--border); padding: 8px 0; }
   .dash-table td { border-bottom: none; padding: 2px 0; }
 }
+
+/* Motion reel (17 Dec 2026): odometer, avatar fan-out, swipe
+   actions, checkmark draw, drag lift, delete collapse, toast
+   stack, hero text decode (JS in motion.rs). Transform/opacity
+   only, paper #FAF7F2, accent #155DFC, radius 8. Skipped on
+   purpose: dark-mode wipe (light theme is forced) and carousel
+   depth (no carousel surface in Paws). */
+.sr-only {
+  position: absolute; width: 1px; height: 1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+
+/* Number odometer: digit strips roll inside a 1em window. */
+.odometer {
+  display: inline-flex; height: 1em; overflow: hidden;
+  line-height: 1; font-variant-numeric: tabular-nums;
+  vertical-align: baseline;
+}
+.odo-digit { width: 0.62em; text-align: center; }
+.odo-strip {
+  display: flex; flex-direction: column;
+  transition: transform 600ms var(--ease-out);
+}
+.odo-strip > span { height: 1em; line-height: 1; }
+
+/* Avatar fan-out: overlap at rest, spread on hover/focus/tap. */
+.avatar-fanout {
+  display: inline-flex; align-items: center;
+  min-height: 44px; padding: 4px 8px 4px 14px;
+  background: transparent; border: none; border-radius: var(--radius-control);
+  color: var(--ink-2); font-size: 12px; font-weight: 600;
+}
+.fan-item {
+  display: inline-flex; margin-left: -10px;
+  transition: margin-left 240ms var(--ease-out), transform 240ms var(--ease-out);
+}
+.fan-item:first-child { margin-left: 0; }
+.fan-item img { border: 2px solid var(--paper); }
+.avatar-fanout.open .fan-item,
+.avatar-fanout:focus-visible .fan-item { margin-left: 4px; }
+.avatar-fanout.open .fan-item:first-child,
+.avatar-fanout:focus-visible .fan-item:first-child { margin-left: 0; }
+.avatar-fanout.open .fan-item:nth-child(odd),
+.avatar-fanout:focus-visible .fan-item:nth-child(odd) { transform: translateY(2px); }
+.avatar-fanout.open .fan-item:nth-child(even),
+.avatar-fanout:focus-visible .fan-item:nth-child(even) { transform: translateY(-3px); }
+@media (hover: hover) and (pointer: fine) {
+  .avatar-fanout:hover .fan-item { margin-left: 4px; }
+  .avatar-fanout:hover .fan-item:first-child { margin-left: 0; }
+  .avatar-fanout:hover .fan-item:nth-child(odd) { transform: translateY(2px); }
+  .avatar-fanout:hover .fan-item:nth-child(even) { transform: translateY(-3px); }
+  .avatar-fanout:hover .fan-names { max-width: 240px; opacity: 1; margin-left: 8px; }
+}
+.fan-names {
+  max-width: 0; opacity: 0; overflow: hidden; white-space: nowrap;
+  transition: max-width 240ms var(--ease-out), opacity 240ms var(--ease-out),
+    margin-left 240ms var(--ease-out);
+}
+.avatar-fanout.open .fan-names,
+.avatar-fanout:focus-visible .fan-names { max-width: 240px; opacity: 1; margin-left: 8px; }
+
+/* Swipe actions: one 88px action behind the row surface. */
+.swipe-row { position: relative; overflow: hidden; border-radius: var(--radius-card); }
+.swipe-row + .swipe-row { border-top: 1px solid var(--border); }
+.swipe-action {
+  position: absolute; right: 0; top: 0; bottom: 0; width: 88px;
+  min-height: 44px; border: none; border-radius: var(--radius-card);
+  background: var(--accent); color: #FFFFFF; font-weight: 700;
+}
+.swipe-surface {
+  position: relative; background: var(--surface);
+  touch-action: pan-y;
+  transition: transform 220ms var(--ease-out);
+}
+.swipe-row.dragging .swipe-surface { transition: none; }
+
+/* Checkmark draw: ring fills, then the mark strokes in. The
+   native checkbox keeps the 44px hit area and keyboard state. */
+.check-draw {
+  position: relative; display: inline-grid; place-content: center;
+  width: 44px; height: 44px; flex-shrink: 0; cursor: pointer;
+}
+.check-draw .dash-check {
+  position: absolute; inset: 0; width: 44px; height: 44px;
+  margin: 0; opacity: 0; cursor: pointer;
+}
+.check-draw .dash-check::before,
+.check-draw .dash-check::after { content: none; }
+.check-svg { width: 24px; height: 24px; pointer-events: none; }
+.check-ring {
+  fill: var(--surface); stroke: var(--border-control); stroke-width: 2;
+  transition: fill 180ms var(--ease-out), stroke 180ms var(--ease-out);
+}
+.check-mark {
+  fill: none; stroke: #FFFFFF; stroke-width: 2.5;
+  stroke-linecap: round; stroke-linejoin: round;
+  stroke-dasharray: 14; stroke-dashoffset: 14;
+  transition: stroke-dashoffset 300ms var(--ease-out) 60ms;
+}
+.check-draw .dash-check:checked + .check-svg .check-ring {
+  fill: var(--accent); stroke: var(--accent);
+}
+.check-draw .dash-check:checked + .check-svg .check-mark { stroke-dashoffset: 0; }
+.check-draw .dash-check:focus-visible + .check-svg {
+  outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 50%;
+}
+
+/* Drag lift: the picked-up card rises and tilts; the column
+   under the pointer tints. */
+.kanban-card {
+  transition: transform 160ms var(--ease-out), box-shadow 160ms var(--ease-out),
+    opacity 160ms var(--ease-out);
+}
+.kanban-card.dragging {
+  transform: rotate(2deg) scale(1.03);
+  box-shadow: 0 12px 24px rgba(18, 18, 18, 0.18);
+  opacity: 0.92; cursor: grabbing;
+}
+.kanban-col { transition: background-color 160ms var(--ease-out); }
+.kanban-col.drag-over { background: var(--accent-soft); }
+
+/* Delete collapse: card shrinks out before the store delete. */
+.kanban-card.collapsing {
+  overflow: hidden; pointer-events: none;
+  animation: paws-collapse 300ms var(--ease-in-out) forwards;
+}
+@keyframes paws-collapse {
+  from { opacity: 1; max-height: 220px; }
+  to {
+    opacity: 0; max-height: 0; padding-top: 0; padding-bottom: 0;
+    margin-bottom: -8px; border-width: 0;
+    transform: translateX(12px) scale(0.98);
+  }
+}
+
+/* Toast stack: newest in front, older ones scale back; hover or
+   keyboard focus spreads the stack so every Undo stays reachable. */
+.toast-stack {
+  position: fixed; left: 50%; bottom: 24px; z-index: 110;
+  transform: translateX(-50%);
+  display: flex; flex-direction: column; gap: 8px;
+  width: min(560px, 92vw);
+  transition: gap 240ms var(--ease-out);
+}
+.toast-stack:empty { display: none; }
+.toast-stack-item {
+  position: static; transform: none; width: 100%; max-width: none;
+  animation: paws-toast-in 320ms var(--ease-out) both;
+  transition: transform 240ms var(--ease-out), opacity 240ms var(--ease-out);
+}
+.toast-stack-item:nth-last-child(2) { transform: scale(0.97); opacity: 0.88; }
+.toast-stack-item:nth-last-child(3) { transform: scale(0.94); opacity: 0.75; }
+.toast-stack:hover, .toast-stack:focus-within { gap: 12px; }
+.toast-stack:hover .toast-stack-item,
+.toast-stack:focus-within .toast-stack-item { transform: scale(1); opacity: 1; }
+@keyframes paws-toast-in {
+  from { opacity: 0; transform: translateY(16px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@media (max-width: 768px) {
+  .toast-stack {
+    bottom: calc(16px + var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* Reduced motion: every reel transition stops. State changes
+   still apply at once (fan-out names, swipe offset, checkmark,
+   odometer value); only the movement is removed. */
+@media (prefers-reduced-motion: reduce) {
+  .odo-strip, .fan-item, .fan-names, .swipe-surface, .check-ring,
+  .check-mark, .kanban-card, .kanban-col, .toast-stack,
+  .toast-stack-item { transition: none; }
+  .kanban-card.collapsing, .toast-stack-item { animation: none; }
+  .kanban-card.dragging { transform: none; }
+  .avatar-fanout.open .fan-item,
+  .avatar-fanout:focus-visible .fan-item { transform: none; }
+}

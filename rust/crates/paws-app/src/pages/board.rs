@@ -11,6 +11,8 @@ use crate::components::{
     PawsTableRow, PawsTabs, PawsTabsContent, PawsTabsList, PawsTabsTrigger, PawsTextarea,
 };
 use crate::markdown::render_markdown_simple;
+use crate::motion::reduced_motion;
+use std::time::Duration;
 
 /// The four kanban columns, in order.
 const COLUMNS: [(TaskStatus, &str); 4] = [
@@ -391,6 +393,11 @@ pub fn BoardPage() -> impl IntoView {
     // of the DataTransfer payload: leptos 0.8 does not enable the
     // web-sys DataTransfer feature, so ev.data_transfer() is unavailable.
     let dragged = RwSignal::new(None::<String>);
+    // Task whose card is collapsing after a confirmed delete. The
+    // store delete lands when the collapse finishes, so the card
+    // shrinks out instead of vanishing. Reduced motion deletes at
+    // once, no collapse.
+    let collapsing = RwSignal::new(None::<String>);
     let drag_over = RwSignal::new(None::<TaskStatus>);
     let show_new = RwSignal::new(false);
     let desc_editing = RwSignal::new(false);
@@ -534,6 +541,7 @@ pub fn BoardPage() -> impl IntoView {
                             view! {
                                 <section
                                     class="kanban-col"
+                                    class:drag-over=move || drag_over.get() == Some(status)
                                     style=move || col_style()
                                     on:dragover=move |ev| {
                                         ev.prevent_default();
@@ -560,10 +568,14 @@ pub fn BoardPage() -> impl IntoView {
                                             let key_id = task.id.clone();
                                             let card_label = format!("Open task {}", task.title);
                                             let drag_id = task.id.clone();
+                                            let lift_id = task.id.clone();
+                                            let collapse_id = task.id.clone();
                                             let Task { title, tag, assignee, due, priority, .. } = task;
                                             view! {
                                                 <article
                                                     class="kanban-card"
+                                                    class:dragging=move || dragged.get().as_deref() == Some(lift_id.as_str())
+                                                    class:collapsing=move || collapsing.get().as_deref() == Some(collapse_id.as_str())
                                                     draggable="true"
                                                     tabindex="0"
                                                     role="button"
@@ -1359,9 +1371,20 @@ pub fn BoardPage() -> impl IntoView {
                 confirm_label="Delete"
                 on_confirm=Callback::new(move |_| {
                     if let Some(id) = delete_target.get() {
-                        store.update(|s| { s.delete_task(&id); });
                         selected.set(None);
                         delete_target.set(None);
+                        if reduced_motion() {
+                            store.update(|s| { s.delete_task(&id); });
+                        } else {
+                            collapsing.set(Some(id.clone()));
+                            set_timeout(
+                                move || {
+                                    store.update(|s| { s.delete_task(&id); });
+                                    collapsing.set(None);
+                                },
+                                Duration::from_millis(300),
+                            );
+                        }
                     }
                 })
             />

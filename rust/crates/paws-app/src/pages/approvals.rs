@@ -62,7 +62,7 @@ fn consequence(id: &str) -> String {
 pub fn ApprovalsPage() -> impl IntoView {
     let store = use_context::<RwSignal<MemoryStore>>().expect("store context");
     // Id awaiting confirmation in the modal, if any, plus a
-    // sequence number bumped on every "Setujui" click. The modal
+    // sequence number bumped on every "Approve" click. The modal
     // is rebuilt whenever this signal changes (see below), which
     // is what makes reopening work around the singlestage 0.4.1
     // gap: closing the native <dialog> with Esc or a backdrop
@@ -75,8 +75,11 @@ pub fn ApprovalsPage() -> impl IntoView {
     // setujui) reset it; Esc/backdrop closes do not, which is
     // why the rebuild above exists.
     let confirm_show = RwSignal::new(false);
-    // Last decided item, for the undo toast: (id, was_approved).
-    let last_decision = RwSignal::new(None::<(String, bool)>);
+    // Decided items for the undo toast stack, oldest first:
+    // (sequence, id, was_approved). At most three stack; deciding
+    // a fourth drops the oldest toast, never the decision itself.
+    let decisions = RwSignal::new(Vec::<(u64, String, bool)>::new());
+    let decision_seq = RwSignal::new(0u64);
 
     // Phase 20 (D3): the Policy rule form. The rules were
     // read-only in the UI until now (pol10 had to be added
@@ -169,7 +172,14 @@ pub fn ApprovalsPage() -> impl IntoView {
         store.update(|s| {
             s.decide_approval(&id, approved);
         });
-        last_decision.set(Some((id, approved)));
+        let seq = decision_seq.get_untracked() + 1;
+        decision_seq.set(seq);
+        decisions.update(|stack| {
+            stack.push((seq, id, approved));
+            while stack.len() > 3 {
+                stack.remove(0);
+            }
+        });
         confirming.set(None);
     };
 
@@ -191,7 +201,7 @@ pub fn ApprovalsPage() -> impl IntoView {
                     <PawsInput value=form_tool placeholder="Tool, e.g. send_mail" aria_label="Tool".to_string()/>
                     <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                         <div style="flex: 1; min-width: 140px;">
-                            <PawsSelect value=form_effect options=Signal::derive(move || vec![("Allow".to_string(), "Izinkan".to_string()), ("Deny".to_string(), "Reject".to_string())]) aria_label="Effect".to_string()/>
+                            <PawsSelect value=form_effect options=Signal::derive(move || vec![("Allow".to_string(), "Allow".to_string()), ("Deny".to_string(), "Reject".to_string())]) aria_label="Effect".to_string()/>
                         </div>
                         <div style="flex: 1; min-width: 140px;">
                             <PawsSelect value=form_initiator options=Signal::derive(move || vec![("".to_string(), "All triggers".to_string()), ("Person".to_string(), "person".to_string()), ("Routine".to_string(), "routine".to_string()), ("Agent".to_string(), "agent".to_string())]) aria_label="Trigger".to_string()/>
@@ -345,7 +355,7 @@ pub fn ApprovalsPage() -> impl IntoView {
                                         let seq = confirm_seq.get_untracked();
                                         confirming.set(Some((id_approve.clone(), seq)));
                                         confirm_show.set(true);
-                                    })>"Setujui"</PawsButton>
+                                    })>"Approve"</PawsButton>
                                     <PawsButton variant="secondary" on_click=Callback::new(move |_| decide(id_reject.clone(), false))>"Reject"</PawsButton>
                                     <PawsButton variant="secondary" on_click=Callback::new(move |_| {
                                         let cmd = approval.command.clone();
@@ -376,7 +386,7 @@ pub fn ApprovalsPage() -> impl IntoView {
                 // dialog always mounts fresh with `show` true (see
                 // the note on `confirming` above). The dialog's
                 // own buttons reset `show`; Esc/backdrop closes
-                // leave it true, and the next "Setujui" click
+                // leave it true, and the next "Approve" click
                 // bumps the sequence, which rebuilds this block.
                 let Some((id, _)) = confirming.get() else {
                     return view! { <></> }.into_any();
@@ -385,7 +395,7 @@ pub fn ApprovalsPage() -> impl IntoView {
                 match approval {
                     Some(item) => {
                         let confirm_id = item.id.clone();
-                        let title = format!("Setujui: {}?", item.title);
+                        let title = format!("Approve: {}?", item.title);
                         let body = consequence(&item.id);
                         view! {
                             <PawsDialog
@@ -402,22 +412,28 @@ pub fn ApprovalsPage() -> impl IntoView {
                 }
             }}
 
-            <Show when=move || last_decision.get().is_some() fallback=|| ()>
-                <div class="toast" role="status" aria-live="polite">
-                    {move || {
-                        let (id, approved) = last_decision.get().unwrap_or_default();
-                        let label = if approved { "Disetujui." } else { "Ditolak." };
+            <div class="toast-stack" aria-live="polite">
+                <For
+                    each=move || decisions.get()
+                    key=|(seq, _, _)| *seq
+                    children=move |(seq, id, approved)| {
+                        let label = if approved { "Approved." } else { "Rejected." };
+                        let undo_id = id.clone();
                         view! {
-                            <span style="flex: 1;">{label} " Keputusan tercatat di riwayat."</span>
-                            <button class="btn" on:click=move |_| {
-                                store.update(|s| { s.undo_approval(&id); });
-                                last_decision.set(None);
-                            }>"Urungkan"</button>
-                            <button class="btn" on:click=move |_| last_decision.set(None)>"Close"</button>
+                            <div class="toast toast-stack-item" role="status">
+                                <span style="flex: 1;">{label} " Decision saved to history."</span>
+                                <button class="btn" on:click=move |_| {
+                                    store.update(|s| { s.undo_approval(&undo_id); });
+                                    decisions.update(|stack| stack.retain(|(s, _, _)| *s != seq));
+                                }>"Undo"</button>
+                                <button class="btn" on:click=move |_| {
+                                    decisions.update(|stack| stack.retain(|(s, _, _)| *s != seq));
+                                }>"Close"</button>
+                            </div>
                         }
-                    }}
-                </div>
-            </Show>
+                    }
+                />
+            </div>
 
             <PawsCard>
                 <PawsCardHeader>

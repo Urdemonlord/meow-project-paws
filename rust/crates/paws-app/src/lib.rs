@@ -4,6 +4,7 @@ mod components;
 mod data;
 mod icons;
 mod markdown;
+mod motion;
 mod notifications;
 mod palette;
 mod pages;

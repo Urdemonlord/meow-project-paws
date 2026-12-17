@@ -12,6 +12,7 @@ use crate::app::{NowMs, PaletteOpen, SessionUser, SseConnected};
 use crate::data::MEMBERS;
 use crate::icons::icon_svg;
 use crate::markdown::render_message_markdown;
+use crate::motion::OdometerNumber;
 use crate::notifications::NotificationsBell;
 use crate::sync;
 // Phase 18: singlestage components, aliased so they never clash with
@@ -778,7 +779,7 @@ pub fn Sidebar(drawer: RwSignal<bool>, load_state: RwSignal<&'static str>) -> im
                     <a href="/tasks" aria-label=tasks_label aria-current=move || (nav_active(&pathname(), "tasks") && current_owner(narrow.get(), true) == "sidebar").then_some("page") on:click=close>
                         <Icon name="check-square" size=16/><span>"Tasks"</span>
                         <Show when=move || tasks_badge() != 0 fallback=|| ()>
-                            <span class="nav-badge nav-badge-tasks" aria-hidden="true">{move || tasks_badge().to_string()}</span>
+                            <span class="nav-badge nav-badge-tasks" aria-hidden="true"><OdometerNumber value=Signal::derive(tasks_badge)/></span>
                         </Show>
                     </a>
                 </div>
@@ -786,7 +787,7 @@ pub fn Sidebar(drawer: RwSignal<bool>, load_state: RwSignal<&'static str>) -> im
                     <a href="/notifications" aria-label=notifications_label aria-current=move || (nav_active(&pathname(), "notifications") && !narrow.get()).then_some("page") on:click=close>
                         <Icon name="bell" size=16/><span>"Notifications"</span>
                         <Show when=move || notifications_badge() != 0 fallback=|| ()>
-                            <span class="nav-badge nav-badge-notifications" aria-hidden="true">{move || notifications_badge().to_string()}</span>
+                            <span class="nav-badge nav-badge-notifications" aria-hidden="true"><OdometerNumber value=Signal::derive(notifications_badge)/></span>
                         </Show>
                     </a>
                 </div>
@@ -805,7 +806,7 @@ pub fn Sidebar(drawer: RwSignal<bool>, load_state: RwSignal<&'static str>) -> im
                 <a href="/approvals" class:active=move || is_active(&pathname(), "/approvals") aria-label=approvals_label on:click=close>
                     <Icon name="square-check-big" size=16/><span>"Approvals"</span>
                     <Show when=move || approvals_badge() != 0 fallback=|| ()>
-                        <span class="nav-badge nav-badge-tasks" aria-hidden="true">{move || approvals_badge().to_string()}</span>
+                        <span class="nav-badge nav-badge-tasks" aria-hidden="true"><OdometerNumber value=Signal::derive(approvals_badge)/></span>
                     </Show>
                 </a>
                 <a href="/routines" class:active=move || is_active(&pathname(), "/routines") on:click=close><Icon name="clock" size=16/><span>"Routines"</span></a>
@@ -851,7 +852,7 @@ pub fn Sidebar(drawer: RwSignal<bool>, load_state: RwSignal<&'static str>) -> im
                 <span class="bottom-nav-icon">
                     <Icon name="check-square" size=20/>
                     <Show when=move || tasks_badge() != 0 fallback=|| ()>
-                        <span class="nav-badge nav-badge-tasks bottom-nav-badge" aria-hidden="true">{move || tasks_badge().to_string()}</span>
+                        <span class="nav-badge nav-badge-tasks bottom-nav-badge" aria-hidden="true"><OdometerNumber value=Signal::derive(tasks_badge)/></span>
                     </Show>
                 </span>
                 <span>"Tasks"</span>
