@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use crate::app::{SessionUser, SseConnected};
 use crate::components::{active_project_id, assignee_is_session, session_identity, Icon};
+use crate::motion::{reduced_motion, AvatarFanout, DecodeText, OdometerNumber, SwipeRow};
 
 /// Hero button label. With no project the button goes to Projects,
 /// so it must not promise a project to continue.
@@ -79,6 +80,15 @@ pub fn Dashboard() -> impl IntoView {
         })
     };
     let documents = move || store.with(|s| s.documents().len());
+    // Real members for the hero avatar fan-out.
+    let members = move || {
+        store.with(|s| {
+            s.members()
+                .into_iter()
+                .map(|m| (m.id.to_string(), m.name.to_string()))
+                .collect::<Vec<_>>()
+        })
+    };
 
     // Continue Working: real projects with their real open-task
     // count. The store has no project updated-at field, so order is
@@ -183,8 +193,9 @@ pub fn Dashboard() -> impl IntoView {
             <section class="dash-hero">
                 <div class="dash-hero-text">
                     <p class="dash-welcome">"Welcome back,"</p>
-                    <h2 class="dash-name">{move || format!("{}.", display_name())}</h2>
+                    <h2 class="dash-name"><DecodeText text=Signal::derive(move || format!("{}.", display_name()))/></h2>
                     <p class="dash-sub">"Let's continue your work today."</p>
+                    <AvatarFanout members=Signal::derive(members)/>
                     <A href=continue_href attr:class="btn btn-primary dash-continue">
                         <Icon name="play" size=18/><span>{move || continue_label(!is_empty())}</span>
                     </A>
@@ -219,28 +230,28 @@ pub fn Dashboard() -> impl IntoView {
                         <span class="stat-icon stat-icon-projects"><Icon name="folder" size=22/></span>
                         <span>"Active Projects"</span>
                     </div>
-                    <p class="stat-value">{move || active_projects().to_string()}</p>
+                    <p class="stat-value"><OdometerNumber value=Signal::derive(active_projects)/></p>
                 </div>
                 <div class="stat-card">
                     <div class="stat-head">
                         <span class="stat-icon stat-icon-tasks"><Icon name="check" size=20/></span>
                         <span>"Completed Tasks"</span>
                     </div>
-                    <p class="stat-value">{move || completed_tasks().to_string()}</p>
+                    <p class="stat-value"><OdometerNumber value=Signal::derive(completed_tasks)/></p>
                 </div>
                 <div class="stat-card">
                     <div class="stat-head">
                         <span class="stat-icon stat-icon-agents"><Icon name="bot" size=22/></span>
                         <span>"Active Agents"</span>
                     </div>
-                    <p class="stat-value">{move || active_agents().to_string()}</p>
+                    <p class="stat-value"><OdometerNumber value=Signal::derive(active_agents)/></p>
                 </div>
                 <div class="stat-card">
                     <div class="stat-head">
                         <span class="stat-icon stat-icon-documents"><Icon name="file-text" size=22/></span>
                         <span>"Documents"</span>
                     </div>
-                    <p class="stat-value">{move || documents().to_string()}</p>
+                    <p class="stat-value"><OdometerNumber value=Signal::derive(documents)/></p>
                 </div>
             </section>
 
@@ -379,50 +390,91 @@ pub fn Dashboard() -> impl IntoView {
                             };
                             let title = move || current().title;
                             let done_class = done.clone();
-                            view! {
-                                <div class="dash-row">
-                                    <input
-                                        class="dash-check"
-                                        type="checkbox"
-                                        aria-label=label
-                                        prop:checked=done
-                                        on:change=move |ev| {
-                                            let checked = event_target_checked(&ev);
-                                            if checked {
-                                                let previous = store.with(|s| {
-                                                    s.tasks()
-                                                        .into_iter()
-                                                        .find(|t| t.id == id)
-                                                        .map(|t| (t.title, t.status))
-                                                });
-                                                store.update(|s| {
-                                                    s.move_task(&id, TaskStatus::Done);
-                                                });
-                                                if let Some((title, status)) = previous {
-                                                    undo_task.set(Some((id.clone(), title, status)));
-                                                    let generation = undo_generation.get_untracked() + 1;
-                                                    undo_generation.set(generation);
-                                                    set_timeout(
-                                                        move || {
-                                                            if undo_generation.get_untracked() == generation {
-                                                                undo_task.set(None);
-                                                            }
-                                                        },
-                                                        Duration::from_secs(6),
-                                                    );
+                            let done_check = done.clone();
+                            // One complete path for the checkbox and
+                            // the swipe action, so undo behaves the
+                            // same however the task was finished.
+                            // The checkmark draw needs a visible beat
+                            // before the row leaves My Focus: hold the
+                            // store update 450ms while the mark strokes
+                            // in. Reduced motion completes at once.
+                            let completing = RwSignal::new(false);
+                            let complete = {
+                                let id = id.clone();
+                                move || {
+                                    if completing.get_untracked() {
+                                        return;
+                                    }
+                                    completing.set(true);
+                                    let id = id.clone();
+                                    let finish = move || {
+                                    let previous = store.with(|s| {
+                                        s.tasks()
+                                            .into_iter()
+                                            .find(|t| t.id == id)
+                                            .map(|t| (t.title, t.status))
+                                    });
+                                    store.update(|s| {
+                                        s.move_task(&id, TaskStatus::Done);
+                                    });
+                                    completing.set(false);
+                                    if let Some((title, status)) = previous {
+                                        undo_task.set(Some((id.clone(), title, status)));
+                                        let generation = undo_generation.get_untracked() + 1;
+                                        undo_generation.set(generation);
+                                        set_timeout(
+                                            move || {
+                                                if undo_generation.get_untracked() == generation {
+                                                    undo_task.set(None);
                                                 }
-                                            } else {
-                                                store.update(|s| {
-                                                    s.move_task(&id, TaskStatus::Todo);
-                                                });
-                                                undo_task.set(None);
+                                            },
+                                            Duration::from_secs(6),
+                                        );
+                                    }
+                                    };
+                                    if reduced_motion() {
+                                        finish();
+                                    } else {
+                                        set_timeout(finish, Duration::from_millis(450));
+                                    }
+                                }
+                            };
+                            let complete_check = complete.clone();
+                            let uncomplete_id = id.clone();
+                            view! {
+                                <SwipeRow
+                                    action_label="Done".to_string()
+                                    on_action=Callback::new(move |_| complete())
+                                >
+                                <div class="dash-row">
+                                    <label class="check-draw">
+                                        <input
+                                            class="dash-check"
+                                            type="checkbox"
+                                            aria-label=label
+                                            prop:checked=done
+                                            on:change=move |ev| {
+                                                if event_target_checked(&ev) {
+                                                    complete_check();
+                                                } else {
+                                                    store.update(|s| {
+                                                        s.move_task(&uncomplete_id, TaskStatus::Todo);
+                                                    });
+                                                    undo_task.set(None);
+                                                }
                                             }
-                                        }
-                                    />
+                                        />
+                                        <svg class="check-svg" viewBox="0 0 24 24" aria-hidden="true">
+                                            <circle class="check-ring" cx="12" cy="12" r="10"/>
+                                            <path class="check-mark" d="M7 12.5 L10.5 16 L17 8.5"/>
+                                        </svg>
+                                        <span class="sr-only">{move || if done_check() { "Done" } else { "Not done" }}</span>
+                                    </label>
                                     <div class="dash-row-main">
                                         <p class="dash-row-title" class:done=done_class><A href=href>{title}</A></p>
                                     </div>
                                 </div>
+                                </SwipeRow>
                             }
                         }
                     />
