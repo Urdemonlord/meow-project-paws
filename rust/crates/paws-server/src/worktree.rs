@@ -75,7 +75,9 @@ fn run_cmd_inner(
     cwd: Option<&Path>,
     timeout: Duration,
 ) -> Result<CmdOutput, String> {
-    let mut child = Command::new(program)
+    let mut cmd = Command::new(program);
+    crate::child_env::apply_std(&mut cmd, &[]);
+    let mut child = cmd
         .args(args)
         .current_dir(cwd.unwrap_or_else(|| Path::new(".")))
         .stdout(Stdio::piped())

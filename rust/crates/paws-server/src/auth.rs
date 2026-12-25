@@ -98,13 +98,14 @@ pub fn verify_cookie(secret: &[u8], value: &str) -> Option<String> {
     Some(token.to_string())
 }
 
-/// The `Set-Cookie` header for a fresh session: HttpOnly, same-site
-/// lax, path `/`, 30 days. No `Secure` flag: Paws serves plain HTTP
-/// on localhost in this phase, and `Secure` would drop the cookie
-/// there. Revisit when the public domain lands.
+/// The `Set-Cookie` header for a fresh session: HttpOnly, Secure,
+/// same-site lax, path `/`, 30 days. The public domain is live, so
+/// Secure is on. Browsers also accept Secure cookies on
+/// http://localhost, which they treat as a secure context, so
+/// local development keeps working.
 pub fn set_cookie_header(secret: &[u8], token: &str) -> HeaderValue {
     let value = format!(
-        "{COOKIE_NAME}={}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_TTL_SECS}",
+        "{COOKIE_NAME}={}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age={SESSION_TTL_SECS}",
         cookie_value(secret, token)
     );
     HeaderValue::from_str(&value).expect("cookie header")
@@ -112,7 +113,7 @@ pub fn set_cookie_header(secret: &[u8], token: &str) -> HeaderValue {
 
 /// Expire the session cookie.
 pub fn clear_cookie_header() -> HeaderValue {
-    let value = format!("{COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0");
+    let value = format!("{COOKIE_NAME}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0");
     HeaderValue::from_str(&value).expect("cookie header")
 }
 
@@ -314,6 +315,19 @@ mod tests {
         // Logout deletes the session.
         delete_session(&pool, &token).await.unwrap();
         assert!(validate_token(&pool, &token).await.is_none());
+    }
+
+    #[test]
+    fn session_cookie_is_secure() {
+        let secret = test_secret();
+        let set = set_cookie_header(&secret, "token-123");
+        let set = set.to_str().unwrap();
+        assert!(set.contains("; Secure;"), "{set}");
+        assert!(set.contains("HttpOnly"), "{set}");
+        let clear = clear_cookie_header();
+        let clear = clear.to_str().unwrap();
+        assert!(clear.contains("; Secure;"), "{clear}");
+        assert!(clear.contains("Max-Age=0"), "{clear}");
     }
 
     #[test]

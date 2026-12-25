@@ -84,6 +84,7 @@ pub async fn probe_connection(conn: &AgentConnection) -> ProbeResult {
         };
     };
     let mut cmd = Command::new(cli);
+    crate::child_env::apply_tokio(&mut cmd, &[]);
     cmd.arg("--version");
     // Explicit null stdin: a CLI that reads stdin (like an ACP
     // agent waiting for a handshake) must not hang the probe
@@ -261,9 +262,10 @@ async fn test_acp(
     extra_env: &[(String, String)],
     cwd: &Path,
 ) -> Result<String, String> {
-    let mut child = Command::new(cli)
+    let mut cmd = Command::new(cli);
+    crate::child_env::apply_tokio(&mut cmd, extra_env);
+    let mut child = cmd
         .args(args)
-        .envs(extra_env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
