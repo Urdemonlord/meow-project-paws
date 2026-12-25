@@ -182,21 +182,9 @@ pub fn child_env(extra_env: &[(String, String)]) -> Vec<(String, String)> {
     build_env(utf8_pairs(std::env::vars_os()), extra_env)
 }
 
-/// The git/gh helper env for this server process.
-pub fn git_child_env() -> Vec<(String, String)> {
-    build_git_env(utf8_pairs(std::env::vars_os()), &[])
-}
-
 /// Clear a tokio command's environment and apply the
 /// allowlist plus `extra_env`.
 pub fn apply_tokio(cmd: &mut tokio::process::Command, extra_env: &[(String, String)]) {
-    cmd.env_clear();
-    cmd.envs(child_env(extra_env));
-}
-
-/// Clear a std command's environment and apply the
-/// allowlist plus `extra_env`.
-pub fn apply_std(cmd: &mut std::process::Command, extra_env: &[(String, String)]) {
     cmd.env_clear();
     cmd.envs(child_env(extra_env));
 }
@@ -434,7 +422,7 @@ mod tests {
         assert!(!env.iter().any(|(k, _)| k == "HOME"));
     }
 
-    /// End to end: a real child spawned through `apply_std`
+    /// End to end: a real child spawned with `child_env`
     /// sees the allowlist and the account env, and does not
     /// see a server-style variable set on this process.
     #[test]
@@ -446,7 +434,8 @@ mod tests {
         )];
         let mut cmd = std::process::Command::new("/bin/sh");
         cmd.arg("-c").arg("env");
-        apply_std(&mut cmd, &extra);
+        cmd.env_clear();
+        cmd.envs(child_env(&extra));
         let out = cmd.output().expect("spawn sh");
         std::env::remove_var("PAWS_SESSION_SECRET");
         let text = String::from_utf8_lossy(&out.stdout);
