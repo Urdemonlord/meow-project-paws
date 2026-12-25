@@ -218,11 +218,18 @@ fn is_git_helper_program(program: &std::ffi::OsStr) -> bool {
 /// bug cannot hand git credentials to an arbitrary binary.
 /// Only `worktree.rs` may call this.
 pub fn apply_std_git(cmd: &mut std::process::Command) {
+    apply_std_git_with_parent(cmd, utf8_pairs(std::env::vars_os()));
+}
+
+/// `apply_std_git` with the parent env injected, so tests do
+/// not mutate the process environment (parallel tests race
+/// on `set_var`).
+fn apply_std_git_with_parent(cmd: &mut std::process::Command, parent: Vec<(String, String)>) {
     cmd.env_clear();
     if is_git_helper_program(cmd.get_program()) {
-        cmd.envs(git_child_env());
+        cmd.envs(build_git_env(parent, &[]));
     } else {
-        cmd.envs(child_env(&[]));
+        cmd.envs(build_env(parent, &[]));
     }
 }
 
@@ -364,17 +371,26 @@ mod tests {
                 "{program}"
             );
         }
-        // End to end on the command object: a non-git program
-        // routed through apply_std_git gets no git auth keys.
-        std::env::set_var("GH_TOKEN", "must-not-reach-sleep");
-        let mut cmd = std::process::Command::new("sleep");
-        apply_std_git(&mut cmd);
-        let keys: Vec<String> = cmd
-            .get_envs()
-            .filter_map(|(k, _)| k.to_str().map(str::to_string))
-            .collect();
-        std::env::remove_var("GH_TOKEN");
+        // End to end on the command object, parent env
+        // injected: a non-git program routed through the git
+        // helper path gets no git auth keys, git itself does.
+        let parent = vec![
+            ("PATH".to_string(), "/usr/bin".to_string()),
+            ("GH_TOKEN".to_string(), "must-not-reach-sleep".to_string()),
+        ];
+        let env_keys = |cmd: &std::process::Command| -> Vec<String> {
+            cmd.get_envs()
+                .filter_map(|(k, _)| k.to_str().map(str::to_string))
+                .collect()
+        };
+        let mut sleep = std::process::Command::new("sleep");
+        apply_std_git_with_parent(&mut sleep, parent.clone());
+        let keys = env_keys(&sleep);
         assert!(!keys.iter().any(|k| k == "GH_TOKEN"), "{keys:?}");
+        let mut git = std::process::Command::new("git");
+        apply_std_git_with_parent(&mut git, parent);
+        let keys = env_keys(&git);
+        assert!(keys.iter().any(|k| k == "GH_TOKEN"), "{keys:?}");
     }
 
     #[test]
