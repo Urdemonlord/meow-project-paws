@@ -99,10 +99,13 @@ pub fn verify_cookie(secret: &[u8], value: &str) -> Option<String> {
 }
 
 /// The `Set-Cookie` header for a fresh session: HttpOnly, Secure,
-/// same-site lax, path `/`, 30 days. The public domain is live, so
-/// Secure is on. Browsers also accept Secure cookies on
-/// http://localhost, which they treat as a secure context, so
-/// local development keeps working.
+/// same-site lax, path `/`, 30 days. Production is HTTPS only
+/// (paws.meowlabs.id), so Secure is unconditional. Browsers also
+/// accept Secure cookies on http://localhost, which they treat
+/// as a secure context, so local development keeps working.
+/// Plain HTTP on a non-localhost host (LAN IP, Tailscale http)
+/// can no longer log in: the browser drops the cookie there.
+/// That is the accepted cost of the unconditional flag.
 pub fn set_cookie_header(secret: &[u8], token: &str) -> HeaderValue {
     let value = format!(
         "{COOKIE_NAME}={}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age={SESSION_TTL_SECS}",
