@@ -55,7 +55,14 @@ const ALLOWLIST: &[&str] = &[
 /// as userinfo (`http://user:pass@host:8080`). The userinfo is
 /// stripped before the value reaches any child. NO_PROXY is a
 /// host list, not a URL, so it passes as-is.
-const PROXY_URL_KEYS: &[&str] = &["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"];
+const PROXY_URL_KEYS: &[&str] = &[
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+];
 
 /// Extra parent keys only the git/gh helper may inherit, so a
 /// deployment that authenticates through env or ssh-agent
@@ -194,11 +201,29 @@ pub fn apply_std(cmd: &mut std::process::Command, extra_env: &[(String, String)]
     cmd.envs(child_env(extra_env));
 }
 
+/// True only for the git and gh programs, by file name, so
+/// `/usr/bin/git` counts and `sleep` or `git-credential-x`
+/// do not.
+fn is_git_helper_program(program: &std::ffi::OsStr) -> bool {
+    let name = std::path::Path::new(program)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("");
+    matches!(name, "git" | "gh" | "git.exe" | "gh.exe")
+}
+
 /// Clear a std command's environment and apply the git/gh
-/// helper allowlist. Only `worktree.rs` may call this.
+/// helper allowlist. Narrowed to the git and gh programs:
+/// any other program gets the plain child env, so a caller
+/// bug cannot hand git credentials to an arbitrary binary.
+/// Only `worktree.rs` may call this.
 pub fn apply_std_git(cmd: &mut std::process::Command) {
     cmd.env_clear();
-    cmd.envs(git_child_env());
+    if is_git_helper_program(cmd.get_program()) {
+        cmd.envs(git_child_env());
+    } else {
+        cmd.envs(child_env(&[]));
+    }
 }
 
 #[cfg(test)]
@@ -295,17 +320,61 @@ mod tests {
         assert_eq!(get("HTTP_PROXY"), Some("proxy.example:8080"));
         assert_eq!(get("NO_PROXY"), Some("localhost,127.0.0.1"));
         assert!(!env.iter().any(|(_, v)| v.contains("pass")));
-        // Extra env cannot smuggle proxy credentials either.
-        let extra = vec![(
-            "HTTPS_PROXY".to_string(),
-            "http://user:pass@other.example:8080".to_string(),
-        )];
-        let env = build_env(parent(), &extra);
+        // Extra env cannot smuggle proxy credentials either,
+        // including through ALL_PROXY and all_proxy, which are
+        // not in the parent allowlist but can arrive as extras.
+        let extra = vec![
+            (
+                "HTTPS_PROXY".to_string(),
+                "http://user:pass@other.example:8080".to_string(),
+            ),
+            (
+                "ALL_PROXY".to_string(),
+                "socks5://user:pass@other.example:1080".to_string(),
+            ),
+            (
+                "all_proxy".to_string(),
+                "socks5://user:pass@other.example:1080".to_string(),
+            ),
+        ];
+        let env = build_env(Vec::new(), &extra);
         let value = env
             .iter()
             .find(|(k, _)| k == "HTTPS_PROXY")
             .map(|(_, v)| v.as_str());
         assert_eq!(value, Some("http://other.example:8080"));
+        for key in ["ALL_PROXY", "all_proxy"] {
+            let value = env.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
+            assert_eq!(value, Some("socks5://other.example:1080"), "{key}");
+        }
+        assert!(!env.iter().any(|(_, v)| v.contains("pass")));
+    }
+
+    #[test]
+    fn git_helper_env_only_for_git_and_gh_programs() {
+        for program in ["git", "gh", "/usr/bin/git", "/opt/gh/bin/gh"] {
+            assert!(
+                is_git_helper_program(std::ffi::OsStr::new(program)),
+                "{program}"
+            );
+        }
+        for program in ["sleep", "sh", "git-credential-helper", "github", ""] {
+            assert!(
+                !is_git_helper_program(std::ffi::OsStr::new(program)),
+                "{program}"
+            );
+        }
+        // End to end on the command object: a non-git program
+        // routed through apply_std_git gets no git auth keys.
+        std::env::set_var("GH_TOKEN", "must-not-reach-sleep");
+        let mut cmd = std::process::Command::new("sleep");
+        apply_std_git(&mut cmd);
+        let keys: Vec<String> = cmd
+            .get_envs()
+            .filter_map(|(k, _)| k.to_str().map(str::to_string))
+            .collect();
+        std::env::remove_var("GH_TOKEN");
+        assert!(!keys.iter().any(|k| k == "GH_TOKEN"), "{keys:?}");
     }
 
     #[test]
