@@ -76,7 +76,7 @@ fn run_cmd_inner(
     timeout: Duration,
 ) -> Result<CmdOutput, String> {
     let mut cmd = Command::new(program);
-    crate::child_env::apply_std(&mut cmd, &[]);
+    crate::child_env::apply_std_git(&mut cmd);
     let mut child = cmd
         .args(args)
         .current_dir(cwd.unwrap_or_else(|| Path::new(".")))
