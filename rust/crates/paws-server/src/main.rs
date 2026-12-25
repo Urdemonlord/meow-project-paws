@@ -42,6 +42,7 @@ mod a2a_client;
 mod agent21;
 mod agent22;
 mod auth;
+mod child_env;
 mod events;
 mod external_agent;
 mod hermes;

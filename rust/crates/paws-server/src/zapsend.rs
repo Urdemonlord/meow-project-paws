@@ -626,10 +626,17 @@ impl ZapsendClient {
         timeout_secs: u64,
     ) -> Result<(String, String, bool), ZapsendError> {
         let mut cmd = tokio::process::Command::new(&self.config.bin);
+        let extra: Vec<(String, String)> = match &self.config.config_path {
+            Some(config_path) => {
+                vec![(
+                    "ZAPSEND_CONFIG".to_string(),
+                    config_path.to_string_lossy().into_owned(),
+                )]
+            }
+            None => Vec::new(),
+        };
+        crate::child_env::apply_tokio(&mut cmd, &extra);
         cmd.arg("--json").args(args);
-        if let Some(config_path) = &self.config.config_path {
-            cmd.env("ZAPSEND_CONFIG", config_path);
-        }
         cmd.stdout(std::process::Stdio::piped());
         cmd.stderr(std::process::Stdio::piped());
         // Spawn first and keep the handle: `cmd.output()` hides the
@@ -677,6 +684,7 @@ impl ZapsendClient {
 
     async fn probe_version(&self) -> Option<String> {
         let mut cmd = tokio::process::Command::new(&self.config.bin);
+        crate::child_env::apply_tokio(&mut cmd, &[]);
         cmd.arg("--version");
         cmd.stdout(std::process::Stdio::piped());
         cmd.stderr(std::process::Stdio::piped());

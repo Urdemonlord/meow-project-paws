@@ -149,9 +149,10 @@ pub async fn run_turn(
     timeout: Duration,
     on_event: impl Fn(TurnEvent) + Send + Sync,
 ) -> Result<TurnOutcome, TurnError> {
-    let mut child = Command::new(cli)
+    let mut cmd = Command::new(cli);
+    crate::child_env::apply_tokio(&mut cmd, extra_env);
+    let mut child = cmd
         .args(args)
-        .envs(extra_env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
         .current_dir(cwd)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
