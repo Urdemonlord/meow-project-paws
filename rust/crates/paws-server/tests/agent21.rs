@@ -41,6 +41,9 @@ for line in sys.stdin:
         print(json.dumps({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": 1}}), flush=True)
     elif method == "session/new":
         print(json.dumps({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": "sess-1"}}), flush=True)
+    elif method == "session/prompt":
+        print(json.dumps({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "sess-1", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Rencana selesai."}}}}), flush=True)
+        print(json.dumps({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}}), flush=True)
 "#,
     )
     .unwrap();
@@ -356,15 +359,29 @@ async fn phase21_endpoints_and_sse() {
         .await;
     assert_eq!(status, reqwest::StatusCode::NOT_FOUND);
 
-    // Approve happy path: a turn is pushed through /api/state
-    // (no endpoint creates turns yet: turns come from the agent
-    // run), then Diff approve decides the turn AND the same
+    // Approve happy path: turns are server-created, so a
+    // snapshot push cannot plant one (bug hunt 26 Dec 2026).
+    // Run a real turn on a repo thread with the fake agent,
+    // then Diff approve decides the turn AND the same
     // Approvals-queue item; a second decision is 409.
-    let (status, mut state) = authed.get("/api/state").await;
-    assert!(status.is_success(), "{state}");
-    state["thread_turns"] = serde_json::json!([{"id": format!("{th1}-turn-1"), "thread_id": th1, "n": 1, "agent_id": "codex", "summary": "Rencana", "files_changed": 1, "added": 5, "removed": 0, "base_commit": null, "head_commit": null, "status": "PendingReview"}]);
-    let (status, _) = authed.post("/api/state", state).await;
-    assert!(status.is_success());
+    let approve_parent = dir.path().join("approve");
+    std::fs::create_dir(&approve_parent).unwrap();
+    let approve_repo = scratch_repo(&approve_parent);
+    let (status, body) = authed
+        .post(
+            "/api/threads",
+            serde_json::json!({"channel_room_id": room_id, "project_id": project_id, "agent_id": "custom:fake-agent", "title": "Approve turn", "repo_path": approve_repo.to_string_lossy()}),
+        )
+        .await;
+    assert!(status.is_success(), "{body}");
+    let th1 = body["id"].as_str().unwrap().to_string();
+    let (status, body) = authed
+        .post(
+            &format!("/api/threads/{th1}/turns"),
+            serde_json::json!({"prompt": "Buat rencana"}),
+        )
+        .await;
+    assert!(status.is_success(), "{body}");
     let (status, body) = authed
         .post(
             &format!("/api/threads/{th1}/turns/1/approve"),

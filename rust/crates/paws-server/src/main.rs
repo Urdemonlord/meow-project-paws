@@ -667,11 +667,12 @@ fn unauthorized() -> (StatusCode, Json<serde_json::Value>) {
 /// log in and manage its own AI accounts, but reads and writes
 /// of the founder workspace answer 403 instead of leaking it.
 /// No session passes through so handlers keep answering 401.
-async fn founder_gate(
-    State(state): State<AppState>,
-    request: axum::extract::Request,
-    next: axum::middleware::Next,
-) -> Response {
+/// Runner and routine routes are gated too: the Hermes toggle
+/// and the routine success/failure marks are session actions a
+/// Member must not reach. A runner token request carries no
+/// session, so it passes the gate and the handler checks the
+/// token itself.
+fn founder_gate_rejects(path: &str, session_role: Option<&str>) -> bool {
     const GATED: &[&str] = &[
         "/api/state",
         "/api/events",
@@ -686,18 +687,33 @@ async fn founder_gate(
         "/api/approvals/",
         "/api/a2a/",
         "/api/external-agents",
+        "/api/runner/",
+        "/api/routines/",
     ];
-    let path = request.uri().path();
-    if GATED.iter().any(|prefix| path.starts_with(prefix)) {
-        if let Some(username) = authed_user(&state, request.headers()).await {
-            if user_role(&state.pool, &username).await.as_deref() != Some("Founder") {
-                return (
-                    StatusCode::FORBIDDEN,
-                    Json(json!({"error": "workspace ini khusus founder sampai isolasi tenant selesai"})),
-                )
-                    .into_response();
-            }
-        }
+    GATED.iter().any(|prefix| path.starts_with(prefix))
+        && matches!(session_role, Some(role) if role != "Founder")
+}
+
+async fn founder_gate(
+    State(state): State<AppState>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let path = request.uri().path().to_string();
+    // A session whose role row is missing counts as non-Founder:
+    // map it to a sentinel so the pure check still rejects. No
+    // session at all (runner token) passes through.
+    let session_role = match authed_user(&state, request.headers()).await {
+        Some(username) => Some(user_role(&state.pool, &username).await.unwrap_or_default()),
+        None => None,
+    };
+    let session_role = session_role.as_deref();
+    if founder_gate_rejects(&path, session_role) {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({"error": "workspace ini khusus founder sampai isolasi tenant selesai"})),
+        )
+            .into_response();
     }
     next.run(request).await
 }
@@ -5649,6 +5665,17 @@ async fn main() {
     let runner_token = env::var("PAWS_RUNNER_TOKEN")
         .ok()
         .filter(|v| !v.trim().is_empty());
+    match crate::agent_sandbox::sandbox_mode() {
+        Ok(crate::agent_sandbox::SandboxMode::Bwrap) => {
+            tracing::info!("Agent sandbox ON (PAWS_AGENT_SANDBOX=bwrap)");
+        }
+        Ok(crate::agent_sandbox::SandboxMode::Off) => {
+            tracing::info!("Agent sandbox off (PAWS_AGENT_SANDBOX unset or off)");
+        }
+        Err(e) => {
+            tracing::error!("{e}");
+        }
+    }
     if runner_token.is_some() {
         tracing::info!("Runner API configured (PAWS_RUNNER_TOKEN set)");
     } else {
@@ -5890,6 +5917,39 @@ async fn main() {
 mod tests {
     use super::*;
     use paws_core::MemoryStore;
+
+    #[test]
+    fn founder_gate_covers_runner_and_routines_for_members_only() {
+        // Member session: Hermes toggle and routine marks shut.
+        assert!(founder_gate_rejects(
+            "/api/runner/hermes-toggle",
+            Some("Member")
+        ));
+        assert!(founder_gate_rejects(
+            "/api/routines/r1/success",
+            Some("Member")
+        ));
+        assert!(founder_gate_rejects(
+            "/api/routines/r1/failure",
+            Some("Member")
+        ));
+        assert!(founder_gate_rejects("/api/state", Some("")));
+        // Runner token carries no session: passes the gate, the
+        // handler checks the token.
+        assert!(!founder_gate_rejects("/api/runner/claim", None));
+        assert!(!founder_gate_rejects("/api/runner/hermes-toggle", None));
+        // Founder passes everywhere.
+        assert!(!founder_gate_rejects(
+            "/api/runner/hermes-toggle",
+            Some("Founder")
+        ));
+        // Own-account routes stay open to a Member.
+        assert!(!founder_gate_rejects("/api/me", Some("Member")));
+        assert!(!founder_gate_rejects(
+            "/api/ai-accounts/list",
+            Some("Member")
+        ));
+    }
 
     #[test]
     fn hermes_context_ranks_like_core() {

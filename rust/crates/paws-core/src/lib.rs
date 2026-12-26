@@ -1450,6 +1450,15 @@ impl Snapshot {
         // and once the server row leaves Draft the whole row is
         // frozen, so approved content cannot be swapped under
         // the watcher.
+        // One push carrying the same id twice keeps the first
+        // copy only; duplicates would double-count in the UI
+        // and confuse the watcher lookups by id.
+        {
+            let mut seen = std::collections::HashSet::new();
+            incoming.social_posts.retain(|r| seen.insert(r.id.clone()));
+            let mut seen = std::collections::HashSet::new();
+            incoming.transfers.retain(|r| seen.insert(r.id.clone()));
+        }
         for row in incoming.social_posts.iter_mut() {
             match current.social_posts.iter().find(|r| r.id == row.id) {
                 Some(server) if server.status != SocialPostStatus::Draft => {
@@ -1466,6 +1475,26 @@ impl Snapshot {
                 }
                 Some(server) => row.status = server.status.clone(),
                 None => row.status = TransferStatus::Draft,
+            }
+        }
+        // A push that omits a row the server already moved out
+        // of Draft (stale tab, or a delete attempt) must not
+        // erase it: the watcher may already have published or
+        // sent it, and dropping the row loses that record and
+        // could let the same draft be recreated and sent twice.
+        // Draft rows stay deletable by omission.
+        for server in &current.social_posts {
+            if server.status != SocialPostStatus::Draft
+                && !incoming.social_posts.iter().any(|r| r.id == server.id)
+            {
+                incoming.social_posts.push(server.clone());
+            }
+        }
+        for server in &current.transfers {
+            if server.status != TransferStatus::Draft
+                && !incoming.transfers.iter().any(|r| r.id == server.id)
+            {
+                incoming.transfers.push(server.clone());
             }
         }
         // Policy rules have server endpoints; a push may not
@@ -8638,6 +8667,70 @@ mod tests {
         });
         let merged = Snapshot::merge_server_created(&current, pushed);
         assert!(merged.approvals.iter().any(|a| a.id == "ap-new"));
+    }
+
+    #[test]
+    fn merge_keeps_non_draft_rows_missing_from_push_and_dedupes() {
+        let mut server = MemoryStore::new();
+        let sp = server.add_social_post(
+            "halo",
+            vec!["acc-1".to_string()],
+            vec!["discord".to_string()],
+            None,
+            "Komposer",
+        );
+        assert!(server.decide_approval(&format!("ap-social-{sp}"), true));
+        let zt = server.add_transfer("laporan.pdf", Some(10), "laptop", "Komposer");
+        assert!(server.decide_approval(&format!("ap-zapsend-{zt}"), true));
+        // A second draft that stays Draft: omission deletes it.
+        let draft = server.add_social_post(
+            "draft saja",
+            vec!["acc-1".to_string()],
+            vec!["discord".to_string()],
+            None,
+            "Komposer",
+        );
+        let current = server.snapshot();
+        assert_eq!(
+            current
+                .social_posts
+                .iter()
+                .find(|r| r.id == sp)
+                .unwrap()
+                .status,
+            SocialPostStatus::Approved
+        );
+        // Push omits all three rows: non-Draft rows survive,
+        // the Draft row is deleted.
+        let mut pushed = current.clone();
+        pushed.social_posts.clear();
+        pushed.transfers.clear();
+        let merged = Snapshot::merge_server_created(&current, pushed);
+        assert_eq!(merged.social_posts.iter().filter(|r| r.id == sp).count(), 1);
+        assert_eq!(
+            merged
+                .social_posts
+                .iter()
+                .find(|r| r.id == sp)
+                .unwrap()
+                .status,
+            SocialPostStatus::Approved
+        );
+        assert_eq!(merged.transfers.iter().filter(|r| r.id == zt).count(), 1);
+        assert_eq!(
+            merged.transfers.iter().find(|r| r.id == zt).unwrap().status,
+            TransferStatus::Approved
+        );
+        assert!(!merged.social_posts.iter().any(|r| r.id == draft));
+        // Duplicate ids in one push collapse to one row.
+        let mut dup = current.clone();
+        let row = dup.social_posts.iter().find(|r| r.id == sp).unwrap().clone();
+        dup.social_posts.push(row);
+        let trow = dup.transfers.iter().find(|r| r.id == zt).unwrap().clone();
+        dup.transfers.push(trow);
+        let merged = Snapshot::merge_server_created(&current, dup);
+        assert_eq!(merged.social_posts.iter().filter(|r| r.id == sp).count(), 1);
+        assert_eq!(merged.transfers.iter().filter(|r| r.id == zt).count(), 1);
     }
 
     #[test]
