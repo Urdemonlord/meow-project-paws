@@ -215,6 +215,15 @@ pub async fn find_user(
     Ok(row)
 }
 
+pub async fn user_role(pool: &SqlitePool, username: &str) -> Option<String> {
+    sqlx::query_scalar("SELECT role FROM users WHERE LOWER(username) = LOWER(?)")
+        .bind(username)
+        .fetch_optional(pool)
+        .await
+        .ok()
+        .flatten()
+}
+
 /// Create a session and return the raw token (the caller puts it in
 /// the cookie). Only the SHA-256 of the token is stored.
 pub async fn create_session(pool: &SqlitePool, username: &str) -> Result<String, sqlx::Error> {
@@ -299,7 +308,10 @@ mod tests {
         assert!(!verify_password(&hash, "wrong-password"));
         assert!(!verify_password("not-a-hash", "founder-password-1"));
         create_user(&pool, "Arya", &hash, "Founder").await.unwrap();
-        assert_eq!(count_users(&pool).await.unwrap(), 1);
+        assert_eq!(user_role(&pool, "arya").await.as_deref(), Some("Founder"));
+        create_user(&pool, "Tamu", &hash, "Member").await.unwrap();
+        assert_eq!(user_role(&pool, "tamu").await.as_deref(), Some("Member"));
+        assert_eq!(count_users(&pool).await.unwrap(), 2);
         let (username, stored) = find_user(&pool, "arya").await.unwrap().unwrap();
         assert_eq!(username, "Arya");
         assert!(verify_password(&stored, "founder-password-1"));

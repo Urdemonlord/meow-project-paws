@@ -1335,18 +1335,20 @@ impl Snapshot {
     /// from a pre-14.1 build are stopped one layer up, by the
     /// 409 version gate in `post_state`.
     pub fn merge_server_created(current: &Snapshot, mut incoming: Snapshot) -> Snapshot {
+        // Bug hunt 26 Dec 2026: server-created rows are
+        // server-only. A pushed row the server does not have is
+        // dropped, never adopted: adopting it let any session
+        // plant an agent_connection with a chosen CLI command
+        // (skipping validate_custom_agent), a fake thread or
+        // turn, or a resurrected external agent. Legitimate
+        // creation goes through the server endpoints, which
+        // write the row before the browser ever pushes it back.
         fn union_by_key<T: Clone, K: PartialEq>(
             current: &[T],
-            incoming: &[T],
-            key: impl Fn(&T) -> K,
+            _incoming: &[T],
+            _key: impl Fn(&T) -> K,
         ) -> Vec<T> {
-            let mut out: Vec<T> = current.to_vec();
-            for row in incoming {
-                if !out.iter().any(|r| key(r) == key(row)) {
-                    out.push(row.clone());
-                }
-            }
-            out
+            current.to_vec()
         }
         // Phase 16 defect 1: which board tasks the PUSH itself
         // knows about. Read before the unions below rewrite
@@ -1424,6 +1426,51 @@ impl Snapshot {
         incoming.thread_turns = union_by_key(&current.thread_turns, &incoming.thread_turns, |r| {
             r.id.clone()
         });
+        // Bug hunt 26 Dec 2026: approval decisions are
+        // server-only. Existing approvals keep the server row
+        // whole, so a pushed snapshot cannot flip Pending to
+        // Approved and make the Sebarin or Zapsend watcher act
+        // without the decide endpoint. A brand-new approval may
+        // arrive with a client-created draft, but only as
+        // Pending with no decision label.
+        {
+            let mut approvals = current.approvals.clone();
+            for row in &incoming.approvals {
+                if !approvals.iter().any(|r| r.id == row.id)
+                    && row.status == ApprovalStatus::Pending
+                    && row.decided.is_empty()
+                {
+                    approvals.push(row.clone());
+                }
+            }
+            incoming.approvals = approvals;
+        }
+        // Drafts follow the same rule: new social posts and
+        // transfers arrive as Draft whatever the push claims,
+        // and once the server row leaves Draft the whole row is
+        // frozen, so approved content cannot be swapped under
+        // the watcher.
+        for row in incoming.social_posts.iter_mut() {
+            match current.social_posts.iter().find(|r| r.id == row.id) {
+                Some(server) if server.status != SocialPostStatus::Draft => {
+                    *row = server.clone();
+                }
+                Some(server) => row.status = server.status.clone(),
+                None => row.status = SocialPostStatus::Draft,
+            }
+        }
+        for row in incoming.transfers.iter_mut() {
+            match current.transfers.iter().find(|r| r.id == row.id) {
+                Some(server) if server.status != TransferStatus::Draft => {
+                    *row = server.clone();
+                }
+                Some(server) => row.status = server.status.clone(),
+                None => row.status = TransferStatus::Draft,
+            }
+        }
+        // Policy rules have server endpoints; a push may not
+        // add, edit, or delete them.
+        incoming.policy_rules = current.policy_rules.clone();
         // Phase 19: routines are split-ownership. The browser
         // owns the user fields (name, description, agent,
         // initials, schedule, schedule_minutes, enabled); the
@@ -8535,6 +8582,62 @@ mod tests {
         let twice = Snapshot::merge_server_created(&current, merged.clone());
         assert_eq!(twice.tasks, merged.tasks);
         assert_eq!(twice.queue_items, merged.queue_items);
+    }
+
+    #[test]
+    fn merge_drops_planted_server_rows_and_fake_approval() {
+        let server = MemoryStore::new();
+        let current = server.snapshot();
+        let mut pushed = current.clone();
+        // Planted agent connection with a chosen CLI.
+        let mut conn = current.agent_connections.first().cloned();
+        if conn.is_none() {
+            // Build one from a fresh store snapshot shape via JSON.
+            conn = serde_json::from_value(serde_json::json!({
+                "id": "ac-planted", "name": "planted", "cli_command": "/bin/sh",
+                "cli_args": [], "acp_endpoint": null, "status": "Unknown",
+                "last_checked": null, "login_hint": null
+            })).ok();
+        }
+        if let Some(mut c) = conn {
+            c.id = "ac-planted".to_string();
+            pushed.agent_connections.push(c);
+        }
+        // Fake approved approval plus approved social draft.
+        pushed.approvals.push(Approval {
+            id: "ap-fake".to_string(),
+            agent: "x".to_string(),
+            time: String::new(),
+            title: "fake".to_string(),
+            reason: String::new(),
+            risk: RiskLevel::High,
+            status: ApprovalStatus::Approved,
+            decided: "now".to_string(),
+            command: String::new(),
+        });
+        let merged = Snapshot::merge_server_created(&current, pushed);
+        assert!(!merged.agent_connections.iter().any(|c| c.id == "ac-planted"));
+        assert!(!merged.approvals.iter().any(|a| a.id == "ap-fake"));
+    }
+
+    #[test]
+    fn merge_keeps_new_pending_approval_only() {
+        let server = MemoryStore::new();
+        let current = server.snapshot();
+        let mut pushed = current.clone();
+        pushed.approvals.push(Approval {
+            id: "ap-new".to_string(),
+            agent: "x".to_string(),
+            time: String::new(),
+            title: "draft".to_string(),
+            reason: String::new(),
+            risk: RiskLevel::Low,
+            status: ApprovalStatus::Pending,
+            decided: String::new(),
+            command: String::new(),
+        });
+        let merged = Snapshot::merge_server_created(&current, pushed);
+        assert!(merged.approvals.iter().any(|a| a.id == "ap-new"));
     }
 
     #[test]

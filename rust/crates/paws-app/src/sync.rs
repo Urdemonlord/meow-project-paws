@@ -1063,3 +1063,18 @@ pub fn reload_page() {
         let _ = window.location().reload();
     }
 }
+
+/// `POST /api/approvals/:id/decide` — approval decisions are
+/// server actions. A pushed snapshot cannot flip a status.
+pub async fn post_approval_decision(id: &str, approved: bool) -> Result<(), String> {
+    let url = format!("/api/approvals/{id}/decide");
+    api21("POST", &url, Some(json!({ "approved": approved })))
+        .await
+        .map(|_| ())
+}
+
+/// `POST /api/approvals/:id/undo`.
+pub async fn post_approval_undo(id: &str) -> Result<(), String> {
+    let url = format!("/api/approvals/{id}/undo");
+    api21("POST", &url, Some(json!({}))).await.map(|_| ())
+}

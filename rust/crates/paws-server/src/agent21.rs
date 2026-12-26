@@ -31,7 +31,6 @@ use std::time::Duration;
 use paws_core::{AgentConnection, AgentConnectionStatus};
 use serde_json::json;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::Command;
 
 /// Timeout for `<cli> --version`.
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -83,7 +82,17 @@ pub async fn probe_connection(conn: &AgentConnection) -> ProbeResult {
             ),
         };
     };
-    let mut cmd = Command::new(cli);
+    let mut cmd = match crate::agent_sandbox::agent_command(cli, None) {
+        Ok(cmd) => cmd,
+        Err(e) => {
+            return ProbeResult {
+                installed: false,
+                version: None,
+                status: AgentConnectionStatus::Unknown,
+                hint: Some(e),
+            }
+        }
+    };
     crate::child_env::apply_tokio(&mut cmd, &[]);
     cmd.arg("--version");
     // Explicit null stdin: a CLI that reads stdin (like an ACP
@@ -262,7 +271,7 @@ async fn test_acp(
     extra_env: &[(String, String)],
     cwd: &Path,
 ) -> Result<String, String> {
-    let mut cmd = Command::new(cli);
+    let mut cmd = crate::agent_sandbox::agent_command(cli, Some(cwd))?;
     crate::child_env::apply_tokio(&mut cmd, extra_env);
     let mut child = cmd
         .args(args)

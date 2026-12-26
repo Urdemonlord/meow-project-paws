@@ -10,7 +10,10 @@ use crate::components::{
     PageHeader, PawsBadge, PawsButton, PawsCard, PawsCardContent, PawsCardHeader, PawsCardTitle,
     PawsDialog, PawsInput, PawsSelect,
 };
-use crate::sync::{delete_policy_rule, post_policy_rule, put_policy_rule};
+use crate::sync::{
+    delete_policy_rule, post_approval_decision, post_approval_undo, post_policy_rule,
+    put_policy_rule,
+};
 
 fn risk_tone(risk: RiskLevel) -> &'static str {
     match risk {
@@ -165,6 +168,14 @@ pub fn ApprovalsPage() -> impl IntoView {
     };
 
     let decide = move |id: String, approved: bool| {
+        // Server decides; the local flip is optimistic display
+        // only and the next snapshot push cannot change it.
+        {
+            let id = id.clone();
+            leptos::task::spawn_local(async move {
+                let _ = post_approval_decision(&id, approved).await;
+            });
+        }
         store.update(|s| {
             s.decide_approval(&id, approved);
         });
@@ -419,6 +430,12 @@ pub fn ApprovalsPage() -> impl IntoView {
                             <div class="toast toast-stack-item" role="status">
                                 <span style="flex: 1;">{label} " Decision saved to history."</span>
                                 <button class="btn" on:click=move |_| {
+                                    {
+                                        let undo_id = undo_id.clone();
+                                        leptos::task::spawn_local(async move {
+                                            let _ = post_approval_undo(&undo_id).await;
+                                        });
+                                    }
                                     store.update(|s| { s.undo_approval(&undo_id); });
                                     decisions.update(|stack| stack.retain(|(s, _, _)| *s != seq));
                                 }>"Undo"</button>
