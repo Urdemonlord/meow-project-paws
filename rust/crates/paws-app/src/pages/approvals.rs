@@ -10,7 +10,10 @@ use crate::components::{
     PageHeader, PawsBadge, PawsButton, PawsCard, PawsCardContent, PawsCardHeader, PawsCardTitle,
     PawsDialog, PawsInput, PawsSelect,
 };
-use crate::sync::{delete_policy_rule, post_policy_rule, put_policy_rule};
+use crate::sync::{
+    delete_policy_rule, post_approval_decision, post_approval_undo, post_policy_rule,
+    put_policy_rule,
+};
 
 fn risk_tone(risk: RiskLevel) -> &'static str {
     match risk {
@@ -75,6 +78,10 @@ pub fn ApprovalsPage() -> impl IntoView {
     // (sequence, id, was_approved). At most three stack; deciding
     // a fourth drops the oldest toast, never the decision itself.
     let decisions = RwSignal::new(Vec::<(u64, String, bool)>::new());
+    // Server refusal or network failure on decide/undo. Shown
+    // plainly; the local store and toast only change after the
+    // server accepts, so a 409 never reads as saved.
+    let decision_error = RwSignal::new(None::<String>);
     let decision_seq = RwSignal::new(0u64);
 
     // Phase 20 (D3): the Policy rule form. The rules were
@@ -165,18 +172,31 @@ pub fn ApprovalsPage() -> impl IntoView {
     };
 
     let decide = move |id: String, approved: bool| {
-        store.update(|s| {
-            s.decide_approval(&id, approved);
-        });
-        let seq = decision_seq.get_untracked() + 1;
-        decision_seq.set(seq);
-        decisions.update(|stack| {
-            stack.push((seq, id, approved));
-            while stack.len() > 3 {
-                stack.remove(0);
+        // Server decides first. Local flip and toast wait for
+        // its answer: a 409 (draft not synced yet) or a network
+        // failure shows an error instead of a fake saved toast.
+        confirming.set(None);
+        decision_error.set(None);
+        leptos::task::spawn_local(async move {
+            match post_approval_decision(&id, approved).await {
+                Ok(()) => {
+                    store.update(|s| {
+                        s.decide_approval(&id, approved);
+                    });
+                    let seq = decision_seq.get_untracked() + 1;
+                    decision_seq.set(seq);
+                    decisions.update(|stack| {
+                        stack.push((seq, id, approved));
+                        while stack.len() > 3 {
+                            stack.remove(0);
+                        }
+                    });
+                }
+                Err(e) => {
+                    decision_error.set(Some(format!("Not saved: {e}")));
+                }
             }
         });
-        confirming.set(None);
     };
 
     view! {
@@ -408,6 +428,9 @@ pub fn ApprovalsPage() -> impl IntoView {
                 }
             }}
 
+            <Show when=move || decision_error.get().is_some() fallback=|| ()>
+                <p role="alert" style="color: var(--danger);">{move || decision_error.get().unwrap_or_default()}</p>
+            </Show>
             <div class="toast-stack" aria-live="polite">
                 <For
                     each=move || decisions.get()
@@ -419,8 +442,19 @@ pub fn ApprovalsPage() -> impl IntoView {
                             <div class="toast toast-stack-item" role="status">
                                 <span style="flex: 1;">{label} " Decision saved to history."</span>
                                 <button class="btn" on:click=move |_| {
-                                    store.update(|s| { s.undo_approval(&undo_id); });
-                                    decisions.update(|stack| stack.retain(|(s, _, _)| *s != seq));
+                                    let undo_id = undo_id.clone();
+                                    decision_error.set(None);
+                                    leptos::task::spawn_local(async move {
+                                        match post_approval_undo(&undo_id).await {
+                                            Ok(()) => {
+                                                store.update(|s| { s.undo_approval(&undo_id); });
+                                                decisions.update(|stack| stack.retain(|(s, _, _)| *s != seq));
+                                            }
+                                            Err(e) => {
+                                                decision_error.set(Some(format!("Undo not saved: {e}")));
+                                            }
+                                        }
+                                    });
                                 }>"Undo"</button>
                                 <button class="btn" on:click=move |_| {
                                     decisions.update(|stack| stack.retain(|(s, _, _)| *s != seq));

@@ -41,6 +41,7 @@ mod a2a;
 mod a2a_client;
 mod agent21;
 mod agent22;
+mod agent_sandbox;
 mod auth;
 mod child_env;
 mod events;
@@ -59,7 +60,8 @@ use std::{env, net::SocketAddr, path::PathBuf, sync::Arc, time::Instant};
 
 use auth::{
     clear_cookie_header, count_users, create_session, create_user, delete_session, find_user,
-    hash_password, load_or_create_secret, set_cookie_header, token_from_headers, validate_token,
+    hash_password, load_or_create_secret, set_cookie_header, token_from_headers, user_role,
+    validate_token,
     verify_cookie, verify_password,
 };
 use axum::{
@@ -655,6 +657,124 @@ fn unauthorized() -> (StatusCode, Json<serde_json::Value>) {
         StatusCode::UNAUTHORIZED,
         Json(json!({"error": "login dulu"})),
     )
+}
+
+/// Bug hunt 26 Dec 2026, tenant gate before a second user:
+/// the workspace snapshot, threads, mail, social, transfers,
+/// policy, and agent connections are one shared workspace with
+/// no per-user owner fields yet. Until tenant isolation lands,
+/// only the Founder role may reach them. A second account can
+/// log in and manage its own AI accounts, but reads and writes
+/// of the founder workspace answer 403 instead of leaking it.
+/// No session passes through so handlers keep answering 401.
+/// Runner and routine routes are gated too: the Hermes toggle
+/// and the routine success/failure marks are session actions a
+/// Member must not reach. A runner token request carries no
+/// session, so it passes the gate and the handler checks the
+/// token itself.
+fn founder_gate_rejects(path: &str, session_role: Option<&str>) -> bool {
+    const GATED: &[&str] = &[
+        "/api/state",
+        "/api/events",
+        "/api/chat/",
+        "/api/policy/",
+        "/api/agents/",
+        "/api/threads",
+        "/api/mail/",
+        "/api/social/",
+        "/api/zapsend/",
+        "/api/telegram/",
+        "/api/approvals/",
+        "/api/a2a/",
+        "/api/external-agents",
+        "/api/runner/",
+        "/api/routines/",
+    ];
+    GATED.iter().any(|prefix| path.starts_with(prefix))
+        && matches!(session_role, Some(role) if role != "Founder")
+}
+
+async fn founder_gate(
+    State(state): State<AppState>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let path = request.uri().path().to_string();
+    // A session whose role row is missing counts as non-Founder:
+    // map it to a sentinel so the pure check still rejects. No
+    // session at all (runner token) passes through.
+    let session_role = match authed_user(&state, request.headers()).await {
+        Some(username) => Some(user_role(&state.pool, &username).await.unwrap_or_default()),
+        None => None,
+    };
+    let session_role = session_role.as_deref();
+    if founder_gate_rejects(&path, session_role) {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({"error": "workspace ini khusus founder sampai isolasi tenant selesai"})),
+        )
+            .into_response();
+    }
+    next.run(request).await
+}
+
+#[derive(Deserialize)]
+struct ApprovalDecision {
+    approved: bool,
+}
+
+/// Approval decisions are server actions, not snapshot edits:
+/// the merge drops a pushed status flip, this endpoint is the
+/// only way Pending becomes Approved or Rejected.
+async fn decide_approval_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    Json(body): Json<ApprovalDecision>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    if authed_user(&state, &headers).await.is_none() {
+        return Err(unauthorized());
+    }
+    let store = state.store.clone();
+    let done = tokio::task::spawn_blocking(move || {
+        store
+            .blocking_lock()
+            .with_store(|s| s.decide_approval(&id, body.approved))
+    })
+    .await
+    .unwrap_or(false);
+    if done {
+        Ok(Json(json!({"ok": true})))
+    } else {
+        Err((
+            StatusCode::CONFLICT,
+            Json(json!({"error": "approval tidak pending atau tidak ditemukan"})),
+        ))
+    }
+}
+
+async fn undo_approval_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    if authed_user(&state, &headers).await.is_none() {
+        return Err(unauthorized());
+    }
+    let store = state.store.clone();
+    let done = tokio::task::spawn_blocking(move || {
+        store.blocking_lock().with_store(|s| s.undo_approval(&id))
+    })
+    .await
+    .unwrap_or(false);
+    if done {
+        Ok(Json(json!({"ok": true})))
+    } else {
+        Err((
+            StatusCode::CONFLICT,
+            Json(json!({"error": "approval tidak bisa diurungkan"})),
+        ))
+    }
 }
 
 #[derive(Serialize)]
@@ -5545,6 +5665,17 @@ async fn main() {
     let runner_token = env::var("PAWS_RUNNER_TOKEN")
         .ok()
         .filter(|v| !v.trim().is_empty());
+    match crate::agent_sandbox::sandbox_mode() {
+        Ok(crate::agent_sandbox::SandboxMode::Bwrap) => {
+            tracing::info!("Agent sandbox ON (PAWS_AGENT_SANDBOX=bwrap)");
+        }
+        Ok(crate::agent_sandbox::SandboxMode::Off) => {
+            tracing::info!("Agent sandbox off (PAWS_AGENT_SANDBOX unset or off)");
+        }
+        Err(e) => {
+            tracing::error!("{e}");
+        }
+    }
     if runner_token.is_some() {
         tracing::info!("Runner API configured (PAWS_RUNNER_TOKEN set)");
     } else {
@@ -5658,6 +5789,8 @@ async fn main() {
         .route("/api/logout", post(logout))
         .route("/api/me", get(me))
         .route("/api/state", get(get_state).post(post_state))
+        .route("/api/approvals/{id}/decide", post(decide_approval_handler))
+        .route("/api/approvals/{id}/undo", post(undo_approval_handler))
         .route("/api/events", get(sse_events))
         .route("/api/runner/queue", get(runner_queue))
         .route("/api/runner/status", get(runner_status))
@@ -5760,6 +5893,10 @@ async fn main() {
             post(external_agent::api_revoke_external_agent),
         )
         .fallback(spa_fallback)
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            founder_gate,
+        ))
         .with_state(state);
 
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
@@ -5780,6 +5917,39 @@ async fn main() {
 mod tests {
     use super::*;
     use paws_core::MemoryStore;
+
+    #[test]
+    fn founder_gate_covers_runner_and_routines_for_members_only() {
+        // Member session: Hermes toggle and routine marks shut.
+        assert!(founder_gate_rejects(
+            "/api/runner/hermes-toggle",
+            Some("Member")
+        ));
+        assert!(founder_gate_rejects(
+            "/api/routines/r1/success",
+            Some("Member")
+        ));
+        assert!(founder_gate_rejects(
+            "/api/routines/r1/failure",
+            Some("Member")
+        ));
+        assert!(founder_gate_rejects("/api/state", Some("")));
+        // Runner token carries no session: passes the gate, the
+        // handler checks the token.
+        assert!(!founder_gate_rejects("/api/runner/claim", None));
+        assert!(!founder_gate_rejects("/api/runner/hermes-toggle", None));
+        // Founder passes everywhere.
+        assert!(!founder_gate_rejects(
+            "/api/runner/hermes-toggle",
+            Some("Founder")
+        ));
+        // Own-account routes stay open to a Member.
+        assert!(!founder_gate_rejects("/api/me", Some("Member")));
+        assert!(!founder_gate_rejects(
+            "/api/ai-accounts/list",
+            Some("Member")
+        ));
+    }
 
     #[test]
     fn hermes_context_ranks_like_core() {

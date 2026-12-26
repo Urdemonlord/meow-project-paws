@@ -67,7 +67,7 @@ use std::time::Duration;
 
 use serde_json::json;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+use tokio::process::{Child, ChildStdin, ChildStdout};
 
 /// Default whole-run timeout for one turn (10 minutes).
 /// Overridden by `PAWS_TURN_TIMEOUT_SECS` in the handler.
@@ -149,7 +149,8 @@ pub async fn run_turn(
     timeout: Duration,
     on_event: impl Fn(TurnEvent) + Send + Sync,
 ) -> Result<TurnOutcome, TurnError> {
-    let mut cmd = Command::new(cli);
+    let mut cmd = crate::agent_sandbox::agent_command(cli, Some(cwd))
+        .map_err(TurnError::Failed)?;
     crate::child_env::apply_tokio(&mut cmd, extra_env);
     let mut child = cmd
         .args(args)
